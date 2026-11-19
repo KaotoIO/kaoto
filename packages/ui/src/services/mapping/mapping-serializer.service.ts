@@ -564,11 +564,27 @@ export class MappingSerializerService {
     for (const gv of mappings.globalVariables) {
       if (gv.scope !== 'stylesheet') continue;
       if (gv.rawElement) {
-        stylesheet.appendChild(xsltDocument.importNode(gv.rawElement, true));
+        stylesheet.appendChild(MappingSerializerService.toPreservedVariableElement(xsltDocument, gv, gv.rawElement));
       } else {
         MappingSerializerService.populateMapping(stylesheet, gv);
       }
     }
+  }
+
+  /**
+   * The `xsl:variable` element a stylesheet variable was loaded from, with its name and expression as they are now.
+   * Its other attributes (e.g. `as`) and its children are kept as written. The name and expression can change after
+   * loading (an edit, or the rename or deletion of a variable it refers to), so they are written here, not kept.
+   * A cleared expression becomes `select=""`, like for every other cleared variable, when the element was loaded with
+   * a `select`. An element loaded without one gets none while its expression is empty.
+   */
+  private static toPreservedVariableElement(xsltDocument: Document, variable: VariableItem, rawElement: Element) {
+    const element = xsltDocument.importNode(rawElement, true);
+    element.setAttribute('name', variable.name);
+    if (variable.expression || element.hasAttribute('select')) {
+      element.setAttribute('select', variable.expression);
+    }
+    return element;
   }
 
   private static populateTemplateVariables(templateRoot: Element, mappings: MappingTree) {
