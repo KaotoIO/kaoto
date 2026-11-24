@@ -35,8 +35,23 @@ export interface CamelLspSettings {
 		/** The Camel Quarkus or Camel Spring Boot version, whose catalog the server downloads. */
 		'Camel catalog runtime provider version'?: string;
 		'extra-components'?: unknown[];
-		/** The directories of the local Kamelets: the server resolves a relative directory against the folder of the edited file. */
+		/**
+		 * The directories of the local Kamelets, expanded for the first workspace folder as the canvas does for a file outside the
+		 * folders: the server resolves a relative directory against the folder of the edited file.
+		 * The 1.38.0 server reads them for every file when `workspace-folder-local-kamelet-directories` is not sent, and else for
+		 * the files that it cannot place in one of the workspace folders: the files outside them, and the files whose URI it cannot
+		 * turn into a path, such as the ones of a Windows share whose host `java.net.URI` does not take (`\\wsl$\…`, a host name
+		 * with `_`), for which it keeps only the absolute directories. A 1.37.x server, which `kaoto.lsp.serverJarPath` can run,
+		 * reads them for every file.
+		 */
 		'local-kamelet-directories'?: string[];
+		/**
+		 * The directories of the local Kamelets of the files of each workspace folder, by the URI of the folder: the 1.38.0 server
+		 * reads the ones of the innermost folder that contains the edited file. Sent only when a folder has other directories than
+		 * `local-kamelet-directories`, see `toCamelLspSettings`. A 1.37.x server ignores them, and a server before 1.37.0 reads
+		 * neither these nor `local-kamelet-directories`.
+		 */
+		'workspace-folder-local-kamelet-directories'?: Record<string, string[]>;
 	};
 }
 
@@ -49,11 +64,15 @@ export async function readCamelLspSettings(catalogService: KaotoCatalogService):
 	const catalog = (await isMavenWindow()) ? catalogService.getDefaultIntegrationCatalog() : catalogService.resolveSelectedIntegrationCatalog();
 	const configuration = vscode.workspace.getConfiguration();
 	const extraComponents = configuration.get<unknown[] | null>(KAOTO_LSP_EXTRA_COMPONENTS_SETTING_ID);
-	const localKameletDirectories = toLocalKameletDirectories(
-		configuration.get<unknown>(KAOTO_LOCAL_KAMELET_DIRECTORIES_SETTING_ID),
-		vscode.workspace.workspaceFolders,
+	const localKameletDirectories = configuration.get<unknown>(KAOTO_LOCAL_KAMELET_DIRECTORIES_SETTING_ID);
+	const workspaceFolders = vscode.workspace.workspaceFolders ?? [];
+	return toCamelLspSettings(
+		catalog,
+		extraComponents,
+		// the canvas takes the first workspace folder for a file outside the folders
+		toLocalKameletDirectories(localKameletDirectories, workspaceFolders[0]),
+		toWorkspaceFolderLocalKameletDirectories(localKameletDirectories, workspaceFolders),
 	);
-	return toCamelLspSettings(catalog, extraComponents, localKameletDirectories);
 }
 
 /**
@@ -71,11 +90,15 @@ async function isMavenWindow(): Promise<boolean> {
  * The catalogs of the indexes before @kaoto/camel-catalog 0.4.8 lack these versions: the version of the catalog stands in for
  * the Camel Quarkus or Camel Spring Boot version, and for the Camel version except in a Camel Quarkus catalog.
  * Citrus catalogs are not Camel catalogs: nothing is set for them, and the server keeps the catalog it bundles.
+ * The local Kamelet directories of each workspace folder go only when a folder has other directories than the files outside
+ * the folders, as with `${workspaceFolder}` in a window with several folders: their keys change with the workspace folders, and
+ * the server builds its catalog again on every change of its settings.
  */
 export function toCamelLspSettings(
 	catalog: CatalogLibraryEntry | undefined,
 	extraComponents?: unknown[] | null,
 	localKameletDirectories?: string[],
+	workspaceFolderLocalKameletDirectories?: Record<string, string[]>,
 ): CamelLspSettings {
 	const settings: CamelLspSettings = { camel: {} };
 	if (catalog && !catalog.runtime.toLowerCase().includes('citrus')) {
@@ -94,32 +117,39 @@ export function toCamelLspSettings(
 	if (components.length > 0) {
 		settings.camel['extra-components'] = components;
 	}
-	if (localKameletDirectories && localKameletDirectories.length > 0) {
-		settings.camel['local-kamelet-directories'] = localKameletDirectories;
+	const directories = localKameletDirectories ?? [];
+	if (directories.length > 0) {
+		settings.camel['local-kamelet-directories'] = directories;
+	}
+	// the whole map, also the folders with the directories of the files outside them: the files of a folder left out would read
+	// the directories of a folder around it
+	const directoriesByFolder = workspaceFolderLocalKameletDirectories ?? {};
+	if (Object.values(directoriesByFolder).some((folderDirectories) => !haveSameDirectories(folderDirectories, directories))) {
+		settings.camel['workspace-folder-local-kamelet-directories'] = directoriesByFolder;
 	}
 	return settings;
 }
 
 /**
- * Maps `kaoto.localKameletDirectories` to the directories of the server with `expandPath`, the expansion of the canvas.
- * The canvas resolves the directories against the folder of the edited file, and the server resolves a relative directory
- * against it too: so a relative directory stays relative, and `${cwd}`, the folder of the file, becomes `.`, as does an
- * empty entry, which the canvas reads as that folder. The canvas takes the workspace folder of the edited file for
- * `${workspaceFolder}` and `${workspaceFolderBasename}`, while one list serves all the files of the window: so they give
- * one directory per workspace folder. The server reads them in the order of the folders and keeps the first Kamelet of a
- * name, so a Kamelet of an earlier folder wins over the one of the same name in the folder of the edited file.
+ * @returns whether the lists have the same directories in the same order, the order in which the server reads them
+ */
+function haveSameDirectories(directories: string[], others: string[]): boolean {
+	return directories.length === others.length && directories.every((directory, index) => directory === others[index]);
+}
+
+/**
+ * Maps `kaoto.localKameletDirectories` to the directories of the server for the files of a workspace folder, with
+ * `expandPath`, the expansion of the canvas. The canvas resolves the directories against the folder of the edited file, and
+ * the server resolves a relative directory against it too: so a relative directory stays relative, and `${cwd}`, the folder
+ * of the file, becomes `.`, as does an empty entry, which the canvas reads as that folder. `${workspaceFolder}` and
+ * `${workspaceFolderBasename}` give the directories of the given folder, and stay as they are without one, as on the canvas.
  *
  * @returns the directories, without duplicates
  */
-export function toLocalKameletDirectories(
-	directories: unknown,
-	workspaceFolders: readonly Pick<vscode.WorkspaceFolder, 'uri' | 'name'>[] | undefined,
-): string[] {
+export function toLocalKameletDirectories(directories: unknown, workspaceFolder: Pick<vscode.WorkspaceFolder, 'uri' | 'name'> | undefined): string[] {
 	if (!Array.isArray(directories)) {
 		return [];
 	}
-	// without a folder, the workspace folder variables stay as they are, as on the canvas
-	const folders = workspaceFolders && workspaceFolders.length > 0 ? workspaceFolders : [undefined];
 	const resolved = new Set<string>();
 	for (const directory of directories) {
 		if (typeof directory !== 'string') {
@@ -130,12 +160,24 @@ export function toLocalKameletDirectories(
 		if (entry.trim() === '') {
 			continue;
 		}
-		for (const folder of folders) {
-			const expanded = expandPath(entry, '.', folder);
-			resolved.add(path.isAbsolute(expanded) ? path.normalize(expanded) : expanded);
-		}
+		const expanded = expandPath(entry, '.', workspaceFolder);
+		resolved.add(path.isAbsolute(expanded) ? path.normalize(expanded) : expanded);
 	}
 	return [...resolved];
+}
+
+/**
+ * Maps `kaoto.localKameletDirectories` to the directories of the files of each workspace folder, by the URI of the folder as
+ * VS Code gives it. The canvas takes the innermost workspace folder that contains the edited file for `${workspaceFolder}`
+ * and `${workspaceFolderBasename}`, and the server reads the directories of that folder too.
+ *
+ * @returns the directories of each workspace folder, see `toLocalKameletDirectories`
+ */
+export function toWorkspaceFolderLocalKameletDirectories(
+	directories: unknown,
+	workspaceFolders: readonly Pick<vscode.WorkspaceFolder, 'uri' | 'name'>[],
+): Record<string, string[]> {
+	return Object.fromEntries(workspaceFolders.map((folder) => [folder.uri.toString(), toLocalKameletDirectories(directories, folder)]));
 }
 
 /**

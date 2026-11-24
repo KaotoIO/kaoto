@@ -1445,7 +1445,7 @@
           "kaoto.lsp.serverJarPath": {
             "type": "string",
             "default": "",
-            "markdownDescription": "Path to a Camel Language Server JAR to run instead of the one that Kaoto downloads, for example a local build. Leave empty to use the downloaded JAR.",
+            "markdownDescription": "Path to a Camel Language Server JAR, 1.38.0 or later, to run instead of the one that Kaoto downloads, for example a local build. Leave empty to use the downloaded JAR.",
             "scope": "machine",
             "order": 1
           },
