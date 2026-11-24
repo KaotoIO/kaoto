@@ -19,9 +19,16 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { CatalogLibraryEntry } from '@kaoto/camel-catalog/types';
 import { KAOTO_LOCAL_KAMELET_DIRECTORIES_SETTING_ID, KAOTO_LSP_EXTRA_COMPONENTS_SETTING_ID } from '../../constants';
-import { readCamelLspSettings, toCamelLspRuntimeProvider, toCamelLspSettings, toLocalKameletDirectories } from '../../lsp/CamelLspSettings';
+import {
+	CamelLspSettings,
+	readCamelLspSettings,
+	toCamelLspRuntimeProvider,
+	toCamelLspSettings,
+	toLocalKameletDirectories,
+	toWorkspaceFolderLocalKameletDirectories,
+} from '../../lsp/CamelLspSettings';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
-import { resolvePaths } from '../../utils/Path';
+import { resolvePathsForFile } from '../../utils/Path';
 import { initializeKaotoCatalogService, preserveKaotoCatalogServiceInstance } from '../utils/TestSetup';
 
 suite('CamelLspSettings', () => {
@@ -189,17 +196,45 @@ suite('CamelLspSettings', () => {
 			expect(toCamelLspSettings(mainCatalog, null, undefined).camel).to.not.have.property('local-kamelet-directories');
 			expect(toCamelLspSettings(mainCatalog, null, []).camel).to.not.have.property('local-kamelet-directories');
 		});
+
+		test('sends the local Kamelet directories of each workspace folder when a folder has other directories', () => {
+			const directoriesByFolder = { 'file:///workspace/service': ['/workspace/service/kamelets'], 'file:///workspace/routes': [] };
+
+			expect(toCamelLspSettings(undefined, null, ['./kamelets'], directoriesByFolder)).to.deep.equal({
+				camel: { 'local-kamelet-directories': ['./kamelets'], 'workspace-folder-local-kamelet-directories': directoriesByFolder },
+			});
+		});
+
+		// a file of /workspace/app would read the directories of /workspace if /workspace/app were left out
+		test('sends the local Kamelet directories of every workspace folder, also of the ones with the directories of the files outside them', () => {
+			const directoriesByFolder = { 'file:///workspace/app': ['/workspace/app/kamelets'], 'file:///workspace': ['/workspace/kamelets'] };
+
+			expect(
+				toCamelLspSettings(undefined, null, ['/workspace/app/kamelets'], directoriesByFolder).camel['workspace-folder-local-kamelet-directories'],
+			).to.deep.equal(directoriesByFolder);
+		});
+
+		// the server builds its catalog again on every change of its settings, and the keys change with the workspace folders
+		test('sends no local Kamelet directories of the workspace folders when every folder has the ones of the files outside them', () => {
+			const sameDirectories = { 'file:///workspace/service': ['./kamelets'], 'file:///workspace/routes': ['./kamelets'] };
+
+			expect(toCamelLspSettings(mainCatalog, null, [], undefined).camel).to.not.have.property('workspace-folder-local-kamelet-directories');
+			expect(toCamelLspSettings(mainCatalog, null, [], {}).camel).to.not.have.property('workspace-folder-local-kamelet-directories');
+			expect(toCamelLspSettings(mainCatalog, null, [], { 'file:///workspace/service': [] }).camel).to.not.have.property(
+				'workspace-folder-local-kamelet-directories',
+			);
+			expect(toCamelLspSettings(mainCatalog, null, ['./kamelets'], sameDirectories).camel).to.not.have.property(
+				'workspace-folder-local-kamelet-directories',
+			);
+		});
 	});
 
 	suite('toLocalKameletDirectories', () => {
 		const HOME = os.homedir();
-		const folders = [
-			{ uri: vscode.Uri.file('/workspace/service'), name: 'service' },
-			{ uri: vscode.Uri.file('/workspace/routes'), name: 'routes' },
-		];
+		const folder = { uri: vscode.Uri.file('/workspace/routes'), name: 'routes' };
 
 		test('keeps the relative directories, which the server resolves against the folder of the edited file', () => {
-			expect(toLocalKameletDirectories(['./kamelets', 'kamelets', '../shared/kamelets'], folders)).to.deep.equal([
+			expect(toLocalKameletDirectories(['./kamelets', 'kamelets', '../shared/kamelets'], folder)).to.deep.equal([
 				'./kamelets',
 				'kamelets',
 				'../shared/kamelets',
@@ -209,11 +244,11 @@ suite('CamelLspSettings', () => {
 		test('keeps the absolute directories', () => {
 			const absolute = path.join(HOME, 'kamelets');
 
-			expect(toLocalKameletDirectories([absolute], folders)).to.deep.equal([absolute]);
+			expect(toLocalKameletDirectories([absolute], folder)).to.deep.equal([absolute]);
 		});
 
 		test('expands the home directory', () => {
-			expect(toLocalKameletDirectories(['~', '~/kamelets', '${homeDir}/shared'], folders)).to.deep.equal([
+			expect(toLocalKameletDirectories(['~', '~/kamelets', '${homeDir}/shared'], folder)).to.deep.equal([
 				path.normalize(HOME),
 				path.join(HOME, 'kamelets'),
 				path.join(HOME, 'shared'),
@@ -221,99 +256,56 @@ suite('CamelLspSettings', () => {
 		});
 
 		test('turns ${cwd}, the folder of the edited file, into a relative directory', () => {
-			expect(toLocalKameletDirectories(['${cwd}', '${cwd}/kamelets'], folders)).to.deep.equal(['.', './kamelets']);
+			expect(toLocalKameletDirectories(['${cwd}', '${cwd}/kamelets'], folder)).to.deep.equal(['.', './kamelets']);
 		});
 
-		test('gives one directory per workspace folder for ${workspaceFolder} and ${workspaceFolderBasename}', () => {
-			expect(toLocalKameletDirectories(['${workspaceFolder}/kamelets', '../${workspaceFolderBasename}-kamelets'], folders)).to.deep.equal([
-				path.join(folders[0].uri.fsPath, 'kamelets'),
-				path.join(folders[1].uri.fsPath, 'kamelets'),
-				'../service-kamelets',
+		test('expands ${workspaceFolder} and ${workspaceFolderBasename} to the given workspace folder', () => {
+			expect(toLocalKameletDirectories(['${workspaceFolder}/kamelets', '../${workspaceFolderBasename}-kamelets'], folder)).to.deep.equal([
+				path.join(folder.uri.fsPath, 'kamelets'),
 				'../routes-kamelets',
 			]);
 		});
 
-		test('keeps the workspace folder variables in a window without a folder, as the canvas does', () => {
-			expect(toLocalKameletDirectories(['${workspaceFolder}/kamelets', './kamelets'], [])).to.deep.equal(['${workspaceFolder}/kamelets', './kamelets']);
-			expect(toLocalKameletDirectories(['${workspaceFolder}/kamelets'], undefined)).to.deep.equal(['${workspaceFolder}/kamelets']);
+		test('keeps the workspace folder variables without a workspace folder, as the canvas does', () => {
+			expect(toLocalKameletDirectories(['${workspaceFolder}/kamelets', './kamelets'], undefined)).to.deep.equal([
+				'${workspaceFolder}/kamelets',
+				'./kamelets',
+			]);
 		});
 
 		test('turns an empty entry, which the canvas reads as the folder of the edited file, into a relative directory', () => {
-			expect(toLocalKameletDirectories([''], folders)).to.deep.equal(['.']);
+			expect(toLocalKameletDirectories([''], folder)).to.deep.equal(['.']);
 		});
 
 		test('ignores the duplicates and the entries that are not directories', () => {
-			expect(toLocalKameletDirectories(['./kamelets', '  ', 42, null, './kamelets'], folders)).to.deep.equal(['./kamelets']);
-			expect(toLocalKameletDirectories(undefined, folders)).to.deep.equal([]);
-			expect(toLocalKameletDirectories('./kamelets', folders)).to.deep.equal([]);
+			expect(toLocalKameletDirectories(['./kamelets', '  ', 42, null, './kamelets'], folder)).to.deep.equal(['./kamelets']);
+			expect(toLocalKameletDirectories(undefined, folder)).to.deep.equal([]);
+			expect(toLocalKameletDirectories('./kamelets', folder)).to.deep.equal([]);
+		});
+	});
+
+	suite('toWorkspaceFolderLocalKameletDirectories', () => {
+		const folders = [
+			{ uri: vscode.Uri.file('/workspace/service'), name: 'service' },
+			{ uri: vscode.Uri.file('/workspace/routes'), name: 'routes' },
+		];
+
+		test('maps the URI of each workspace folder to the directories expanded for it', () => {
+			expect(toWorkspaceFolderLocalKameletDirectories(['${workspaceFolder}/kamelets', '../${workspaceFolderBasename}-kamelets'], folders)).to.deep.equal({
+				[folders[0].uri.toString()]: [path.join(folders[0].uri.fsPath, 'kamelets'), '../service-kamelets'],
+				[folders[1].uri.toString()]: [path.join(folders[1].uri.fsPath, 'kamelets'), '../routes-kamelets'],
+			});
 		});
 
-		suite('compared with the canvas', () => {
-			const originalWorkspaceFolders = Object.getOwnPropertyDescriptor(vscode.workspace, 'workspaceFolders')!;
-			/** The forms of kaoto.localKameletDirectories that the canvas resolves with resolvePaths. */
-			const DIRECTORIES = [
-				'',
-				'./kamelets',
-				'kamelets',
-				'../shared/kamelets',
-				'~',
-				'~/kamelets',
-				'${homeDir}/kamelets',
-				'${cwd}',
-				'${cwd}/kamelets',
-				'${workspaceFolder}/kamelets',
-				'../${workspaceFolderBasename}-kamelets',
-				path.join(path.sep, 'opt', 'kamelets'),
-			];
-
-			/**
-			 * @returns the directories that the server reads for a file of the given folder: it resolves a relative directory
-			 * against the folder of the file, and keeps the first of the same directories
-			 */
-			const readByServer = (directories: string[], fileFolder: string) => [
-				...new Set(directories.map((directory) => path.normalize(path.isAbsolute(directory) ? directory : path.resolve(fileFolder, directory)))),
-			];
-
-			const useWorkspaceFolders = (workspaceFolders: typeof folders | undefined) =>
-				Object.defineProperty(vscode.workspace, 'workspaceFolders', { get: () => workspaceFolders, configurable: true });
-
-			teardown(() => {
-				Object.defineProperty(vscode.workspace, 'workspaceFolders', originalWorkspaceFolders);
+		test('maps each workspace folder to no directory when there are none', () => {
+			expect(toWorkspaceFolderLocalKameletDirectories([], folders)).to.deep.equal({
+				[folders[0].uri.toString()]: [],
+				[folders[1].uri.toString()]: [],
 			});
+		});
 
-			test('gives the server the directories of the canvas in a window with one folder', () => {
-				useWorkspaceFolders([folders[0]]);
-				const fileFolder = path.join(folders[0].uri.fsPath, 'src', 'main', 'resources', 'camel');
-
-				expect(readByServer(toLocalKameletDirectories(DIRECTORIES, vscode.workspace.workspaceFolders), fileFolder)).to.deep.equal([
-					...resolvePaths(DIRECTORIES, fileFolder),
-				]);
-			});
-
-			test('gives the server the directories of the canvas in a window without a folder', () => {
-				useWorkspaceFolders(undefined);
-				const fileFolder = path.join(path.sep, 'tmp', 'camel');
-
-				expect(readByServer(toLocalKameletDirectories(DIRECTORIES, vscode.workspace.workspaceFolders), fileFolder)).to.deep.equal([
-					...resolvePaths(DIRECTORIES, fileFolder),
-				]);
-			});
-
-			test('gives the server the directories of the canvas, and the ones of the other folders, in a window with several folders', () => {
-				useWorkspaceFolders(folders);
-				const fileFolder = path.join(folders[1].uri.fsPath, 'camel');
-
-				const server = readByServer(toLocalKameletDirectories(DIRECTORIES, vscode.workspace.workspaceFolders), fileFolder);
-				const canvas = [...resolvePaths(DIRECTORIES, fileFolder)];
-
-				expect(server).to.include.members(canvas);
-				expect(server.filter((directory) => !canvas.includes(directory))).to.deep.equal([
-					path.join(folders[0].uri.fsPath, 'kamelets'),
-					path.resolve(fileFolder, '..', 'service-kamelets'),
-				]);
-				// the server keeps the first Kamelet of a name: one of the first folder wins over the one that the canvas reads
-				expect(server.indexOf(path.join(folders[0].uri.fsPath, 'kamelets'))).to.be.below(server.indexOf(path.join(folders[1].uri.fsPath, 'kamelets')));
-			});
+		test('maps nothing in a window without a folder', () => {
+			expect(toWorkspaceFolderLocalKameletDirectories(['./kamelets'], [])).to.deep.equal({});
 		});
 	});
 
@@ -324,10 +316,31 @@ suite('CamelLspSettings', () => {
 		const originalWorkspaceFolders = Object.getOwnPropertyDescriptor(vscode.workspace, 'workspaceFolders')!;
 		let mavenFolders: string[];
 
-		const useWorkspaceFolders = (...names: string[]) => {
-			const folders = names.map((name, index) => ({ uri: vscode.Uri.file(`/workspace/${name}`), name, index }));
+		/** @returns the workspace folders of the given paths under /workspace, `.` for /workspace itself, which it sets */
+		const useWorkspaceFolders = (...folderPaths: string[]) => {
+			const folders = folderPaths.map((folderPath) => {
+				const absolutePath = path.posix.join('/workspace', folderPath);
+				return { uri: vscode.Uri.file(absolutePath), name: path.posix.basename(absolutePath) };
+			});
 			Object.defineProperty(vscode.workspace, 'workspaceFolders', { get: () => folders, configurable: true });
+			return folders;
 		};
+
+		/** Sets the given settings, by their full identifier, in place of the ones of the test host. */
+		const useSettings = (settings: Record<string, unknown>) =>
+			Object.defineProperty(vscode.workspace, 'getConfiguration', {
+				value: (section?: string, scope?: vscode.ConfigurationScope | null) => {
+					const config = originalGetConfiguration(section, scope);
+					return {
+						...config,
+						get: (key: string, defaultValue?: unknown) => {
+							const id = section ? `${section}.${key}` : key;
+							return Object.hasOwn(settings, id) ? settings[id] : config.get(key, defaultValue);
+						},
+					};
+				},
+				configurable: true,
+			});
 
 		setup(() => {
 			mavenFolders = [];
@@ -342,17 +355,7 @@ suite('CamelLspSettings', () => {
 		});
 
 		test('reads the default catalog for an invalid catalog name without a warning, which the editor shows', async () => {
-			Object.defineProperty(vscode.workspace, 'getConfiguration', {
-				value: (section?: string, scope?: vscode.ConfigurationScope | null) => {
-					const config = originalGetConfiguration(section, scope);
-					return {
-						...config,
-						get: (key: string, defaultValue?: unknown) =>
-							section === 'kaoto' && key === 'runtimeCatalogName' ? 'Camel Main 0.0.0' : config.get(key, defaultValue),
-					};
-				},
-				configurable: true,
-			});
+			useSettings({ 'kaoto.runtimeCatalogName': 'Camel Main 0.0.0' });
 			const restoreCatalogServiceInstance = preserveKaotoCatalogServiceInstance();
 
 			const settings = await initializeKaotoCatalogService().then(readCamelLspSettings).finally(restoreCatalogServiceInstance);
@@ -416,17 +419,7 @@ suite('CamelLspSettings', () => {
 		});
 
 		test('reads the selected integration catalog and kaoto.lsp.extraComponents', async () => {
-			Object.defineProperty(vscode.workspace, 'getConfiguration', {
-				value: (section?: string, scope?: vscode.ConfigurationScope | null) => {
-					const config = originalGetConfiguration(section, scope);
-					return {
-						...config,
-						get: (key: string, defaultValue?: unknown) =>
-							key === KAOTO_LSP_EXTRA_COMPONENTS_SETTING_ID ? EXTRA_COMPONENTS : config.get(key, defaultValue),
-					};
-				},
-				configurable: true,
-			});
+			useSettings({ [KAOTO_LSP_EXTRA_COMPONENTS_SETTING_ID]: EXTRA_COMPONENTS });
 			const catalogService = { resolveSelectedIntegrationCatalog: () => quarkusCatalog } as unknown as KaotoCatalogService;
 
 			expect(await readCamelLspSettings(catalogService)).to.deep.equal(
@@ -434,26 +427,176 @@ suite('CamelLspSettings', () => {
 			);
 		});
 
-		test('reads kaoto.localKameletDirectories, with one directory per workspace folder for ${workspaceFolder}', async () => {
-			useWorkspaceFolders('service', 'routes');
-			Object.defineProperty(vscode.workspace, 'getConfiguration', {
-				value: (section?: string, scope?: vscode.ConfigurationScope | null) => {
-					const config = originalGetConfiguration(section, scope);
-					return {
-						...config,
-						get: (key: string, defaultValue?: unknown) =>
-							key === KAOTO_LOCAL_KAMELET_DIRECTORIES_SETTING_ID ? ['${workspaceFolder}/kamelets', './kamelets'] : config.get(key, defaultValue),
-					};
-				},
-				configurable: true,
-			});
+		test('reads kaoto.localKameletDirectories for each workspace folder, and for the files outside them as the first folder', async () => {
+			const [service, routes] = useWorkspaceFolders('service', 'routes');
+			useSettings({ [KAOTO_LOCAL_KAMELET_DIRECTORIES_SETTING_ID]: ['${workspaceFolder}/kamelets', './kamelets'] });
 			const catalogService = { resolveSelectedIntegrationCatalog: () => quarkusCatalog } as unknown as KaotoCatalogService;
 
-			expect((await readCamelLspSettings(catalogService)).camel['local-kamelet-directories']).to.deep.equal([
-				path.join(vscode.Uri.file('/workspace/service').fsPath, 'kamelets'),
-				path.join(vscode.Uri.file('/workspace/routes').fsPath, 'kamelets'),
+			const settings = await readCamelLspSettings(catalogService);
+
+			expect(settings.camel['local-kamelet-directories']).to.deep.equal([path.join(service.uri.fsPath, 'kamelets'), './kamelets']);
+			expect(settings.camel['workspace-folder-local-kamelet-directories']).to.deep.equal({
+				[service.uri.toString()]: [path.join(service.uri.fsPath, 'kamelets'), './kamelets'],
+				[routes.uri.toString()]: [path.join(routes.uri.fsPath, 'kamelets'), './kamelets'],
+			});
+		});
+
+		// the server builds its catalog again on every change of its settings
+		test('reads the same settings for any workspace folders when kaoto.localKameletDirectories names no workspace folder', async () => {
+			useSettings({ [KAOTO_LOCAL_KAMELET_DIRECTORIES_SETTING_ID]: ['./kamelets', '${cwd}/shared', '~/kamelets'] });
+			const catalogService = { resolveSelectedIntegrationCatalog: () => quarkusCatalog } as unknown as KaotoCatalogService;
+			useWorkspaceFolders('service');
+			const settings = await readCamelLspSettings(catalogService);
+
+			for (const folders of [
+				['service', 'routes'],
+				['routes', 'service'],
+				['.', 'service'],
+			]) {
+				useWorkspaceFolders(...folders);
+
+				expect(await readCamelLspSettings(catalogService)).to.deep.equal(settings);
+			}
+			expect(settings.camel).to.not.have.property('workspace-folder-local-kamelet-directories');
+		});
+
+		suite('compared with the canvas', () => {
+			const catalogService = { resolveSelectedIntegrationCatalog: () => undefined } as unknown as KaotoCatalogService;
+			/** The forms of kaoto.localKameletDirectories that the canvas resolves with resolvePaths. */
+			const DIRECTORIES = [
+				'',
 				'./kamelets',
-			]);
+				'kamelets',
+				'../shared/kamelets',
+				'~',
+				'~/kamelets',
+				'${homeDir}/kamelets',
+				'${cwd}',
+				'${cwd}/kamelets',
+				'${workspaceFolder}/kamelets',
+				'../${workspaceFolderBasename}-kamelets',
+				path.join(path.sep, 'opt', 'kamelets'),
+			];
+
+			/**
+			 * @returns the directories that the server reads for the given file, by the rule of LocalKamelets of Camel Language
+			 * Server 1.38.0: the ones of the workspace folder that contains the file and has the most names, compared by whole names
+			 * as java.nio.file.Path.startsWith compares them, a folder without a file URI being dropped, or else
+			 * local-kamelet-directories; with a relative directory resolved against the folder of the file, and the first of the
+			 * same directories kept
+			 */
+			const readByServer = (settings: CamelLspSettings, file: string) => {
+				const namesOf = (location: string) =>
+					path
+						.normalize(location)
+						.split(path.sep)
+						.filter((name) => name !== '');
+				// a path of java.nio ignores the case of its names on Windows only
+				const isSameName = (name: string, other: string) =>
+					process.platform === 'win32' ? name.toLowerCase() === other.toLowerCase() : name === other;
+				const fileNames = namesOf(file);
+				let innermost: { names: string[]; directories: string[] } | undefined;
+				for (const [folderUri, folderDirectories] of Object.entries(settings.camel['workspace-folder-local-kamelet-directories'] ?? {})) {
+					if (!folderUri.startsWith('file:')) {
+						continue;
+					}
+					const names = namesOf(vscode.Uri.parse(folderUri).fsPath);
+					const contains = names.length <= fileNames.length && names.every((name, index) => isSameName(name, fileNames[index]));
+					if (contains && names.length > (innermost?.names.length ?? -1)) {
+						innermost = { names, directories: folderDirectories };
+					}
+				}
+				const directories = innermost?.directories ?? settings.camel['local-kamelet-directories'] ?? [];
+				const fileFolder = path.dirname(file);
+				return [
+					...new Set(directories.map((directory) => path.normalize(path.isAbsolute(directory) ? directory : path.resolve(fileFolder, directory)))),
+				];
+			};
+
+			/** @returns the directories that the canvas and the server read for a file of the given folder */
+			const readByCanvasAndServer = async (fileFolder: string) => {
+				const file = path.join(fileFolder, 'route.camel.yaml');
+				return {
+					canvas: resolvePathsForFile(DIRECTORIES, vscode.Uri.file(file)).map((directory) => directory.fsPath),
+					server: readByServer(await readCamelLspSettings(catalogService), file),
+				};
+			};
+
+			setup(() => {
+				useSettings({ [KAOTO_LOCAL_KAMELET_DIRECTORIES_SETTING_ID]: DIRECTORIES });
+			});
+
+			test('gives the server the directories of the canvas in a window with one folder', async () => {
+				const [service] = useWorkspaceFolders('service');
+
+				const { canvas, server } = await readByCanvasAndServer(path.join(service.uri.fsPath, 'src', 'main', 'resources', 'camel'));
+
+				expect(server).to.deep.equal(canvas);
+			});
+
+			test('gives the server the directories of the canvas in a window without a folder', async () => {
+				Object.defineProperty(vscode.workspace, 'workspaceFolders', { get: () => undefined, configurable: true });
+
+				const { canvas, server } = await readByCanvasAndServer(path.join(path.sep, 'tmp', 'camel'));
+
+				expect(server).to.deep.equal(canvas);
+			});
+
+			test('gives the server the directories of the canvas for a file of each folder of a window with several folders', async () => {
+				for (const folder of useWorkspaceFolders('service', 'routes')) {
+					const { canvas, server } = await readByCanvasAndServer(path.join(folder.uri.fsPath, 'camel'));
+
+					expect(server).to.deep.equal(canvas);
+					expect(server).to.include(path.join(folder.uri.fsPath, 'kamelets'));
+				}
+			});
+
+			test('gives the server the directories of the canvas, the ones of the first folder, for a file outside the folders', async () => {
+				const [service] = useWorkspaceFolders('service', 'routes');
+
+				const { canvas, server } = await readByCanvasAndServer(path.join(path.sep, 'tmp', 'camel'));
+
+				expect(server).to.deep.equal(canvas);
+				expect(server).to.include(path.join(service.uri.fsPath, 'kamelets'));
+			});
+
+			test('gives the server the directories of the canvas, the ones of the innermost folder, with nested folders', async () => {
+				const root = vscode.Uri.file('/workspace').fsPath;
+				const app = vscode.Uri.file('/workspace/app').fsPath;
+				for (const folders of [
+					['.', 'app'],
+					['app', '.'],
+				]) {
+					useWorkspaceFolders(...folders);
+
+					const inApp = await readByCanvasAndServer(path.join(app, 'src'));
+					// apple starts like app: a comparison of the start of the paths would read the directories of app
+					const inApple = await readByCanvasAndServer(path.join(root, 'apple'));
+
+					expect(inApp.server).to.deep.equal(inApp.canvas);
+					expect(inApp.server).to.include(path.join(app, 'kamelets'));
+					expect(inApple.server).to.deep.equal(inApple.canvas);
+					expect(inApple.server).to.include(path.join(root, 'kamelets'));
+				}
+			});
+
+			test('gives the server the directories of the canvas with a folder whose path starts like another one', async () => {
+				const [, appRoutes] = useWorkspaceFolders('app', 'app-routes');
+
+				const { canvas, server } = await readByCanvasAndServer(path.join(appRoutes.uri.fsPath, 'camel'));
+
+				expect(server).to.deep.equal(canvas);
+				expect(server).to.include(path.join(appRoutes.uri.fsPath, 'kamelets'));
+			});
+
+			// the server compares the names of the paths as they are, except on Windows
+			test('gives the server the directories of the canvas with a folder whose path differs from the one of the file in case only', async () => {
+				useWorkspaceFolders('.', 'App');
+
+				const { canvas, server } = await readByCanvasAndServer(path.join(vscode.Uri.file('/workspace/app').fsPath, 'src'));
+
+				expect(server).to.deep.equal(canvas);
+			});
 		});
 	});
 });
