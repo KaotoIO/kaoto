@@ -28,6 +28,7 @@ import {
 import { KaotoOutputChannel } from '../../../extension/KaotoOutputChannel';
 import { LanguageServerRegistrar } from '../../../extension/registrars/LanguageServerRegistrar';
 import { CamelLanguageServerManager } from '../../../lsp/CamelLanguageServerManager';
+import { CAMEL_LSP_YAML_SCHEMA_CONTRIBUTOR, CAMEL_LSP_YAML_SCHEMA_URI, YAML_EXTENSION_ID } from '../../../lsp/CamelLspYamlSchemaContributor';
 import { KaotoCatalogService } from '../../../services/KaotoCatalogService';
 
 suite('LanguageServerRegistrar', () => {
@@ -256,12 +257,15 @@ suite('LanguageServerRegistrar', () => {
 
 		const requestRetry = () => (idleRegistrar as unknown as { lspManager: { retryRequested: vscode.EventEmitter<void> } }).lspManager.retryRequested.fire();
 
-		const register = () => {
+		const createRegistrar = () => {
 			idleRegistrar = new LanguageServerRegistrar(
 				context,
 				{ onDidReloadCatalogs: () => new vscode.Disposable(() => undefined) } as unknown as KaotoCatalogService,
 				IDLE_STOP_DELAY_MS,
 			);
+		};
+		const register = () => {
+			createRegistrar();
 			idleRegistrar.register();
 		};
 
@@ -623,6 +627,174 @@ suite('LanguageServerRegistrar', () => {
 			open(route);
 
 			expect(statusBarVisible).to.be.true;
+		});
+
+		suite('schema of the YAML extension', () => {
+			const originalGetExtension = vscode.extensions.getExtension;
+			const originalOnDidChange = Object.getOwnPropertyDescriptor(vscode.extensions, 'onDidChange');
+			const originalHasFailed = CamelLanguageServerManager.prototype.hasFailed;
+			const originalClearFailure = CamelLanguageServerManager.prototype.clearFailure;
+			const kamelet = documentOf('/project/source.kamelet.yaml');
+			let isYamlExtensionInstalled: boolean;
+			let hasServerFailed: boolean;
+			let activations: number;
+			let contributors: string[];
+			let requestSchemaUris: ((resource: string) => string | undefined)[];
+			let extensionListeners: (() => void)[];
+
+			const changeExtensions = () => extensionListeners.forEach((listener) => listener());
+			const schemaUriOfRoute = () => requestSchemaUris[0]?.(route.uri.toString());
+			// as the extension does: the schema first, before anything that waits
+			const registerWithYamlSchema = () => {
+				createRegistrar();
+				idleRegistrar.registerYamlSchema();
+				idleRegistrar.register();
+			};
+
+			setup(() => {
+				isYamlExtensionInstalled = true;
+				hasServerFailed = false;
+				activations = 0;
+				contributors = [];
+				requestSchemaUris = [];
+				extensionListeners = [];
+				const yamlExtension = {
+					activate: () => {
+						activations++;
+						return Promise.resolve({
+							registerContributor: (schema: string, requestSchemaUri: (resource: string) => string | undefined) => {
+								contributors.push(schema);
+								requestSchemaUris.push(requestSchemaUri);
+								return true;
+							},
+						});
+					},
+				};
+				// like the manager: a start records whether it failed, until a change of a setting clears the failure
+				const startOfOuterSuite = CamelLanguageServerManager.prototype.start;
+				CamelLanguageServerManager.prototype.start = function (this: CamelLanguageServerManager) {
+					return startOfOuterSuite.call(this).then(() => {
+						hasServerFailed = startFails;
+					});
+				};
+				CamelLanguageServerManager.prototype.hasFailed = () => hasServerFailed;
+				CamelLanguageServerManager.prototype.clearFailure = () => {
+					hasServerFailed = false;
+				};
+				Object.defineProperty(vscode.extensions, 'getExtension', {
+					value: (id: string) => (id === YAML_EXTENSION_ID ? (isYamlExtensionInstalled ? yamlExtension : undefined) : originalGetExtension(id)),
+					configurable: true,
+				});
+				Object.defineProperty(vscode.extensions, 'onDidChange', { value: listenTo(extensionListeners), configurable: true });
+			});
+
+			teardown(() => {
+				Object.defineProperty(vscode.extensions, 'getExtension', { value: originalGetExtension, configurable: true });
+				Object.defineProperty(vscode.extensions, 'onDidChange', originalOnDidChange!);
+				CamelLanguageServerManager.prototype.hasFailed = originalHasFailed;
+				CamelLanguageServerManager.prototype.clearFailure = originalClearFailure;
+			});
+
+			test('gives the schema to the YAML extension when the first Camel route in YAML opens', async () => {
+				registerWithYamlSchema();
+				open(kamelet);
+				await settle();
+				expect(activations, 'no route open').to.equal(0);
+
+				open(route);
+				open(otherRoute);
+				await settle();
+
+				expect(activations).to.equal(1);
+				expect(contributors).to.deep.equal([CAMEL_LSP_YAML_SCHEMA_CONTRIBUTOR]);
+			});
+
+			test('gives the schema to the YAML extension for a Camel route that is already open', async () => {
+				openDocuments = [route];
+				registerWithYamlSchema();
+				await settle();
+
+				expect(contributors).to.deep.equal([CAMEL_LSP_YAML_SCHEMA_CONTRIBUTOR]);
+			});
+
+			test('gives the schema to the YAML extension installed while a Camel route is open', async () => {
+				isYamlExtensionInstalled = false;
+				openDocuments = [route];
+				registerWithYamlSchema();
+				await settle();
+
+				isYamlExtensionInstalled = true;
+				changeExtensions();
+				await settle();
+
+				expect(contributors).to.deep.equal([CAMEL_LSP_YAML_SCHEMA_CONTRIBUTOR]);
+			});
+
+			test('gives the schema to the YAML extension while the server is disabled, and the routes once it is enabled', async () => {
+				enabled = false;
+				openDocuments = [route];
+				registerWithYamlSchema();
+				await settle();
+				// a yaml.schemas setting can name the schema while the server is disabled: its content comes from Kaoto
+				expect(contributors, 'disabled').to.deep.equal([CAMEL_LSP_YAML_SCHEMA_CONTRIBUTOR]);
+				expect(schemaUriOfRoute(), 'disabled').to.be.undefined;
+
+				enabled = true;
+				await changeConfiguration(changeOf(KAOTO_LSP_ENABLED_SETTING_ID));
+
+				expect(schemaUriOfRoute(), 'enabled').to.equal(CAMEL_LSP_YAML_SCHEMA_URI);
+			});
+
+			test('leaves the Camel routes to the YAML extension while the server cannot start', async () => {
+				startFails = true;
+				openDocuments = [route];
+				registerWithYamlSchema();
+				await settle();
+				expect(contributors, 'registered').to.deep.equal([CAMEL_LSP_YAML_SCHEMA_CONTRIBUTOR]);
+				expect(starts, 'start tried').to.equal(1);
+				expect(schemaUriOfRoute(), 'start failed').to.be.undefined;
+
+				startFails = false;
+				open(otherRoute);
+				await settle();
+
+				expect(starts, 'start tried again').to.equal(2);
+				expect(schemaUriOfRoute(), 'server started').to.equal(CAMEL_LSP_YAML_SCHEMA_URI);
+			});
+
+			test('gives the Camel routes back to the server when its JAR changes after a failed start', async () => {
+				startFails = true;
+				openDocuments = [route];
+				registerWithYamlSchema();
+				await settle();
+				expect(contributors, 'registered').to.deep.equal([CAMEL_LSP_YAML_SCHEMA_CONTRIBUTOR]);
+				expect(schemaUriOfRoute(), 'start failed').to.be.undefined;
+
+				startFails = false;
+				const change = changeConfiguration(changeOf(KAOTO_LSP_SERVER_JAR_SETTING_ID));
+
+				// the YAML extension checks the routes again for the same change, before the new start ends
+				expect(schemaUriOfRoute()).to.equal(CAMEL_LSP_YAML_SCHEMA_URI);
+				await change;
+			});
+
+			test('gives the Camel routes back to the server when it is enabled again after a failed start', async () => {
+				startFails = true;
+				openDocuments = [route];
+				registerWithYamlSchema();
+				await settle();
+				enabled = false;
+				await changeConfiguration(changeOf(KAOTO_LSP_ENABLED_SETTING_ID));
+				expect(contributors, 'registered').to.deep.equal([CAMEL_LSP_YAML_SCHEMA_CONTRIBUTOR]);
+
+				startFails = false;
+				enabled = true;
+				const change = changeConfiguration(changeOf(KAOTO_LSP_ENABLED_SETTING_ID));
+
+				// the YAML extension checks the routes again for the same change, before the new start ends
+				expect(schemaUriOfRoute()).to.equal(CAMEL_LSP_YAML_SCHEMA_URI);
+				await change;
+			});
 		});
 	});
 });

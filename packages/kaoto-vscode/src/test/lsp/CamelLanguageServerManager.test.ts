@@ -421,12 +421,14 @@ suite('CamelLanguageServerManager', () => {
 			await manager.clients[0].restart(Promise.resolve(), State.StartFailed);
 			await tick();
 			expect(statusBarText(), 'restart failed').to.contain('$(warning)');
+			expect(manager.hasFailed(), 'restart failed').to.be.true;
 
 			await manager.start();
 
 			expect(manager.clients).to.have.lengthOf(2);
 			expect(manager.isRunning()).to.be.true;
 			expect(statusBarText(), 'new client').to.contain('$(check)');
+			expect(manager.hasFailed(), 'new client').to.be.false;
 		});
 
 		test('shows a server as failed when its client stopped restarting it', async () => {
@@ -438,6 +440,7 @@ suite('CamelLanguageServerManager', () => {
 			await tick();
 
 			expect(statusBarText()).to.contain('$(warning)');
+			expect(manager.hasFailed()).to.be.true;
 		});
 
 		test('shows a server as running while its client restarts it', async () => {
@@ -450,6 +453,7 @@ suite('CamelLanguageServerManager', () => {
 			);
 			await tick();
 			expect(statusBarText(), 'restarting').to.contain('$(check)');
+			expect(manager.hasFailed(), 'restarting').to.be.false;
 
 			openRestartGate();
 			await restart;
@@ -465,6 +469,20 @@ suite('CamelLanguageServerManager', () => {
 
 			expect((error as Error)?.message, 'the error reaches the caller').to.equal('cannot look for Java');
 			expect(statusBarText()).to.contain('$(warning)');
+			expect(manager.hasFailed()).to.be.true;
+		});
+
+		test('shows a server that its client cannot start as failed', async () => {
+			const failedStart = Promise.reject(new Error('server exited'));
+			// handled here, so that it is not reported as unhandled: the client still fails its start with it
+			failedStart.catch(() => undefined);
+			manager.startGate = failedStart;
+
+			await manager.start();
+
+			expect(manager.isRunning()).to.be.false;
+			expect(statusBarText()).to.contain('$(warning)');
+			expect(manager.hasFailed()).to.be.true;
 		});
 
 		test('stops the server that the client restarts once it runs, instead of leaving it running', async () => {
@@ -657,6 +675,54 @@ suite('CamelLanguageServerManager', () => {
 				JavaVersionChecker.findJava = () => Promise.resolve(JAVA_11);
 				await manager.start();
 				expect(warnings, 'after a successful start').to.have.lengthOf(2);
+			} finally {
+				Object.defineProperty(vscode.window, 'showWarningMessage', { value: originalShowWarningMessage, configurable: true });
+			}
+		});
+
+		test('tells that the latest start failed until a start succeeds', async () => {
+			const originalShowWarningMessage = vscode.window.showWarningMessage;
+			Object.defineProperty(vscode.window, 'showWarningMessage', { value: () => Promise.resolve(undefined), configurable: true });
+			try {
+				await manager.start();
+				expect(manager.hasFailed(), 'running').to.be.false;
+				await manager.stop();
+
+				JavaVersionChecker.findJava = () => Promise.resolve(JAVA_11);
+				await manager.start();
+				expect(manager.hasFailed(), 'Java too old').to.be.true;
+
+				let foundJava: (java: JavaLookup) => void = () => undefined;
+				const lookingUpJava = new Promise<void>((lookingUp) => {
+					JavaVersionChecker.findJava = () => {
+						lookingUp();
+						return new Promise((resolve) => (foundJava = resolve));
+					};
+				});
+				const start = manager.start();
+				await lookingUpJava;
+				const hasFailedWhileTriedAgain = manager.hasFailed();
+				foundJava(JAVA_21);
+				await start;
+
+				expect(hasFailedWhileTriedAgain, 'start tried again').to.be.true;
+				expect(manager.hasFailed(), 'started').to.be.false;
+			} finally {
+				Object.defineProperty(vscode.window, 'showWarningMessage', { value: originalShowWarningMessage, configurable: true });
+			}
+		});
+
+		test('forgets a failure when asked to', async () => {
+			const originalShowWarningMessage = vscode.window.showWarningMessage;
+			Object.defineProperty(vscode.window, 'showWarningMessage', { value: () => Promise.resolve(undefined), configurable: true });
+			try {
+				JavaVersionChecker.findJava = () => Promise.resolve(JAVA_11);
+				await manager.start();
+				expect(manager.hasFailed(), 'Java too old').to.be.true;
+
+				manager.clearFailure();
+
+				expect(manager.hasFailed()).to.be.false;
 			} finally {
 				Object.defineProperty(vscode.window, 'showWarningMessage', { value: originalShowWarningMessage, configurable: true });
 			}

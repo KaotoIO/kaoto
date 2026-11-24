@@ -1435,7 +1435,7 @@
           "kaoto.lsp.enabled": {
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Enable Camel Language Server for source code features (completion, validation, hover). Requires Java 17+ on the system PATH or JAVA_HOME. The server starts when a Camel route, Kamelet or application properties file is opened, and stops about a minute after the last one is closed. It is downloaded from Maven Central the first time.",
+            "markdownDescription": "Enable Camel Language Server for source code features (completion, validation, hover). Requires Java 17+ on the system PATH or JAVA_HOME. The server starts when a Camel route, Kamelet or application properties file is opened, and stops about a minute after the last one is closed. It is downloaded from Maven Central the first time. With the YAML extension installed, the Camel problems, completions and hovers of `*.camel.yaml` routes come from the server only, and the YAML extension checks their YAML syntax and their structure: lists of one-key steps, a `from` with `steps`, a `route` with a `from`. It uses its Camel schema again while the server is disabled or failed.",
             "tags": [
               "usesOnlineServices"
             ],

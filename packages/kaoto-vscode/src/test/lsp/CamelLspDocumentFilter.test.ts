@@ -15,7 +15,7 @@
  */
 import { expect } from 'chai';
 import * as vscode from 'vscode';
-import { CAMEL_LSP_DOCUMENT_SELECTORS, isCamelLspDocument } from '../../lsp/CamelLspDocumentFilter';
+import { CAMEL_LSP_DOCUMENT_SELECTORS, isCamelLspDocument, isCamelLspYamlRoute } from '../../lsp/CamelLspDocumentFilter';
 
 suite('CamelLspDocumentFilter', () => {
 	const patterns = CAMEL_LSP_DOCUMENT_SELECTORS.map((s) => s.pattern);
@@ -106,6 +106,24 @@ suite('CamelLspDocumentFilter', () => {
 			const pom = await openFixtureDocument('camel-maven-main-project', 'pom.xml');
 
 			expect(isCamelLspDocument(pom)).to.be.false;
+		});
+	});
+
+	suite('isCamelLspYamlRoute', () => {
+		const documentOf = (filePath: string) => ({ uri: vscode.Uri.file(filePath), languageId: 'yaml' }) as unknown as vscode.TextDocument;
+
+		test('should take the Camel routes in YAML, which the server serves', () => {
+			const route = documentOf('/project/route.camel.yaml');
+
+			expect(isCamelLspYamlRoute(route)).to.be.true;
+			expect(isCamelLspDocument(route)).to.be.true;
+		});
+
+		test('should not take the other files', () => {
+			const others = ['source.kamelet.yaml', 'route.camel.xml', 'route.camel.yml', 'application.properties', 'my.pipe.yaml', 'deployment.yaml'];
+			for (const fileName of others) {
+				expect(isCamelLspYamlRoute(documentOf(`/project/${fileName}`)), fileName).to.be.false;
+			}
 		});
 	});
 });
