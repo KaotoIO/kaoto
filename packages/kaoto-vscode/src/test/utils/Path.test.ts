@@ -58,8 +58,8 @@ suite('Path', () => {
 
 	suite('resolvePaths', () => {
 		const originalWorkspaceFolders = Object.getOwnPropertyDescriptor(vscode.workspace, 'workspaceFolders')!;
-		const app = { uri: vscode.Uri.file('/workspace/app'), name: 'app', index: 0 };
-		const appRoutes = { uri: vscode.Uri.file('/workspace/app-routes'), name: 'app-routes', index: 1 };
+		const app = { uri: vscode.Uri.file('/workspace/app'), name: 'app' };
+		const appRoutes = { uri: vscode.Uri.file('/workspace/app-routes'), name: 'app-routes' };
 
 		setup(() => {
 			Object.defineProperty(vscode.workspace, 'workspaceFolders', { get: () => [app, appRoutes], configurable: true });
@@ -76,6 +76,24 @@ suite('Path', () => {
 				path.join(appRoutes.uri.fsPath, 'kamelets'),
 				path.join(os.homedir(), 'app-routes'),
 			]);
+		});
+
+		test('takes the innermost workspace folder that contains cwd, in any order of the folders', () => {
+			const root = { uri: vscode.Uri.file('/workspace'), name: 'workspace' };
+			for (const folders of [
+				[root, app, appRoutes],
+				[app, appRoutes, root],
+			]) {
+				Object.defineProperty(vscode.workspace, 'workspaceFolders', { get: () => folders, configurable: true });
+
+				expect([
+					...resolvePaths(['${workspaceFolder}/kamelets', '${homeDir}/${workspaceFolderBasename}'], path.join(app.uri.fsPath, 'src')),
+				]).to.deep.equal([path.join(app.uri.fsPath, 'kamelets'), path.join(os.homedir(), 'app')]);
+				// apple starts like app: a comparison of the start of the paths would take app
+				expect([...resolvePaths(['${workspaceFolder}/kamelets'], path.join(root.uri.fsPath, 'apple'))]).to.deep.equal([
+					path.join(root.uri.fsPath, 'kamelets'),
+				]);
+			}
 		});
 
 		test('takes the first workspace folder when none contains cwd', () => {

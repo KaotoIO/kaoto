@@ -129,13 +129,15 @@ export function expandPath(pathString: string, cwd: string, workspaceFolder: Pic
 }
 
 /**
- * @returns the workspace folder that contains cwd, or else the first workspace folder
+ * @returns the innermost workspace folder that contains cwd, compared as the Camel Language Server compares paths
+ * (case-sensitively on macOS, unlike vscode.workspace.getWorkspaceFolder), or else the first workspace folder
  */
 function findWorkspaceFolder(cwd: string): WorkspaceFolder | undefined {
 	const workspaceFolders = workspace.workspaceFolders;
 	if (workspaceFolders && workspaceFolders.length > 0) {
-		// Try to find workspace folder that contains cwd, and not one whose path only starts like it
-		return workspaceFolders.find((wf) => isInsideDirectory(wf.uri.fsPath, cwd)) || workspaceFolders[0];
+		// the folders that contain cwd, and not the ones whose path only starts like it, are nested: the innermost has the longest path
+		const containing = workspaceFolders.filter((wf) => isInsideDirectory(wf.uri.fsPath, cwd));
+		return containing.sort((a, b) => b.uri.fsPath.length - a.uri.fsPath.length)[0] ?? workspaceFolders[0];
 	}
 	return undefined;
 }
