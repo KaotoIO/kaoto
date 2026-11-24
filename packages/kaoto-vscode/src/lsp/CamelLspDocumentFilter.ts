@@ -2,6 +2,9 @@ import * as vscode from 'vscode';
 import { DocumentFilter } from 'vscode-languageclient';
 import { KAOTO_EDITOR_VIEW_TYPE } from '../constants';
 
+/** The Camel routes in YAML, the first of the files that the LSP serves. */
+export const CAMEL_LSP_YAML_ROUTE_SELECTOR = { pattern: '**/*.camel.yaml' } satisfies DocumentFilter;
+
 /**
  * Document selectors for Camel-specific files.
  * The LSP client will activate only for files matching these patterns.
@@ -15,7 +18,7 @@ import { KAOTO_EDITOR_VIEW_TYPE } from '../constants';
 // `DocumentFilter` union while keeping the narrower inferred element type (`{ pattern }`)
 // so consumers (and this module's tests) can rely on `pattern` always being present.
 export const CAMEL_LSP_DOCUMENT_SELECTORS = [
-	{ pattern: '**/*.camel.yaml' },
+	CAMEL_LSP_YAML_ROUTE_SELECTOR,
 	{ pattern: '**/*.kamelet.yaml' },
 	{ pattern: '**/*.camel.xml' },
 	{ pattern: '**/application*.properties' },
@@ -26,6 +29,14 @@ export const CAMEL_LSP_DOCUMENT_SELECTORS = [
  */
 export function isCamelLspDocument(document: vscode.TextDocument): boolean {
 	return vscode.languages.match(CAMEL_LSP_DOCUMENT_SELECTORS, document) > 0;
+}
+
+/**
+ * @returns whether the document is a Camel route in YAML that the LSP serves: the YAML extension checks these routes with
+ * the Camel YAML DSL schema of SchemaStore too
+ */
+export function isCamelLspYamlRoute(document: vscode.TextDocument): boolean {
+	return vscode.languages.match(CAMEL_LSP_YAML_ROUTE_SELECTOR, document) > 0;
 }
 
 /**

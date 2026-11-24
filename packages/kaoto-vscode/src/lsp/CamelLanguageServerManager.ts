@@ -57,6 +57,11 @@ export class CamelLanguageServerManager {
 	private statusBarState: StatusBarState | undefined;
 	/** Whether the active tab is a file that the server serves: the status bar item shows only there. */
 	private statusBarVisible = false;
+	/**
+	 * Whether the server failed: its latest start failed, or its client gave up restarting it. A start that is tried again
+	 * keeps it until it succeeds.
+	 */
+	private hasServerFailed = false;
 	private readonly retryRequested = new vscode.EventEmitter<void>();
 	/**
 	 * The problems already told in a notification. A start that failed is tried again for each opened file:
@@ -105,7 +110,7 @@ export class CamelLanguageServerManager {
 		} catch (error) {
 			// a start that throws failed too, instead of showing a server that starts for good
 			if (!abort.signal.aborted) {
-				this.updateStatusBar('error');
+				this.setServerState('error');
 			}
 			throw error;
 		} finally {
@@ -114,7 +119,7 @@ export class CamelLanguageServerManager {
 	}
 
 	private async startClient(signal: AbortSignal): Promise<void> {
-		this.updateStatusBar('starting');
+		this.setServerState('starting');
 
 		const java = await JavaVersionChecker.findJava(CamelLanguageServerManager.REQUIRED_JAVA_VERSION);
 		if (signal.aborted) {
@@ -130,7 +135,7 @@ export class CamelLanguageServerManager {
 			return;
 		}
 		if (!jarPath) {
-			this.updateStatusBar('error');
+			this.setServerState('error');
 			return;
 		}
 
@@ -170,7 +175,7 @@ export class CamelLanguageServerManager {
 		} catch (error) {
 			await this.disposeClient();
 			if (!signal.aborted) {
-				this.updateStatusBar('error');
+				this.setServerState('error');
 				KaotoOutputChannel.logError('Failed to start Camel Language Server', error);
 			}
 			return;
@@ -179,7 +184,7 @@ export class CamelLanguageServerManager {
 			await this.disposeClient();
 			return;
 		}
-		this.updateStatusBar('running');
+		this.setServerState('running');
 		this.notifiedProblems.clear();
 		this.logServerInfo();
 		KaotoOutputChannel.logInfo('Camel Language Server started successfully.');
@@ -194,14 +199,14 @@ export class CamelLanguageServerManager {
 			return;
 		}
 		if (state === State.Running) {
-			this.updateStatusBar('running');
+			this.setServerState('running');
 			// settings changed while the client restarted a server that stopped are sent once it runs again
 			void this.sendSettings(client);
 		} else if (state === State.Stopped || state === State.StartFailed) {
 			// a client that restarts its server stops and starts it in the same run: one that is still stopped gave up
 			setTimeout(() => {
 				if (client === this.languageClient && client.state === state) {
-					this.updateStatusBar('error');
+					this.setServerState('error');
 				}
 			}, 0);
 		}
@@ -330,6 +335,23 @@ export class CamelLanguageServerManager {
 	}
 
 	/**
+	 * @returns whether the server failed: its latest start failed, for lack of Java or of a JAR, or because the server did
+	 * not start, or the server stopped and its client gave up restarting it. A start that is tried again keeps the failure
+	 * until it succeeds.
+	 */
+	hasFailed(): boolean {
+		return this.hasServerFailed;
+	}
+
+	/**
+	 * Forgets that the server failed, before a change of a setting starts it again: the YAML extension, which checks the
+	 * Camel routes again at a change of a setting, then leaves them to the server, unless the new start fails too.
+	 */
+	clearFailure(): void {
+		this.hasServerFailed = false;
+	}
+
+	/**
 	 * @param signal cancels the download of the release, without reporting it
 	 * @returns the JAR set in the settings, or the release, downloaded first when needed;
 	 * undefined, after reporting the problem, when there is no JAR to run
@@ -416,6 +438,17 @@ export class CamelLanguageServerManager {
 		return true;
 	}
 
+	/**
+	 * Records the state of the server, which its status bar item shows. A start in progress keeps the failure of the one
+	 * before, so that the Camel routes stay with the YAML extension until a start succeeds.
+	 */
+	private setServerState(state: StatusBarState): void {
+		if (state !== 'starting') {
+			this.hasServerFailed = state === 'error';
+		}
+		this.updateStatusBar(state);
+	}
+
 	private updateStatusBar(state: StatusBarState): void {
 		switch (state) {
 			case 'starting':
@@ -494,7 +527,7 @@ export class CamelLanguageServerManager {
 				}
 			});
 		}
-		this.updateStatusBar('error');
+		this.setServerState('error');
 	}
 }
 

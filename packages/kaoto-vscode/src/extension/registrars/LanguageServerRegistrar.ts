@@ -25,6 +25,7 @@ import {
 import { CamelLanguageServerManager } from '../../lsp/CamelLanguageServerManager';
 import { hasOpenCamelLspDocument, isCamelLspDocument, isCamelLspTabActive } from '../../lsp/CamelLspDocumentFilter';
 import { readCamelLspSettings } from '../../lsp/CamelLspSettings';
+import { CamelLspYamlSchemaContributor } from '../../lsp/CamelLspYamlSchemaContributor';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
 import { KaotoOutputChannel } from '../KaotoOutputChannel';
 import { IRegistrar } from './IRegistrar';
@@ -34,6 +35,11 @@ export class LanguageServerRegistrar implements IRegistrar {
 	static readonly IDLE_STOP_DELAY_MS = 60_000;
 
 	private lspManager: CamelLanguageServerManager | undefined;
+	/** Keeps the Camel YAML DSL schema of the YAML extension off the Camel routes while the server checks them. */
+	private readonly yamlSchemaContributor = new CamelLspYamlSchemaContributor(
+		// a server that failed, for lack of Java for example, leaves the routes to the YAML extension
+		() => LanguageServerRegistrar.isEnabled() && !this.lspManager?.hasFailed(),
+	);
 	private camelDocumentListeners: vscode.Disposable | undefined;
 	private idleStopTimer: NodeJS.Timeout | undefined;
 	/** Whether the server is to run, for the open files or until the idle stop: a start that waited for a stop checks it. */
@@ -46,6 +52,15 @@ export class LanguageServerRegistrar implements IRegistrar {
 		private readonly catalogService: KaotoCatalogService,
 		private readonly idleStopDelayMs = LanguageServerRegistrar.IDLE_STOP_DELAY_MS,
 	) {}
+
+	/**
+	 * Gives the YAML extension the schema of the Camel routes in YAML, also while the server is disabled. Call it before
+	 * register(), and before anything that waits: the YAML extension checks the routes that are open at startup as soon as
+	 * it runs, and checks them again only at an edit or a change of a setting.
+	 */
+	registerYamlSchema(): void {
+		this.context.subscriptions.push(this.yamlSchemaContributor.registerWhileRoutesAreOpen());
+	}
 
 	register(): void {
 		this.lspManager = new CamelLanguageServerManager(this.context, () => readCamelLspSettings(this.catalogService));
@@ -63,6 +78,8 @@ export class LanguageServerRegistrar implements IRegistrar {
 				if (event.affectsConfiguration(KAOTO_LSP_ENABLED_SETTING_ID)) {
 					if (LanguageServerRegistrar.isEnabled()) {
 						KaotoOutputChannel.logInfo('Camel Language Server re-enabled.');
+						// before the YAML extension checks the routes again for this change: they are the server's again
+						this.lspManager?.clearFailure();
 						this.startWhileCamelFilesAreOpen();
 					} else {
 						// also cancels a download or a start in progress
@@ -73,6 +90,8 @@ export class LanguageServerRegistrar implements IRegistrar {
 				} else if (event.affectsConfiguration(KAOTO_LSP_SERVER_JAR_SETTING_ID) && LanguageServerRegistrar.isEnabled()) {
 					// a start in progress would still run the previous JAR, so it is cancelled too
 					KaotoOutputChannel.logInfo('Camel Language Server JAR changed, restarting...');
+					// before the YAML extension checks the routes again for this change: they are the server's again
+					this.lspManager?.clearFailure();
 					await this.stopServer();
 					this.startWhileCamelFilesAreOpen();
 				}

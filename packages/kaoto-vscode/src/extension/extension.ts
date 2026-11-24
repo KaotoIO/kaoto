@@ -51,6 +51,10 @@ export async function activate(context: vscode.ExtensionContext) {
 	CamelExecutorFactory.initialize(context);
 
 	const catalogService = new KaotoCatalogService(context);
+	languageServerRegistrar = new LanguageServerRegistrar(context, catalogService);
+	// before the first wait: the YAML extension checks the Camel routes that are open at startup as soon as it runs, and the
+	// schema that keeps its Camel YAML DSL schema off them comes from here
+	languageServerRegistrar.registerYamlSchema();
 	await catalogService.initialize();
 	const desktopOperations: KaotoDesktopOperations = {
 		getSelectedCatalog: async (uri) => {
@@ -89,8 +93,6 @@ export async function activate(context: vscode.ExtensionContext) {
 	 * register all views (Integrations, Deployments, Infrastructure, Tests, Help & Feedback, OpenAPI) first to avoid race conditions
 	 */
 	context.subscriptions.push(vscode.window.registerTreeDataProvider(VIEW_HELP, new HelpFeedbackProvider(context.extensionUri.path)));
-
-	languageServerRegistrar = new LanguageServerRegistrar(context, catalogService);
 
 	const registrars: IRegistrar[] = [
 		new EditorRegistrar(context, editors, telemetryService),
