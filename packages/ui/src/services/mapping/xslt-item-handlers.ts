@@ -20,11 +20,11 @@ import {
 import { DeserializeItemResult, MappingItemClass, XsltItemHandler } from '../../models/datamapper/serialization';
 import { NS_XML_SCHEMA_INSTANCE, NS_XSL } from '../../models/datamapper/standard-namespaces';
 import { FieldOverrideVariant } from '../../models/datamapper/types';
-import { FROM_JSON_SOURCE_SUFFIX } from '../document/json-schema/json-schema-document.model';
+import { FROM_JSON_SOURCE_SUFFIX, TO_JSON_TARGET_VARIABLE } from '../../models/datamapper/xslt-reserved-names';
 import { XmlSchemaDocumentUtilService } from '../document/xml-schema/xml-schema-document-util.service';
 import { formatQNameWithPrefix, getPrefixForNamespaceURI } from '../namespace-util';
 import { CopyOfPlacementService } from './copy-of-placement.service';
-import { MappingSerializerJsonAddon, TO_JSON_TARGET_VARIABLE } from './mapping-serializer-json-addon';
+import { MappingSerializerJsonAddon } from './mapping-serializer-json-addon';
 
 /** Handles {@link ValueOfSelector} — maps to `xsl:value-of` or `xsl:text`. */
 export class ValueOfSelectorHandler implements XsltItemHandler<ValueOfSelector> {

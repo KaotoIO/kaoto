@@ -41,6 +41,11 @@ import {
   UnknownMappingNodeData,
   VariableNodeData,
 } from '../../models/datamapper/visualization';
+import {
+  FROM_JSON_SOURCE_SUFFIX,
+  TO_JSON_TARGET_VARIABLE,
+  XSLT_COMPONENT_RESERVED_PARAMETERS,
+} from '../../models/datamapper/xslt-reserved-names';
 import { DocumentService } from '../document/document.service';
 import { DocumentUtilService } from '../document/document-util.service';
 import { WrapperSelectionService } from '../document/wrapper-selection.service';
@@ -1052,14 +1057,9 @@ export class VisualizationService {
         error: `Invalid variable name '${name}': it must be a valid NCName`,
       };
     }
-    if (name.endsWith('-x')) {
-      return {
-        status: NameValidationStatus.ERROR,
-        error: "Variable name cannot end with '-x' (reserved for internal use)",
-      };
-    }
-    if (name === 'mapped-xml') {
-      return { status: NameValidationStatus.ERROR, error: "Variable name 'mapped-xml' is reserved for internal use" };
+    const reserved = VisualizationService.validateReservedXsltName(name, 'Variable');
+    if (reserved) {
+      return reserved;
     }
     const hasDuplicate =
       (parent instanceof MappingTree && parent.globalVariables.some((v) => v.name === name)) ||
@@ -1071,8 +1071,18 @@ export class VisualizationService {
   }
 
   /**
-   * Validates against QName format (via `xml-name-validator`) and uniqueness
-   * within the existing source parameter map.
+   * Validates a new parameter name. A DataMapper parameter is passed to the stylesheet by the Camel XSLT
+   * component from a Camel variable, message header or exchange property of the same name, so the name
+   * must be valid on both sides:
+   * - no `:`: a prefixed name passed from Camel reaches Saxon as a local name with no namespace, so it
+   *   never matches the `xsl:param`;
+   * - an XML `NCName` (`xml-name-validator` {@link qname} once `:` is excluded), so `$name` is an XPath
+   *   variable reference;
+   * - not `exchange`, `in` or `out`, which the XSLT component always sets itself;
+   * - not ending with `-x` and not `mapped-xml`: a JSON parameter `<p>` gets a global `<p>-x` variable and
+   *   a JSON target a global `mapped-xml` variable, so the stylesheet would declare the name twice.
+   *
+   * Names already loaded from saved metadata or an `xsl:param` are not re-checked.
    * @param name - the parameter name to validate
    * @param sourceParameterMap - existing parameters to check for duplicates
    * @returns validation result with status and optional error message
@@ -1084,12 +1094,34 @@ export class VisualizationService {
     if (sourceParameterMap.has(name)) {
       return { status: NameValidationStatus.ERROR, error: `Parameter '${name}' already exists` };
     }
+    if (name.includes(':')) {
+      return { status: NameValidationStatus.ERROR, error: `Invalid parameter name '${name}': it must not contain ':'` };
+    }
     if (!qname(name)) {
       return {
         status: NameValidationStatus.ERROR,
-        error: `Invalid parameter name '${name}': it must be a valid QName`,
+        error: `Invalid parameter name '${name}': use letters, digits, '_', '-' or '.', starting with a letter or '_'`,
       };
     }
-    return { status: NameValidationStatus.SUCCESS };
+    if (XSLT_COMPONENT_RESERVED_PARAMETERS.has(name)) {
+      return {
+        status: NameValidationStatus.ERROR,
+        error: `Parameter name '${name}' is reserved for Camel internal use`,
+      };
+    }
+    return VisualizationService.validateReservedXsltName(name, 'Parameter') ?? { status: NameValidationStatus.SUCCESS };
+  }
+
+  private static validateReservedXsltName(name: string, kind: 'Parameter' | 'Variable'): NameValidation | undefined {
+    if (name.endsWith(FROM_JSON_SOURCE_SUFFIX)) {
+      return {
+        status: NameValidationStatus.ERROR,
+        error: `${kind} name '${name}' cannot end with '${FROM_JSON_SOURCE_SUFFIX}' (reserved for internal use)`,
+      };
+    }
+    if (name === TO_JSON_TARGET_VARIABLE) {
+      return { status: NameValidationStatus.ERROR, error: `${kind} name '${name}' is reserved for internal use` };
+    }
+    return undefined;
   }
 }
