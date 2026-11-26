@@ -9,15 +9,13 @@ import {
   Types,
 } from '../../models/datamapper';
 import { NS_XPATH_FUNCTIONS } from '../../models/datamapper/standard-namespaces';
+import { FROM_JSON_SOURCE_SUFFIX, TO_JSON_TARGET_VARIABLE } from '../../models/datamapper/xslt-reserved-names';
 import {
-  FROM_JSON_SOURCE_SUFFIX,
   JsonSchemaDocument,
   JsonSchemaField,
   JsonSchemaParentType,
 } from '../document/json-schema/json-schema-document.model';
 import { JsonSchemaDocumentUtilService } from '../document/json-schema/json-schema-document-util.service';
-export const TO_JSON_TARGET_VARIABLE = 'mapped-xml';
-
 /**
  * The collection of JSON mapping specific serialize/deserialize operations.
  */

@@ -30,17 +30,18 @@ import { DEFAULT_DATAMAPPER_SETTINGS, IDataMapperSettings } from '../../models/d
 import { NS_XML_SCHEMA_INSTANCE, NS_XSL } from '../../models/datamapper/standard-namespaces';
 import { FieldOverrideVariant } from '../../models/datamapper/types';
 import { SendAlertProps } from '../../models/datamapper/visualization';
+import { FROM_JSON_SOURCE_SUFFIX, TO_JSON_TARGET_VARIABLE } from '../../models/datamapper/xslt-reserved-names';
 import { QName } from '../../xml-schema-ts/QName';
 import { DataMapperSettingsService } from '../datamapper-settings.service';
 import { DocumentUtilService } from '../document/document-util.service';
 import { FieldOrderService } from '../document/field-order.service';
 import { FieldOverrideService } from '../document/field-override.service';
-import { FROM_JSON_SOURCE_SUFFIX, JsonSchemaDocument } from '../document/json-schema/json-schema-document.model';
+import { JsonSchemaDocument } from '../document/json-schema/json-schema-document.model';
 import { XmlSchemaDocumentUtilService } from '../document/xml-schema/xml-schema-document-util.service';
 import { ensureNamespaceRegistered, parseQNameString } from '../namespace-util';
 import { CopyOfPlacementService } from './copy-of-placement.service';
 import { MappingService } from './mapping.service';
-import { MappingSerializerJsonAddon, TO_JSON_TARGET_VARIABLE } from './mapping-serializer-json-addon';
+import { MappingSerializerJsonAddon } from './mapping-serializer-json-addon';
 import { WrapperAutoDetectionService } from './wrapper-auto-detection.service';
 import { deserializeHandlers, serializeHandlers } from './xslt-item-handlers';
 

@@ -14,6 +14,7 @@ import {
   ValueSelector,
 } from '../../models/datamapper';
 import { NS_XPATH_FUNCTIONS } from '../../models/datamapper/standard-namespaces';
+import { TO_JSON_TARGET_VARIABLE } from '../../models/datamapper/xslt-reserved-names';
 import {
   getAccountJsonSchema,
   getCartJsonSchema,
@@ -25,7 +26,6 @@ import { JsonSchemaDocumentService } from '../document/json-schema/json-schema-d
 import { TargetRenderService } from '../visualization/target-render.service';
 import { MappingService } from './mapping.service';
 import { MappingSerializerService } from './mapping-serializer.service';
-import { TO_JSON_TARGET_VARIABLE } from './mapping-serializer-json-addon';
 
 describe('MappingSerializerService / JSON', () => {
   let accountParamDoc: JsonSchemaDocument;
