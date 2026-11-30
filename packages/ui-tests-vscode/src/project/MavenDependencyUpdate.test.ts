@@ -27,11 +27,21 @@ describe('Maven dependency update pom.xml', function () {
 	this.timeout(180_000);
 
 	const workspaceFolder = path.join(__dirname, '../../test Fixture with speci@l chars', 'camel-maven-quarkus-project');
+	const pomPath = path.join(workspaceFolder, 'pom.xml');
+	const routePath = path.join(workspaceFolder, 'src/main/resources/camel', 'my-camel-quarkus-route.camel.yaml');
+
+	// The suite edits and saves these tracked fixture files, and saving rewrites their formatting, so it puts back the
+	// bytes they had before it ran.
+	const originalFiles = new Map<string, Buffer>();
 
 	let driver: WebDriver;
 	let kaotoWebview: WebView;
 
 	before(async function () {
+		for (const file of [pomPath, routePath]) {
+			originalFiles.set(file, fs.readFileSync(file));
+		}
+
 		driver = VSBrowser.instance.driver;
 		await openResourcesAndWaitForActivation(workspaceFolder);
 
@@ -52,6 +62,10 @@ describe('Maven dependency update pom.xml', function () {
 		await pomEditor.typeTextAt(1, 20, ' ');
 	});
 
+	after(function () {
+		restoreFixtureFiles();
+	});
+
 	const addComponentAndSave = async () => {
 		kaotoWebview = (
 			await openAndSwitchToKaotoFrame(path.join(workspaceFolder, 'src/main/resources/camel'), 'my-camel-quarkus-route.camel.yaml', driver, true)
@@ -66,7 +80,7 @@ describe('Maven dependency update pom.xml', function () {
 	};
 
 	const checkDependenciesInPomXml = (dependencies: string[]) => {
-		const pomXml = fs.readFileSync(path.join(workspaceFolder, 'pom.xml'), 'utf8');
+		const pomXml = fs.readFileSync(pomPath, 'utf8');
 		for (const dependency of dependencies) {
 			assert.include(pomXml, `<artifactId>${dependency}</artifactId>`);
 		}
@@ -94,9 +108,12 @@ describe('Maven dependency update pom.xml', function () {
 
 	describe('update on save test', function () {
 		after(async function () {
-			await deleteSqlComponentStep();
-			await new EditorView().closeAllEditors();
-			removeSqlDependencyFromPomXml();
+			try {
+				await deleteSqlComponentStep();
+				await new EditorView().closeAllEditors();
+			} finally {
+				restoreFixtureFiles();
+			}
 		});
 
 		it('should invoke the update of the Maven dependencies when a step is added', async function () {
@@ -139,10 +156,13 @@ describe('Maven dependency update pom.xml', function () {
 		});
 
 		after(async function () {
-			await deleteSqlComponentStep();
-			await new EditorView().closeAllEditors();
-			removeSqlDependencyFromPomXml();
-			resetUserSettings('kaoto.maven.dependenciesUpdate.onSave');
+			try {
+				await deleteSqlComponentStep();
+				await new EditorView().closeAllEditors();
+			} finally {
+				restoreFixtureFiles();
+				resetUserSettings('kaoto.maven.dependenciesUpdate.onSave');
+			}
 		});
 
 		it('should update the Maven dependencies when the context menu is invoked', async function () {
@@ -182,20 +202,13 @@ describe('Maven dependency update pom.xml', function () {
 	});
 
 	/**
-	 * Remove dependencies added for SQL component from the pom.xml file
+	 * Write back the fixture files as they were before the suite ran, which also removes the dependencies that the
+	 * update added to pom.xml.
 	 */
-	function removeSqlDependencyFromPomXml() {
-		const pomXml = fs.readFileSync(path.join(workspaceFolder, 'pom.xml'), 'utf8');
-		// Remove the entire <dependency> block for camel-quarkus-sql
-		const dependencyRegexSql =
-			/<dependency>\s*<groupId>org\.apache\.camel\.quarkus<\/groupId>\s*<artifactId>camel-quarkus-sql<\/artifactId>[\s\S]*?<\/dependency>\s*/g;
-		const dependencyRegexYamlDsl =
-			/<dependency>\s*<groupId>org\.apache\.camel\.quarkus<\/groupId>\s*<artifactId>camel-quarkus-yaml-dsl<\/artifactId>[\s\S]*?<\/dependency>\s*/g;
-
-		let updatedPomXml = pomXml.replace(dependencyRegexSql, '');
-		updatedPomXml = updatedPomXml.replace(dependencyRegexYamlDsl, '');
-
-		fs.writeFileSync(path.join(workspaceFolder, 'pom.xml'), updatedPomXml);
+	function restoreFixtureFiles() {
+		for (const [file, content] of originalFiles) {
+			fs.writeFileSync(file, content);
+		}
 	}
 
 	/**
