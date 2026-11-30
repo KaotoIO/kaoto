@@ -1,16 +1,5 @@
 {
   "editor.codeActionsOnSave": {
     "source.fixAll.eslint": "explicit"
-  },
-  "extesterRunner.testFileGlob": "packages/ui-tests-vscode/src/**/*.test.ts",
-  "extesterRunner.rootFolder": "packages/ui-tests-vscode/src",
-  "extesterRunner.ignorePathPart": "packages/ui-tests-vscode/",
-  "extesterRunner.outputFolder": "packages/ui-tests-vscode/out",
-  "extesterRunner.additionalArgs": [
-    "--config",
-    "packages/ui-tests-vscode/extester.config.json",
-    "--package_options \"{\\\"cwd\\\":\\\"packages/kaoto-vscode\\\",\\\"useYarn\\\":true,\\\"dependencies\\\":false}\"",
-    "--extensions_dir",
-    "packages/ui-tests-vscode/test-resources"
-  ]
+  }
 }

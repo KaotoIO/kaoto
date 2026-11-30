@@ -25,15 +25,6 @@ first. tsx transpiles each file on its own and checks no types, so `build` runs 
 Packages job), and `tsconfig.json` keeps `isolatedModules` on, which makes `tsc` report code that cannot be transpiled
 file by file.
 
-The ExTester Runner settings in the repository's `.vscode/settings.json` still run compiled tests from `out/`, because
-the Runner cannot run the sources yet
-([vscode-extension-tester#2667](https://github.com/redhat-developer/vscode-extension-tester/issues/2667)). Compile the
-tests before you run them from the Runner:
-
-```bash
-yarn workspace @kaoto/ui-tests-vscode tsc --noEmit false --rootDir src --outDir out
-```
-
 `test:ui` packages the extension's current `dist/` into `vscode-kaoto.vsix` in this folder, so build the extension
 first:
 
@@ -66,6 +57,46 @@ yarn workspace @kaoto/ui-tests-vscode test:ui:vsix:lsp        # src/lsp/*.test.t
 CI also sets `CODE_VERSION=max` (latest VS Code that ExTester supports), `TEST_RESOURCES` (ExTester storage, uploaded
 on failure) and `KAOTO_DISABLE_WHATS_NEW=true`. It restores VS Code and ChromeDriver into `TEST_RESOURCES` from
 GitHub's cache, so ExTester downloads them only after its own version changes, and in the nightly's scheduled run.
+
+### From VS Code with ExTester Runner
+
+The repository recommends the
+[ExTester Runner](https://redhat-developer.github.io/vscode-extension-tester/guides/extester-runner/) extension, version
+1.0.0 or newer. It lists the tests in VS Code's **Testing** view under **ExTester**, in one folder per test group, and
+runs a group, a file, a suite or a single test from there or from the buttons beside each `describe` and `it` in the
+editor. Each test shows its result, and a failure shows the assertion diff and the screenshot ExTester took. **Debug
+Test** stops at breakpoints in the tests and turns Mocha's timeouts off; a `this.timeout()` call inside a running hook
+or test still applies.
+
+The Runner settings that everyone shares are in the `runner` section of `extester.config.json`. The Runner reads the
+`extester.config.json` in the repository root, which only extends this folder's file, so it needs no VS Code settings.
+It watches only the root file, so after changing this folder's file press **Refresh Tests** in the Testing view. With
+these settings the Runner:
+
+- runs the TypeScript sources (`runSources`), so nothing is compiled first;
+- starts `extest setup-and-run` in the repository root, which packages the extension's current `dist/`, installs it
+  and runs the tests, so build the extension first as for `test:ui`;
+- sets `KAOTO_DISABLE_WHATS_NEW=true`, as CI does.
+
+Paths in `extester.config.json` are relative to this folder, except the `cwd` in `--package_options` of
+`runner.additionalArgs`: the Runner passes these arguments to `extest` unchanged, so that `cwd` is relative to the
+repository root. The Runner runs every group with `src/vscode-settings.json`; run the deploy group with its script,
+which adds the minikube settings.
+
+The Runner takes a value in the `runner` section over your user settings, and a workspace setting over both. To change
+a shared value for yourself alone, set it in `.vscode/settings.json` and do not commit that change. Settings that the
+section does not hold, such as these two, can go in your user settings:
+
+- `extesterRunner.virtualDisplay` (Linux): the Runner starts an Xvfb display and runs the tests on it, so the test
+  window neither covers yours nor takes the focus. In a Wayland session it also runs the tests without
+  `WAYLAND_DISPLAY` and with `XDG_SESSION_TYPE=x11`, the environment described in
+  [Linux/Wayland troubleshooting](#linuxwayland-troubleshooting). Needs `Xvfb`.
+- `extesterRunner.hiddenWindow` (experimental, VS Code 1.147 or newer): the test window is never shown. VS Code then
+  runs in extension test mode: it shows no dialogs, and reloading the window or opening another folder restarts VS Code,
+  which loses unsaved changes and need not reopen the editors that were open. The two window reload tests of the source
+  group fail in this mode, and so can other tests that depend on these. See
+  [Running With a Hidden Window](https://redhat-developer.github.io/vscode-extension-tester/guides/hidden-window/).
+  Do not set `run.hiddenWindow` in `extester.config.json`: `extest` reads it there, so CI would use it too.
 
 ### Test groups in CI
 
@@ -126,6 +157,9 @@ Use your actual VSIX path in the setup command. Both Wayland detection variables
 leave the Wayland clipboard backend selected. The installed `clipboardy` includes an `xsel` fallback for X11 clipboard
 access. These environment changes apply only to the child process and leave the desktop session unchanged. XWayland
 still uses the real desktop clipboard, so this is not clipboard isolation.
+
+ExTester Runner sets this environment itself when `extesterRunner.virtualDisplay` is on; see
+[From VS Code with ExTester Runner](#from-vs-code-with-extester-runner).
 
 If launching tests from an IDE fails with `Chrome instance exited`, check whether it inherited
 `ELECTRON_RUN_AS_NODE=1`. Unsetting it, as above, resolved that separate startup failure in the observed environment.
@@ -191,7 +225,7 @@ a pixel, even though nothing changed for the user.
 | `src/vscode-settings*.json`                                                     | User settings for the VS Code test instance                               |
 | `src/.mocharc.json`                                                             | Mocha `failZero`: a run that finds no tests fails                         |
 | `test Fixture with speci@l chars/`                                              | Workspace the tests open; its name contains spaces and special characters |
-| `extester.config.json`                                                          | ExTester setup and run options                                            |
+| `extester.config.json`                                                          | ExTester setup and run options, and the shared ExTester Runner settings   |
 
 The tests and `src/utils` locate the fixture from `__dirname` (`src/<folder>/../../`), so these files must stay one folder
 below `src/`.
