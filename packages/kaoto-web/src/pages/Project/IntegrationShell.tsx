@@ -9,6 +9,8 @@ import { Navigate, useNavigate } from 'react-router';
 import { LoadingState } from '../../components/LoadingState/LoadingState';
 import { useIntegrationHeader } from '../../context/IntegrationHeaderContext';
 import { useActiveFile } from '../../hooks/useActiveFile';
+import { useOpenFile } from '../../hooks/useOpenFile';
+import { useOpenFileContent } from '../../hooks/useOpenFileContent';
 import { getFileType } from '../../services/files/stored-file';
 import { useFilesUiStore, useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
 import { editorKindFor } from './editors/editor-registry';
@@ -16,8 +18,6 @@ import { EditorHeader } from './editors/EditorHeader';
 import { RouteFileEditor } from './editors/RouteFileEditor';
 import { TextFileEditor } from './editors/TextFileEditor';
 import { viewIconFor } from './editors/view-icon';
-import { useOpenFile } from './useOpenFile';
-import { useOpenFileContent } from './useOpenFileContent';
 
 const WORKSPACE_PATH = '/workspace';
 

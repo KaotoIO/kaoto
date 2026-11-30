@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 
-import { useDebouncedSave } from './use-debounced-save';
+import { useDebouncedSave } from './useDebouncedSave';
 
 describe('useDebouncedSave', () => {
   beforeEach(() => {

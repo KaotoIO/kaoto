@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import { FileEntry } from '../../store/files/files-ui-state';
-import { useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
-import { OpenFile } from './editors/open-file';
+import { OpenFile } from '../pages/Project/editors/open-file';
+import { FileEntry } from '../store/files/files-ui-state';
+import { useFilesUiStoreApi } from '../store/files/use-files-ui-store';
 
 /** What the last read of a content gave, for the file and the editor it was read for */
 type Read = ({ file: OpenFile } | { key: string; error: Error }) & { editor: string | undefined };
