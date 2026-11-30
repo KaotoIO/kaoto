@@ -1,4 +1,4 @@
-import { usePanelResizer } from '../../hooks/usePanelResizer';
+import { usePanelResizer } from './usePanelResizer';
 
 /**
  * How the Explorer is resized: the CSS variable that holds its width, the width it starts with and its limits in
