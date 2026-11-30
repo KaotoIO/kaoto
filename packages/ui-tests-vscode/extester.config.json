@@ -17,5 +17,16 @@
     "settings": "./src/vscode-settings.json",
     "mochaConfig": "./src/.mocharc.json",
     "customPageObjects": "./src/pageObjects/locators.ts"
+  },
+  "runner": {
+    "testFileGlob": "src/**/*.test.ts",
+    "ignorePathPart": "src",
+    "runSources": true,
+    "additionalArgs": [
+      "--package_options \"{\\\"cwd\\\":\\\"packages/kaoto-vscode\\\",\\\"useYarn\\\":true,\\\"dependencies\\\":false}\""
+    ],
+    "env": {
+      "KAOTO_DISABLE_WHATS_NEW": "true"
+    }
   }
 }

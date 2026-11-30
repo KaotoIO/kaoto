@@ -1,0 +1,4 @@
+{
+  "$schema": "./node_modules/vscode-extension-tester/resources/extester.schema.json",
+  "extends": "./packages/ui-tests-vscode/extester.config.json"
+}
