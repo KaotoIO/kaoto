@@ -160,8 +160,11 @@ describe('Maven dependency update pom.xml', function () {
 				await deleteSqlComponentStep();
 				await new EditorView().closeAllEditors();
 			} finally {
-				restoreFixtureFiles();
-				resetUserSettings('kaoto.maven.dependenciesUpdate.onSave');
+				try {
+					restoreFixtureFiles();
+				} finally {
+					resetUserSettings('kaoto.maven.dependenciesUpdate.onSave');
+				}
 			}
 		});
 
