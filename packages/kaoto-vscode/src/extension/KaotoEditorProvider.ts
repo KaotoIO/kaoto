@@ -29,12 +29,12 @@ import {
 	type Unsubscribe,
 } from '@kaoto/kaoto/host-bridge';
 import type { FileTypes } from '@kaoto/kaoto/models';
+import { fillDevWebviewHtml, fillWebviewHtml } from '@kaoto/kaoto/webview-html';
 import * as vscode from 'vscode';
 import { COMMAND_TESTS_GET_REPORT, KAOTO_EDITOR_VIEW_TYPE } from '../constants';
 import { KaotoHostServices } from '../services/KaotoHostServices';
 import { TestReportEvents } from '../services/TestReportEvents';
 import { resolveColorScheme } from '../utils/Vscode';
-import { fillDevWebviewHtml, fillWebviewHtml } from '../utils/WebviewHtml';
 import type { SuggestionRequestContext } from '../services/SuggestionRegistry';
 import { KaotoOutputChannel } from './KaotoOutputChannel';
 

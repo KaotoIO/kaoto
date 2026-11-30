@@ -43,6 +43,11 @@
       "@kaoto/source": "./src/host-bridge/index.ts",
       "types": "./lib/host-bridge/index.d.ts",
       "import": "./lib/host-bridge/index.js"
+    },
+    "./webview-html": {
+      "@kaoto/source": "./src/webview/webview-html.ts",
+      "types": "./lib/webview/webview-html.d.ts",
+      "import": "./lib/webview/webview-html.js"
     }
   },
   "sideEffects": [
