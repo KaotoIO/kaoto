@@ -171,7 +171,7 @@ describe('Toggle Source Code', function () {
 		expect(await editor.isDirty()).to.equal(false);
 		await driver.wait(async () => !(await kaotoEditor.isDirty()), 5_000, 'Graphical editor was not marked saved');
 
-		await reloadWindow();
+		await VSBrowser.instance.reloadWindow();
 		const afterReload = await switchToKaotoFrame(driver, true, CAMEL_FILE);
 		try {
 			await KaotoEditor.waitForIntegrationName(driver, 'source-updated');
@@ -184,7 +184,7 @@ describe('Toggle Source Code', function () {
 	it('restores unsaved shared content and both dirty markers after window reload', async function () {
 		const driver = VSBrowser.instance.driver;
 		const { original } = await editSourceRoute('unsaved-shared-route');
-		await reloadWindow();
+		await VSBrowser.instance.reloadWindow();
 		const reopened = await switchToKaotoFrame(driver, false, CAMEL_FILE);
 		try {
 			await KaotoEditor.waitForIntegrationName(driver, 'unsaved-shared-route');
@@ -315,22 +315,6 @@ describe('Toggle Source Code', function () {
 		expect(await (await getSourceEditor()).isDirty()).to.equal(false);
 		expect(await readFile(path.join(temporaryFolder, CAMEL_FILE), 'utf8')).to.equal(original);
 	});
-
-	async function reloadWindow() {
-		const driver = VSBrowser.instance.driver;
-		const previousWorkbench = await driver.findElement(By.css('.monaco-workbench'));
-		await new Workbench().executeCommand('workbench.action.reloadWindow');
-		await driver.wait(until.stalenessOf(previousWorkbench), 10_000, 'The previous workbench was not disposed on reload').catch((error: unknown) => {
-			// ChromeDriver may report a removed workbench as a missing element or a node from the previous document.
-			if (
-				!(error instanceof Error) ||
-				(error.name !== 'NoSuchElementError' && !error.message.includes('Node with given id does not belong to the document'))
-			) {
-				throw error;
-			}
-		});
-		await driver.wait(until.elementLocated(By.css('.monaco-workbench')), 10_000, 'The workbench did not return after reload');
-	}
 
 	async function editSourceRoute(routeId: string) {
 		const driver = VSBrowser.instance.driver;
