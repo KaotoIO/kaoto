@@ -83,9 +83,9 @@ Paths in `extester.config.json` are relative to this folder, except the `cwd` in
 repository root. The Runner runs every group with `src/vscode-settings.json`; run the deploy group with its script,
 which adds the minikube settings.
 
-The Runner takes a value in the `runner` section over your user settings, and a workspace setting over both. To change
-a shared value for yourself alone, set it in `.vscode/settings.json` and do not commit that change. Settings that the
-section does not hold, such as these two, can go in your user settings:
+The Runner takes a value in the `runner` section over your user settings, and a workspace setting over both.
+`.vscode/settings.json` is not tracked, so an `extesterRunner.*` value there changes a shared value for you alone.
+Settings that the section does not hold, such as these two, can go there or in your user settings:
 
 - `extesterRunner.virtualDisplay` (Linux): the Runner starts an Xvfb display and runs the tests on it, so the test
   window neither covers yours nor takes the focus. In a Wayland session it also runs the tests without
