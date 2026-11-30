@@ -1,4 +1,5 @@
 import { IDocument, IField, WrapperKind } from '../../models/datamapper/document';
+import { Occurrence } from '../../models/datamapper/field-cardinality';
 import { IChoiceSelection } from '../../models/datamapper/metadata';
 import { SchemaPathService } from '../schema-path.service';
 import { DocumentUtilService } from './document-util.service';
@@ -25,6 +26,17 @@ import { FieldOverrideService } from './field-override.service';
  * ```
  */
 export class WrapperSelectionService {
+  /**
+   * Whether a selection on a target wrapper is held per instance, by the FieldItem of each instance (#3464),
+   * rather than by the document (`.kaoto`). Only the wrapper's own `maxOccurs` counts: a wrapper that repeats only
+   * through an enclosing compositor is selected once, at document level. The writers of a selection and the
+   * readers that draw it both ask this, so they agree on where the selection is held.
+   * @param wrapper - the choice or abstract wrapper on the target side
+   */
+  static isPerInstanceSelection(wrapper: IField): boolean {
+    return Occurrence.isCollection(wrapper);
+  }
+
   /**
    * Set a choice selection on a choice field.
    *
