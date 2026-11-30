@@ -159,6 +159,16 @@ export class CstVisitor {
     return CstVisitor.createRangeSpanning([node]);
   }
 
+  private static collectVarRefCstNodes(element: CstElement): CstNode[] {
+    if (!('children' in element)) return [];
+    if (element.name === 'VarRef') return [element];
+    const result: CstNode[] = [];
+    for (const child of Object.values(element.children).flat()) {
+      result.push(...CstVisitor.collectVarRefCstNodes(child));
+    }
+    return result;
+  }
+
   /**
    * Converts a Chevrotain Concrete Syntax Tree (CST) node to a logical syntax tree node object {@link ExprNode} which
    * represents the root of the syntax tree.
@@ -1162,7 +1172,20 @@ export class CstVisitor {
   }
 
   private static createUnsupportedNode(node: CstElement, keyword: UnsupportedExprNode['keyword']): UnsupportedExprNode {
-    return { type: XPathNodeType.UnsupportedExpr, range: CstVisitor.createRangeFromNode(node), keyword };
+    const variableReferences: VarRefNode[] = [];
+    for (const varRefCst of CstVisitor.collectVarRefCstNodes(node)) {
+      variableReferences.push(CstVisitor.visitVarRef(varRefCst));
+    }
+    variableReferences.sort((a, b) => a.range.start.offset - b.range.start.offset);
+
+    const unsupportedNode: UnsupportedExprNode = {
+      type: XPathNodeType.UnsupportedExpr,
+      range: CstVisitor.createRangeFromNode(node),
+      keyword,
+      variableReferences,
+    };
+    CstVisitor.setParent(variableReferences, unsupportedNode);
+    return unsupportedNode;
   }
 
   private static visitIfExpr(node: CstNode): IfExprNode {

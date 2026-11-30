@@ -1358,6 +1358,74 @@ describe('MappingLinksService', () => {
         [variableNodePath(variable1.id), variableNodePath(variable2.id)].sort(),
       );
     });
+
+    describe('read from the syntax tree', () => {
+      const buildTree = (variableNames: string[]) => {
+        const manualTree = new MappingTree(
+          targetDoc.documentType,
+          targetDoc.documentId,
+          DocumentDefinitionType.XML_SCHEMA,
+        );
+        manualTree.namespaceMap = { ns0: 'io.kaoto.datamapper.poc.test' };
+        const variables: Record<string, VariableItem> = {};
+        for (const name of variableNames) {
+          const variable = new VariableItem(manualTree, name);
+          manualTree.children.push(variable);
+          variables[name] = variable;
+        }
+        const rootItem = new FieldItem(manualTree, targetDoc.fields[0]);
+        manualTree.children.push(rootItem);
+        return { manualTree, rootItem, variables };
+      };
+
+      const variableLinkSources = (manualTree: MappingTree, targetPath?: string) =>
+        MappingLinksService.extractMappingLinks(manualTree, paramsMap, sourceDoc, TargetRenderIndex.EMPTY)
+          .filter((l) => l.sourceDocumentNodeId === VARIABLES_DOCUMENT_ID)
+          .filter((l) => targetPath === undefined || l.targetNodePath.startsWith(targetPath))
+          .map((l) => l.sourceNodePath);
+
+      it.each([
+        ["concat('$x', $y)", ['y']],
+        ['$my-var', ['my-var']],
+        ['/a[$my-var = 1]', ['my-var']],
+        ['$ns:v', []],
+      ])('should draw variable lines for %s from %j only', (expression, expected) => {
+        const { manualTree, rootItem, variables } = buildTree(['x', 'y', 'my', 'my-var', 'v', 'ns']);
+        const fieldItem = new FieldItem(rootItem, targetDoc.fields[0].fields[0]);
+        rootItem.children.push(fieldItem);
+        const vs = new ValueOfSelector(fieldItem);
+        vs.expression = expression;
+        fieldItem.children.push(vs);
+
+        expect(variableLinkSources(manualTree)).toEqual(expected.map((name) => variableNodePath(variables[name].id)));
+      });
+
+      it.each([
+        ['.', ['v']],
+        ['Name ! upper-case(.)', ['v']],
+        ['$a ! $b', ['a', 'b']],
+        ['/ShipOrder/OrderId', []],
+      ])('should draw variable lines for a %s body under a $v/Item loop from %j only', (expression, expected) => {
+        const { manualTree, rootItem, variables } = buildTree(['v', 'a', 'b']);
+        const targetItem = targetDoc.fields[0].fields.find((f: IField) => f.name === 'Item')!;
+        const targetTitle = targetItem.fields.find((f: IField) => f.name === 'Title')!;
+        const forEach = new ForEachItem(rootItem);
+        forEach.expression = '$v/Item';
+        rootItem.children.push(forEach);
+        const itemItem = new FieldItem(forEach, targetItem);
+        forEach.children.push(itemItem);
+        const bodyField = new FieldItem(itemItem, targetTitle);
+        itemItem.children.push(bodyField);
+        const vs = new ValueOfSelector(bodyField);
+        vs.expression = expression;
+        bodyField.children.push(vs);
+
+        const bodyPath = TargetRenderService.getTargetPath(bodyField, TargetRenderIndex.EMPTY);
+        expect(variableLinkSources(manualTree, bodyPath).sort()).toEqual(
+          expected.map((name) => variableNodePath(variables[name].id)).sort(),
+        );
+      });
+    });
   });
 
   describe('source section anchors', () => {

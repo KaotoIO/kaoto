@@ -91,11 +91,12 @@ export class XPathUtil {
         return [node.left, node.right];
       case XPathNodeType.AtomicExpr:
         return [...node.operands];
+      case XPathNodeType.UnsupportedExpr:
+        return [...node.variableReferences];
       case XPathNodeType.NameTest:
       case XPathNodeType.Literal:
       case XPathNodeType.VarRef:
       case XPathNodeType.ContextItemExpr:
-      case XPathNodeType.UnsupportedExpr:
         return [];
       default:
         return XPathUtil.unexpectedNode(node);

@@ -43,7 +43,10 @@ const ATOMIC_FAMILIES = [
   (x: string) => `${x} castable as xs:string`,
   (x: string) => `${x} instance of xs:string`,
 ];
-const INNER = [...BINARY_FAMILIES.map((family) => family('a', 'b')), ...ATOMIC_FAMILIES.map((family) => family('a'))];
+const INNER = (x: string, y: string): string[] => [
+  ...BINARY_FAMILIES.map((family) => family(x, y)),
+  ...ATOMIC_FAMILIES.map((family) => family(x)),
+];
 const CONTAINERS = [
   (x: string) => x,
   (x: string) => `string(${x})`,
@@ -66,19 +69,22 @@ export const isParsableXPath = (xpath: string): boolean => {
 /**
  * Every operator family nested into every other, on both sides and with and without parentheses, plus each binary
  * operator with a literal operand. Expressions the grammar rejects (e.g. a chained comparison) are left out.
+ * @param x - the first operand of the inner operator, in place of `a`
+ * @param y - the second operand of the inner operator, in place of `b`
+ * @param z - the operand of the outer operator, in place of `c`
  */
-export const nestedOperatorExpressions = (): string[] => {
+export const nestedOperatorExpressions = (x = 'a', y = 'b', z = 'c'): string[] => {
   const expressions: string[] = [];
-  for (const inner of INNER) {
+  for (const inner of INNER(x, y)) {
     for (const family of BINARY_FAMILIES) {
-      expressions.push(family(inner, 'c'), family('c', inner), family(`(${inner})`, 'c'), family('c', `(${inner})`));
+      expressions.push(family(inner, z), family(z, inner), family(`(${inner})`, z), family(z, `(${inner})`));
     }
     for (const family of ATOMIC_FAMILIES) {
       expressions.push(family(`(${inner})`));
     }
   }
   for (const family of BINARY_FAMILIES) {
-    expressions.push(family('c', "'x'"), family('1', 'c'));
+    expressions.push(family(z, "'x'"), family('1', z));
   }
   return expressions.filter(isParsableXPath);
 };
@@ -86,20 +92,25 @@ export const nestedOperatorExpressions = (): string[] => {
 /**
  * Every operator put into each container that has dropped operands before. Not filtered by
  * {@link isParsableXPath}, so a test can assert that every one of them parses.
+ * @param x - the first operand of the operator, in place of `a`
+ * @param y - the second operand of the operator, in place of `b`
  */
-export const containedOperatorExpressions = (): string[] =>
-  INNER.flatMap((expression) => CONTAINERS.map((container) => container(expression)));
+export const containedOperatorExpressions = (x = 'a', y = 'b'): string[] =>
+  INNER(x, y).flatMap((expression) => CONTAINERS.map((container) => container(expression)));
 
 /**
  * The nested operator expressions, each of them again inside `string(…)`, and the contained operator expressions
  * that parse.
+ * @param x - the first operand of the inner operator, in place of `a`
+ * @param y - the second operand of the inner operator, in place of `b`
+ * @param z - the operand of the outer operator, in place of `c`
  */
-export const tokenCoverageExpressions = (): string[] => {
-  const nested = nestedOperatorExpressions();
+export const tokenCoverageExpressions = (x = 'a', y = 'b', z = 'c'): string[] => {
+  const nested = nestedOperatorExpressions(x, y, z);
   return [
     ...nested,
     ...nested.map((expression) => `string(${expression})`),
-    ...containedOperatorExpressions().filter(isParsableXPath),
+    ...containedOperatorExpressions(x, y).filter(isParsableXPath),
   ];
 };
 

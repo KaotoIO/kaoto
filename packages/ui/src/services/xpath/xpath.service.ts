@@ -1,3 +1,5 @@
+import { IToken } from 'chevrotain';
+
 import { IField, PrimitiveDocument } from '../../models/datamapper/document';
 import { IFunctionDefinition } from '../../models/datamapper/mapping';
 import {
@@ -293,17 +295,70 @@ export class XPathService {
 
   /**
    * Extracts all variable names referenced in an XPath expression.
-   * Uses two-phase detection:
-   *   1. AST walk via {@link extractFieldPaths} — catches `$x` and `$x/path`
-   *   2. Regex fallback — catches `$x` inside function calls that the AST walker skips
-   * @returns deduplicated array of variable names (without the `$` prefix)
+   * Variable references are read from the syntax tree, binding names of `for` / `some` / `every` included. An
+   * expression with a syntax error (for example XPath 3.0 syntax, valid in XSLT 3.0 stylesheets but rejected by
+   * the 2.0 grammar) also contributes the names of its `$name` tokens. A path read against `contextPath` counts as
+   * a reference to the variable `contextPath` is rooted at.
+   * @param expression XPath expression string to parse
+   * @param contextPath Optional context path the relative paths are read against
+   * @returns the deduplicated variable names referenced, without `$`; a prefixed name is kept as written (`ns:v`)
    */
   static extractVariableNames(expression: string, contextPath?: PathExpression): string[] {
-    const fromAst = XPathService.extractFieldPaths(expression, contextPath)
-      .filter((p) => p.documentReferenceName)
-      .map((p) => p.documentReferenceName!);
-    const fromRegex = Array.from(expression.matchAll(/\$(\w+)/g)).map((m) => m[1]);
-    return Array.from(new Set([...fromAst, ...fromRegex]));
+    const parsed = XPathService.parse(expression);
+    const names = new Set<string>();
+    if (parsed.exprNode) {
+      for (const name of XPathService.extractVariableNamesFromExprNode(parsed.exprNode)) names.add(name);
+      for (const name of XPathService.extractContextVariableNames(parsed.exprNode, contextPath)) names.add(name);
+    }
+    if (parsed.lexErrors.length > 0 || parsed.parseErrors.length > 0) {
+      for (const name of XPathService.extractVariableNamesFromTokens(expression)) names.add(name);
+    }
+    return Array.from(names);
+  }
+
+  private static extractVariableNamesFromExprNode(exprNode: ExprNode): string[] {
+    const names: string[] = [];
+    for (const varRef of XPathUtil.getAllNodesOfType(exprNode, XPathNodeType.VarRef)) {
+      names.push(varRef.prefix ? `${varRef.prefix}:${varRef.localName}` : varRef.localName);
+    }
+    return names;
+  }
+
+  private static extractContextVariableNames(exprNode: ExprNode, contextPath?: PathExpression): string[] {
+    const names: string[] = [];
+    for (const pathNode of XPathUtil.getAllNodesOfType(exprNode, XPathNodeType.PathExpr)) {
+      if (XPathService.shouldSkipPath(pathNode)) continue;
+      const filterExpr = pathNode.steps[0].filterExpr;
+      if (filterExpr && XPathService.extractVarRefFromFilterExpr(filterExpr)) continue;
+      const name = XPathService.extractPathExpression(pathNode, contextPath).documentReferenceName;
+      if (name) names.push(name);
+    }
+    return names;
+  }
+
+  private static extractVariableNamesFromTokens(expression: string): string[] {
+    const tokens = XPath2Parser.lexer.tokenize(expression).tokens;
+    const names: string[] = [];
+    for (let i = 0; i < tokens.length - 1; i++) {
+      if (tokens[i].tokenType.name !== 'Dollar' || !XPathService.isNameToken(tokens[i + 1])) continue;
+      const localOrPrefix = tokens[i + 1].image;
+      const colon = tokens[i + 2];
+      const localName = tokens[i + 3];
+      if (colon?.tokenType.name === 'Colon' && localName && XPathService.isNameToken(localName)) {
+        names.push(`${localOrPrefix}:${localName.image}`);
+      } else {
+        names.push(localOrPrefix);
+      }
+    }
+    return names;
+  }
+
+  private static isNameToken(token: IToken): boolean {
+    if (token.tokenType.name === 'NCName') return true;
+    const longerAlt = token.tokenType.LONGER_ALT;
+    if (!longerAlt) return false;
+    const alternatives = Array.isArray(longerAlt) ? longerAlt : [longerAlt];
+    return alternatives.some((alternative) => alternative.name === 'NCName');
   }
 
   private static isNonRelevantFilterExpr(pathNode: PathExprNode): boolean {
