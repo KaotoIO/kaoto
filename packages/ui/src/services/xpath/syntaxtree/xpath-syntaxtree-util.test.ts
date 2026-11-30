@@ -47,7 +47,10 @@ const CHILD_WALK: Record<XPathNodeType, { expression: string; children: string[]
   [XPathNodeType.Literal]: { expression: "'x'", children: [] },
   [XPathNodeType.VarRef]: { expression: '$v', children: [] },
   [XPathNodeType.ContextItemExpr]: { expression: '.', children: [] },
-  [XPathNodeType.UnsupportedExpr]: { expression: 'for $x in a return $x', children: [] },
+  [XPathNodeType.UnsupportedExpr]: {
+    expression: 'for $a in $x, $b in $y return $a',
+    children: ['VarRef a', 'VarRef x', 'VarRef b', 'VarRef y', 'VarRef a'],
+  },
 };
 
 const NODE_TYPES = new Set<unknown>(Object.values(XPathNodeType));

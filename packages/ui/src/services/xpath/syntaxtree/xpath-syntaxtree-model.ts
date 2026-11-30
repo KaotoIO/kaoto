@@ -382,12 +382,16 @@ export interface AtomicExprNode extends XPathNode {
 
 /**
  * An expression the syntax tree doesn't model: `for … return`, `some … satisfies` or `every … satisfies`.
- * Only its range and keyword are kept, so it can't be told apart from other expressions of the same keyword,
- * and no paths are read from it.
+ * Its keyword, range and variable references are kept, and no paths are read from it.
  */
 export interface UnsupportedExprNode extends XPathNode {
   type: XPathNodeType.UnsupportedExpr;
   keyword: 'for' | 'some' | 'every';
+  /**
+   * Every variable reference inside the expression, binding names included, in written order, so they are found
+   * although the expression isn't modeled.
+   */
+  variableReferences: VarRefNode[];
 }
 
 /**

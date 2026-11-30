@@ -14,6 +14,7 @@ import {
   ForEachGroupItem,
   ForEachItem,
   IfItem,
+  MappingItem,
   MappingTree,
   OtherwiseItem,
   ValueOfSelector,
@@ -48,6 +49,45 @@ import { CopyOfPlacementService } from './copy-of-placement.service';
 import { FieldMatchingService } from './field-matching.service';
 import { MappingService } from './mapping.service';
 import { MappingSerializerService } from './mapping-serializer.service';
+
+const addValueOf = (parent: FieldItem, field: IField, expression: string): ValueOfSelector => {
+  const fieldItem = MappingService.createFieldItem(parent, field);
+  const valueOf = new ValueOfSelector(fieldItem);
+  valueOf.expression = expression;
+  fieldItem.children.push(valueOf);
+  return valueOf;
+};
+
+const valueOfExpressions = (item: { children: MappingItem[] }): string[] => {
+  const expressions: string[] = [];
+  for (const child of item.children) {
+    if (child instanceof ValueOfSelector) expressions.push(child.expression);
+    expressions.push(...valueOfExpressions(child));
+  }
+  return expressions;
+};
+
+const deserializeCartToShipOrderJson = (): MappingTree => {
+  const targetJSONDoc = TestUtil.createJSONTargetOrderDoc();
+  const mappingTree = new MappingTree(
+    targetJSONDoc.documentType,
+    targetJSONDoc.documentId,
+    DocumentDefinitionType.JSON_SCHEMA,
+  );
+  MappingSerializerService.deserialize(
+    getCartToShipOrderJsonXslt(),
+    targetJSONDoc,
+    mappingTree,
+    TestUtil.createJSONParameterMap(),
+  );
+  return mappingTree;
+};
+
+const CART_X_EXPRESSIONS = [
+  "$cart-x/fn:array/fn:map/fn:string[@key='Title']",
+  "$cart-x/fn:array/fn:map/fn:number[@key='Quantity']",
+  "$cart-x/fn:array/fn:map/fn:number[@key='Price']",
+];
 
 describe('MappingService', () => {
   let sourceDoc: XmlSchemaDocument;
@@ -2239,6 +2279,41 @@ describe('MappingService', () => {
       expect(tree.globalVariables).toContain(gvB);
       expect(gvB.expression).toBe('');
     });
+
+    it('should remove only the $my mapping with variables my and my-var', () => {
+      const shipOrderItem = tree.children[0] as FieldItem;
+      shipOrderItem.children = [];
+      const variable = MappingService.addVariable(shipOrderItem, 'my');
+      MappingService.addVariable(shipOrderItem, 'my-var');
+      addValueOf(shipOrderItem, targetDoc.fields[0].fields[0], '$my');
+      addValueOf(shipOrderItem, targetDoc.fields[0].fields[1], '$my-var');
+      addValueOf(shipOrderItem, targetDoc.fields[0].fields[2], "'$my'");
+
+      MappingService.removeVariableReferences(variable);
+
+      expect(valueOfExpressions(shipOrderItem)).toEqual(['$my-var', "'$my'"]);
+    });
+
+    it('should keep a mapping with a syntax error that only references my-var when removing references of my', () => {
+      const shipOrderItem = tree.children[0] as FieldItem;
+      shipOrderItem.children = [];
+      const variable = MappingService.addVariable(shipOrderItem, 'my');
+      MappingService.addVariable(shipOrderItem, 'my-var');
+      addValueOf(shipOrderItem, targetDoc.fields[0].fields[0], '$my-var || $x');
+
+      MappingService.removeVariableReferences(variable);
+
+      expect(valueOfExpressions(shipOrderItem)).toEqual(['$my-var || $x']);
+    });
+
+    it('should keep the $cart-x mappings of a JSON parameter when removing references of a variable cart', () => {
+      const mappingTree = deserializeCartToShipOrderJson();
+      const variable = MappingService.addVariable(mappingTree, 'cart');
+
+      MappingService.removeVariableReferences(variable);
+
+      expect(valueOfExpressions(mappingTree)).toEqual(CART_X_EXPRESSIONS);
+    });
   });
 
   describe('renameVariableReferences()', () => {
@@ -2352,6 +2427,40 @@ describe('MappingService', () => {
       MappingService.renameVariableReferences(gv, 'renamed');
 
       expect(vs.expression).toBe('$renamed');
+    });
+
+    it('should rename only the $my mapping with variables my and my-var', () => {
+      const shipOrderItem = tree.children[0] as FieldItem;
+      shipOrderItem.children = [];
+      const variable = MappingService.addVariable(shipOrderItem, 'my');
+      MappingService.addVariable(shipOrderItem, 'my-var');
+      addValueOf(shipOrderItem, targetDoc.fields[0].fields[0], '$my');
+      addValueOf(shipOrderItem, targetDoc.fields[0].fields[1], '$my-var');
+      addValueOf(shipOrderItem, targetDoc.fields[0].fields[2], "'$my'");
+
+      MappingService.renameVariableReferences(variable, 'other');
+
+      expect(valueOfExpressions(shipOrderItem)).toEqual(['$other', '$my-var', "'$my'"]);
+    });
+
+    it('should rename a $_foo mapping when _foo is renamed', () => {
+      const shipOrderItem = tree.children[0] as FieldItem;
+      shipOrderItem.children = [];
+      const variable = MappingService.addVariable(shipOrderItem, '_foo');
+      addValueOf(shipOrderItem, targetDoc.fields[0].fields[0], '$_foo');
+
+      MappingService.renameVariableReferences(variable, 'bar');
+
+      expect(valueOfExpressions(shipOrderItem)).toEqual(['$bar']);
+    });
+
+    it('should keep the $cart-x mappings of a JSON parameter when a variable cart is renamed', () => {
+      const mappingTree = deserializeCartToShipOrderJson();
+      const variable = MappingService.addVariable(mappingTree, 'cart');
+
+      MappingService.renameVariableReferences(variable, 'basket');
+
+      expect(valueOfExpressions(mappingTree)).toEqual(CART_X_EXPRESSIONS);
     });
   });
 
