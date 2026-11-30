@@ -19,6 +19,18 @@
       "versioningTemplate": "node",
       "packageNameTemplate": "actions/node-versions",
       "extractVersionTemplate": "^(?<version>\\d+\\.\\d+\\.\\d+)(-\\d+)?$"
+    },
+    {
+      "customType": "regex",
+      "description": "kaoto-vscode-setup-tools installs JBang from the archive of a GitHub release, pinned by its tag and SHA-256; for a new release Renovate reads the SHA-256 of the same archive from the release's checksums_sha256.txt. Only final releases tagged vX.Y.Z count, never the rolling early-access pre-release or other tags",
+      "managerFilePatterns": ["/^\\.github/actions/kaoto-vscode-setup-tools/action\\.yml$/"],
+      "matchStrings": [
+        "jbang-version:\\s*\\n(?:[ \\t]+[a-z-]+:.*\\n)*?[ \\t]+default:\\s*['\"]?(?<currentValue>v[^'\"\\s]+)['\"]?\\s*\\n(?:.*\\n)*?[ \\t]+jbang-sha256:\\s*\\n(?:[ \\t]+[a-z-]+:.*\\n)*?[ \\t]+default:\\s*['\"]?(?<currentDigest>[a-f0-9]{64})['\"]?"
+      ],
+      "depNameTemplate": "jbang",
+      "packageNameTemplate": "jbangdev/jbang",
+      "versioningTemplate": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$",
+      "datasourceTemplate": "github-release-attachments"
     }
   ],
   "packageRules": [

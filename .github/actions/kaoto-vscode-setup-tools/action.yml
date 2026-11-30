@@ -10,6 +10,15 @@ inputs:
     description: Enable unprivileged user namespaces on Linux (required for VS Code)
     required: false
     default: 'false'
+  # Renovate proposes a new JBang release with the SHA-256 of its archive, see the customManagers in renovate.json
+  jbang-version:
+    description: Release tag of JBang to install
+    required: false
+    default: 'v0.143.0'
+  jbang-sha256:
+    description: SHA-256 of the jbang-<version>.tar archive of that release
+    required: false
+    default: '1388fcc2258e2bdcd277c68a5aad5a9d7c1dc8b57ef06165a45da02c2ed9775b'
 
 runs:
   using: composite
@@ -20,14 +29,44 @@ runs:
         distribution: temurin
         java-version: '25'
 
-    - name: Setup JBang
-      if: ${{ inputs.install-jbang == 'true' && runner.os != 'Windows' }}
-      uses: jbangdev/setup-jbang@2b1b465a7b75f4222b81426f23a01e013aa7b95c # v0.1.1
+    # JBang comes from its release archive on GitHub, pinned by tag and SHA-256, the same on every OS. A package feed
+    # can fail on its own (the Chocolatey community feed answered 406 on 2026-11-30), and JBang's install script always
+    # fetches the latest release. Each OS keeps the archive under its SHA-256; only a push to main saves it, like the
+    # other caches of the UI tests, and the nightly's scheduled run downloads it again.
+    - name: Restore the JBang archive
+      id: jbang-archive
+      if: ${{ inputs.install-jbang == 'true' && github.event_name != 'schedule' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/jbang-${{ inputs.jbang-version }}.tar
+        key: jbang-${{ runner.os }}-${{ inputs.jbang-sha256 }}
 
-    - name: Setup JBang (Windows)
+    - name: Install JBang
+      id: install-jbang
+      if: ${{ inputs.install-jbang == 'true' }}
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.jbang-version }}
+        EXPECTED_SHA256: ${{ inputs.jbang-sha256 }}
+      run: node .github/scripts/install-jbang.mjs
+
+    # The extension starts JBang with execFile, which runs an .exe but not jbang.cmd. Like the Chocolatey package did,
+    # put a jbang.exe shim on the PATH, made offline by Chocolatey, which the Windows runners come with.
+    - name: Put a jbang.exe shim on the PATH (Windows)
       if: ${{ inputs.install-jbang == 'true' && runner.os == 'Windows' }}
       shell: pwsh
-      run: choco install jbang
+      env:
+        JBANG_BIN_DIR: ${{ steps.install-jbang.outputs.bin-dir }}
+      run: |
+        Import-Module (Join-Path $env:ChocolateyInstall 'helpers' 'chocolateyInstaller.psm1')
+        Install-BinFile -Name jbang -Path (Join-Path $env:JBANG_BIN_DIR 'jbang.cmd')
+
+    - name: Save the JBang archive
+      if: ${{ inputs.install-jbang == 'true' && steps.jbang-archive.outputs.cache-hit != 'true' && github.event_name == 'push' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/jbang-${{ inputs.jbang-version }}.tar
+        key: ${{ steps.jbang-archive.outputs.cache-primary-key }}
 
     - name: Allow unprivileged user namespace
       if: ${{ inputs.allow-unprivileged-userns == 'true' && runner.os == 'Linux' }}
