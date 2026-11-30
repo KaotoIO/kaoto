@@ -3,9 +3,9 @@ import { FunctionComponent, useState } from 'react';
 
 import { CATALOG_URL } from '../../../catalog-url';
 import { ViewMode } from '../../../context/IntegrationHeaderContext';
+import { useDebouncedSave } from '../../../hooks/useDebouncedSave';
 import { CodeEditor } from './CodeEditor';
 import { OpenFile } from './open-file';
-import { useDebouncedSave } from './use-debounced-save';
 
 interface RouteFileEditorProps {
   file: OpenFile;

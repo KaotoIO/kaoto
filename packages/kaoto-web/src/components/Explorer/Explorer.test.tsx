@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { MemoryRouter, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useOpenFile } from '../../pages/Project/useOpenFile';
+import { useOpenFile } from '../../hooks/useOpenFile';
 import { fileUrl } from '../../routes/file-url';
 import { indexedDbStorage } from '../../services/files/indexed-db-storage';
 import {

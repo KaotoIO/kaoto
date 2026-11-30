@@ -1,8 +1,8 @@
 import { FunctionComponent } from 'react';
 
+import { useDebouncedSave } from '../../../hooks/useDebouncedSave';
 import { CodeEditor } from './CodeEditor';
 import { OpenFile } from './open-file';
-import { useDebouncedSave } from './use-debounced-save';
 
 interface TextFileEditorProps {
   file: OpenFile;

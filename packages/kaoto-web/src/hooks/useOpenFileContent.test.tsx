@@ -4,11 +4,11 @@ import { useEffect } from 'react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 
-import { fileUrl } from '../../routes/file-url';
-import { FilesUiStoreProvider } from '../../store/files/FilesUiStoreProvider';
-import { useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
-import { InMemoryStorage } from '../../test/in-memory-storage';
-import { OpenFile } from './editors/open-file';
+import { OpenFile } from '../pages/Project/editors/open-file';
+import { fileUrl } from '../routes/file-url';
+import { FilesUiStoreProvider } from '../store/files/FilesUiStoreProvider';
+import { useFilesUiStoreApi } from '../store/files/use-files-ui-store';
+import { InMemoryStorage } from '../test/in-memory-storage';
 import { useOpenFile } from './useOpenFile';
 import { useOpenFileContent } from './useOpenFileContent';
 

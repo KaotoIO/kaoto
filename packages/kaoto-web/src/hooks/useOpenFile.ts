@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { useActiveFile } from '../../hooks/useActiveFile';
-import { fileUrl } from '../../routes/file-url';
-import { selectEntry } from '../../store/files/files-ui-selectors';
-import { FileEntry } from '../../store/files/files-ui-state';
-import { useFilesUiStore } from '../../store/files/use-files-ui-store';
+import { fileUrl } from '../routes/file-url';
+import { selectEntry } from '../store/files/files-ui-selectors';
+import { FileEntry } from '../store/files/files-ui-state';
+import { useFilesUiStore } from '../store/files/use-files-ui-store';
+import { useActiveFile } from './useActiveFile';
 
 const WORKSPACE_PATH = '/workspace';
 
