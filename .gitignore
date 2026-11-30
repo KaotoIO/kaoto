@@ -139,6 +139,7 @@ lib
 **/cypress/videos/*
 
 .vscode/*carbon*
+.vscode/settings.json
 .idea/*
 **/*.iml
 

@@ -26,6 +26,19 @@ Before you start contributing, ensure that you have the following installed:
 4. **Build the Project**:
    - For detailed instructions on building and running different parts of the project, refer to the [README.md](README.md).
 
+5. **VS Code Settings** (optional):
+   - `.vscode/settings.json` is not tracked, so it holds your own workspace settings, such as the SonarQube for IDE connection or `"editor.codeActionsOnSave": { "source.fixAll.eslint": "explicit" }` to fix ESLint problems on save. The shared ExTester Runner settings are in `extester.config.json`; see [From VS Code with ExTester Runner](packages/ui-tests-vscode/README.md#from-vs-code-with-extester-runner).
+   - In a clone made while the file was still tracked, the update that stops tracking it deletes your copy, or stops if you changed it. Copy it aside first, then put it back:
+
+     ```bash
+     cp .vscode/settings.json ../kaoto-vscode-settings.json
+     git checkout -- .vscode/settings.json
+     git pull   # or however you update your branch
+     cp ../kaoto-vscode-settings.json .vscode/settings.json
+     ```
+
+     Then delete the `extesterRunner.*` entries from it: a workspace setting overrides `extester.config.json`, so the old entries would replace the shared Runner settings.
+
 ## How to Contribute
 
 ### Find or Create an Issue
