@@ -34,6 +34,19 @@ export interface ExplorerUiState {
   /** The text in the search field, as typed */
   searchText: string;
   mode: ExplorerMode;
+  /** The row focused last; Tab comes back to it while it is shown */
+  focusedRowId: string | undefined;
+  /**
+   * The folder the next new file or folder goes into: `''` for the root, or `undefined` to follow the open file. Kept
+   * apart from `focusedRowId`, as clicking a toolbar button takes the focus away from the row, and it follows rules of
+   * its own, see the Explorer.
+   */
+  newEntryTarget: string | undefined;
+  /**
+   * The text of the open name field, `undefined` while it shows the name it opened with. Kept here and not in the
+   * field, so that a field scrolled out of view and back keeps what was typed. Every change of the mode forgets it.
+   */
+  fieldText: string | undefined;
 
   /** Expands or collapses one folder */
   setFolderExpanded(folderPath: string, isExpanded: boolean): void;
@@ -42,11 +55,19 @@ export interface ExplorerUiState {
    * they are all expanded already, so that subscribers do not render for nothing.
    */
   expandFolderAndParents(folderPath: string): void;
-  /** Keeps the state of a moved folder and of the folders in it under their new paths */
+  /** Keeps the state of a moved folder and of the folders in it, the target of a new entry included, under their new paths */
   moveFolderPaths(fromPath: string, toPath: string): void;
-  /** Forgets a deleted folder and the folders in it, so that a new folder of the same name starts collapsed */
+  /**
+   * Forgets a deleted folder and the folders in it, so that a new folder of the same name starts collapsed; a new entry
+   * meant for one of them follows the open file again
+   */
   forgetFolderPaths(folderPath: string): void;
   setSearchText(text: string): void;
+
+  /** Remembers the row as the focused row, and its folder as the target of the next new entry */
+  rememberFocusedRow(rowId: string, folderPath: string): void;
+  setNewEntryTarget(folderPath: string | undefined): void;
+  setFieldText(text: string): void;
 
   startRename(entryKey: string, path: string): void;
   /**
@@ -54,6 +75,10 @@ export interface ExplorerUiState {
    * folders down to it, in the same update.
    */
   startCreate(entryKind: EntryKind, folderPath: string): void;
+  /**
+   * Asks to delete an entry. The confirmation names its full path, so that the user can tell entries of the same name
+   * in different folders apart; the path is taken now, while the entry is still in the tree.
+   */
   requestDelete(entryKey: string, entryKind: EntryKind, path: string): void;
   openCreateModal(): void;
   /** Back to browsing, e.g. once a dialog closes */
@@ -64,13 +89,14 @@ export interface ExplorerUiState {
   finishCreate(fieldKey: number): boolean;
 }
 
+/** The path moved below `toPath` when it is `fromPath` or inside it */
+const movedPath = (path: string, fromPath: string, toPath: string) =>
+  isInFolder(path, fromPath) ? `${toPath}${path.slice(fromPath.length)}` : path;
+
 /** The folder state with every folder path inside `fromPath` moved below `toPath` */
 const movedFolders = (expandedFolders: Record<string, boolean>, fromPath: string, toPath: string) =>
   Object.fromEntries(
-    Object.entries(expandedFolders).map(([path, isExpanded]) => [
-      isInFolder(path, fromPath) ? `${toPath}${path.slice(fromPath.length)}` : path,
-      isExpanded,
-    ]),
+    Object.entries(expandedFolders).map(([path, isExpanded]) => [movedPath(path, fromPath, toPath), isExpanded]),
   );
 
 /** The folder state without the folder and the folders in it */
@@ -84,7 +110,10 @@ const withFolderAndParentsExpanded = (expandedFolders: Record<string, boolean>, 
   return { ...expandedFolders, ...Object.fromEntries(collapsedPaths.map((path) => [path, true])) };
 };
 
-const BROWSE: ExplorerMode = { kind: 'browse' };
+/** The state for another mode: the text of a field belongs to the mode it was typed in */
+const enter = (mode: ExplorerMode) => ({ mode, fieldText: undefined });
+
+const BROWSE = enter({ kind: 'browse' });
 
 /** The field key of the last new entry started, see the `create` mode */
 let lastFieldKey = 0;
@@ -96,7 +125,9 @@ let lastFieldKey = 0;
 export const useExplorerUiStore = create<ExplorerUiState>()((set, get) => ({
   expandedFolders: {},
   searchText: '',
-  mode: BROWSE,
+  ...BROWSE,
+  focusedRowId: undefined,
+  newEntryTarget: undefined,
 
   setFolderExpanded: (folderPath, isExpanded) => {
     set((state) => ({ expandedFolders: { ...state.expandedFolders, [folderPath]: isExpanded } }));
@@ -109,19 +140,41 @@ export const useExplorerUiStore = create<ExplorerUiState>()((set, get) => ({
   },
 
   moveFolderPaths: (fromPath, toPath) => {
-    set((state) => ({ expandedFolders: movedFolders(state.expandedFolders, fromPath, toPath) }));
+    set((state) => ({
+      expandedFolders: movedFolders(state.expandedFolders, fromPath, toPath),
+      newEntryTarget:
+        state.newEntryTarget === undefined ? undefined : movedPath(state.newEntryTarget, fromPath, toPath),
+    }));
   },
 
   forgetFolderPaths: (folderPath) => {
-    set((state) => ({ expandedFolders: withoutFolder(state.expandedFolders, folderPath) }));
+    set((state) => ({
+      expandedFolders: withoutFolder(state.expandedFolders, folderPath),
+      newEntryTarget:
+        state.newEntryTarget !== undefined && isInFolder(state.newEntryTarget, folderPath)
+          ? undefined
+          : state.newEntryTarget,
+    }));
   },
 
   setSearchText: (text) => {
     set({ searchText: text });
   },
 
+  rememberFocusedRow: (rowId, folderPath) => {
+    set({ focusedRowId: rowId, newEntryTarget: folderPath });
+  },
+
+  setNewEntryTarget: (folderPath) => {
+    set({ newEntryTarget: folderPath });
+  },
+
+  setFieldText: (text) => {
+    set({ fieldText: text });
+  },
+
   startRename: (entryKey, path) => {
-    set({ mode: { kind: 'rename', entryKey, path } });
+    set(enter({ kind: 'rename', entryKey, path }));
   },
 
   startCreate: (entryKind, folderPath) => {
@@ -129,33 +182,33 @@ export const useExplorerUiStore = create<ExplorerUiState>()((set, get) => ({
     set((state) => ({
       searchText: '',
       expandedFolders: withFolderAndParentsExpanded(state.expandedFolders, folderPath),
-      mode: { kind: 'create', entryKind, folderPath, fieldKey: lastFieldKey },
+      ...enter({ kind: 'create', entryKind, folderPath, fieldKey: lastFieldKey }),
     }));
   },
 
   requestDelete: (entryKey, entryKind, path) => {
-    set({ mode: { kind: 'delete', entryKey, entryKind, path } });
+    set(enter({ kind: 'delete', entryKey, entryKind, path }));
   },
 
   openCreateModal: () => {
-    set({ mode: { kind: 'create-modal' } });
+    set(enter({ kind: 'create-modal' }));
   },
 
   finishMode: () => {
-    set({ mode: BROWSE });
+    set(BROWSE);
   },
 
   finishRename: (entryKey) => {
     const { mode } = get();
     if (mode.kind !== 'rename' || mode.entryKey !== entryKey) return false;
-    set({ mode: BROWSE });
+    set(BROWSE);
     return true;
   },
 
   finishCreate: (fieldKey) => {
     const { mode } = get();
     if (mode.kind !== 'create' || mode.fieldKey !== fieldKey) return false;
-    set({ mode: BROWSE });
+    set(BROWSE);
     return true;
   },
 }));

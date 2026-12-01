@@ -1,7 +1,14 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { ComponentProps, useState } from 'react';
 
 import { NameField, NameResult } from './NameField';
+
+/** The field with its text kept in state, as the Explorer keeps it in its store */
+const NameFieldWithText = (props: Omit<ComponentProps<typeof NameField>, 'text' | 'onTextChange'>) => {
+  const [text, setText] = useState<string>();
+  return <NameField {...props} text={text} onTextChange={setText} />;
+};
 
 describe('NameField', () => {
   const onDone = vi.fn();
@@ -22,7 +29,7 @@ describe('NameField', () => {
 
   const renderField = (initialName = 'orders.camel.yaml') => {
     const result = render(
-      <NameField
+      <NameFieldWithText
         id="name-field"
         label="Name"
         initialName={initialName}
@@ -238,13 +245,41 @@ describe('NameField', () => {
     expect(commit).not.toHaveBeenCalled();
   });
 
+  it('shows the text it is given and puts the caret after it, as when mounted again after scrolling', () => {
+    render(
+      <NameField
+        id="name-field"
+        label="Name"
+        initialName="orders.camel.yaml"
+        text="invoices"
+        onTextChange={vi.fn()}
+        validate={validate}
+        commit={commit}
+        onDone={onDone}
+      />,
+    );
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
+
+    expect(input).toHaveValue('invoices');
+    expect(input).toHaveFocus();
+    expect(input.selectionStart).toBe('invoices'.length);
+    expect(input.selectionEnd).toBe('invoices'.length);
+  });
+
   it('keeps clicks and keys from reaching the tree item around it', () => {
     const onClick = vi.fn();
     const onKeyDown = vi.fn();
     render(
       // eslint-disable-next-line jsx-a11y/no-static-element-interactions
       <div onClick={onClick} onKeyDown={onKeyDown}>
-        <NameField id="name-field" label="Name" initialName="" validate={validate} commit={commit} onDone={onDone} />
+        <NameFieldWithText
+          id="name-field"
+          label="Name"
+          initialName=""
+          validate={validate}
+          commit={commit}
+          onDone={onDone}
+        />
       </div>,
     );
     const input = screen.getByRole('textbox', { name: 'Name' });

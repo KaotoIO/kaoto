@@ -1,6 +1,7 @@
 import { FunctionComponent, useRef } from 'react';
 
 import { CATALOG_URL } from '../../catalog-url';
+import { useOpenFieldText } from '../../hooks/useOpenFieldText';
 import { buildChildPath } from '../../services/files/file-path';
 import { fetchStarterTemplate, resolveStarterTemplate } from '../../services/templates/starter-templates';
 import { useFilesUiStore, useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
@@ -38,6 +39,7 @@ interface NewEntryFieldProps {
 export const NewEntryField: FunctionComponent<NewEntryFieldProps> = ({ kind, folderPath, onDone }) => {
   const entries = useFilesUiStore((state) => state.entries);
   const store = useFilesUiStoreApi();
+  const fieldText = useOpenFieldText();
   const created = useRef<CreatedEntry | undefined>(undefined);
 
   const validate = (name: string): NameResult => {
@@ -64,6 +66,7 @@ export const NewEntryField: FunctionComponent<NewEntryFieldProps> = ({ kind, fol
 
   return (
     <NameField
+      {...fieldText}
       id={`cs--explorer-new-${kind}`}
       label={kind === 'file' ? 'New file name' : 'New folder name'}
       initialName=""
