@@ -79,8 +79,8 @@
     "webpack-merge": "6.0.1"
   },
   "camelLanguageServer": {
-    "version": "1.37.0",
-    "sha256": "ad263dd0557662e07bab7e85ae346c5535de47829eaa6217bba8380fbb5c387b"
+    "version": "1.38.0",
+    "sha256": "79989d708271cf9324cc04fa16c5d7bebd9a472a12af98a7a074fc08f550510a"
   },
   "icon": "icon.png",
   "galleryBanner": {
