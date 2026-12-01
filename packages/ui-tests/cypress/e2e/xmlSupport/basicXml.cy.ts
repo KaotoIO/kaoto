@@ -104,8 +104,7 @@ describe('Tests for basic XML operations', () => {
     cy.openStepConfigurationTab('timer');
     cy.selectFormTab('All');
 
-    cy.get('[data-testid="#.parameters.timerName__field-actions"]').click();
-    cy.get('[data-testid="#.parameters.timerName__clear"]').click();
+    cy.clearFieldValue('parameters.timerName');
 
     cy.openSourceCode();
     cy.checkCodeSpanLine('<from uri="timer:hola?period=1000"/>', 0);

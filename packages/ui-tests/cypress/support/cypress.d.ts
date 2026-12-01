@@ -129,6 +129,8 @@ declare global {
       selectDataformat(dataformat: string): Chainable<JQuery<Element>>;
       configureDropdownValue(inputName: string, value: string): Chainable<JQuery<Element>>;
       deselectNodeBean(inputName: string): Chainable<JQuery<Element>>;
+      setObjectForProperty(propertyName: string): Chainable<JQuery<Element>>;
+      clearFieldValue(propertyName: string): Chainable<JQuery<Element>>;
       addProperty(propertyName: string): Chainable<JQuery<Element>>;
       addSingleKVProperty(propertyName: string, key: string, value: string): Chainable<JQuery<Element>>;
       filterFields(filter: string): Chainable<JQuery<Element>>;

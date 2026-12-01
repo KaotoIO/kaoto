@@ -95,27 +95,60 @@ Cypress.Commands.add('selectExpression', (expression: string, index = 0) => {
     .click();
 });
 
+/**
+ * Opens a typeahead and picks an option, through the form page object so the clicks are dispatched
+ * on the elements rather than aimed at viewport coordinates.
+ *
+ * Coordinates are not dependable inside the configuration form. The canvas side bar can be laid
+ * out past the right edge of the 1920px test viewport, leaving a field beyond it with nothing to
+ * hit; and in the REST editor the form's sticky toolbar covers whatever `scrollIntoView` aligns to
+ * the top of the scroll area. Neither affects a click dispatched straight at the element.
+ */
 Cypress.Commands.add('selectInTypeaheadField', (inputGroup: string, value: string) => {
+  // Kept so the commands that follow start from the same scroll position as before.
   cy.get(`[data-testid="#.${inputGroup}"]`).scrollIntoView();
-  cy.get(`[data-testid="#.${inputGroup}"]`).click();
-  cy.get('.cds--list-box__menu').contains('.cds--list-box__menu-item', value).click();
+  withKaotoForm(async (form) => {
+    await form.toggleTypeaheadFieldForProperty(`#.${inputGroup}`);
+    await form.selectTypeaheadItem(value);
+  });
 });
 
+/** Picks an existing bean from a bean-reference typeahead. A bean reference is a typeahead like any
+ * other, so this is only a name the specs read better with. */
 Cypress.Commands.add('configureBeanReference', (inputName: string, value: string) => {
-  cy.get(`[data-testid="#.${inputName}"]`).scrollIntoView();
-  cy.get(`[data-testid="#.${inputName}"]`).click();
-  cy.get('.cds--list-box__menu').contains('.cds--list-box__menu-item', value).click();
+  cy.selectInTypeaheadField(inputName, value);
 });
 
+/** Opens the "Create new bean" entry of a bean-reference typeahead. The page object recognises this
+ * name and matches the "Create new …" option for it. */
 Cypress.Commands.add('configureNewBeanReference', (inputName: string) => {
-  cy.get(`[data-testid="#.${inputName}"]`).scrollIntoView();
-  cy.get(`[data-testid="#.${inputName}"]`).click();
-  cy.get('.cds--list-box__menu').contains('.cds--list-box__menu-item', 'Create new bean').click();
+  cy.selectInTypeaheadField(inputName, 'create-new-with-name');
 });
 
+/** Picks a data format from the oneOf list. Goes through the page object for the reason given on
+ * {@link selectInTypeaheadField}. */
 Cypress.Commands.add('selectDataformat', (dataformat: string) => {
-  cy.get(`[data-testid="#__oneof-list"]`).click();
-  cy.get('.cds--list-box__menu').contains('.cds--list-box__menu-item', dataformat).click();
+  withKaotoForm(async (form) => {
+    await form.toggleOneOfFieldForProperty('#');
+    await form.selectTypeaheadItem(dataformat);
+  });
+});
+
+/**
+ * Clicks the "set object" button of an optional object property, e.g. `redeliveryPolicy`.
+ *
+ * The page object looks that button up with a one-shot query and throws when it is not there yet,
+ * unlike the `find*` queries behind the other commands here. Waiting for it on Cypress first keeps
+ * the retry the plain `cy.get(...).click()` this replaced used to provide.
+ */
+Cypress.Commands.add('setObjectForProperty', (propertyName: string) => {
+  cy.get(`[data-testid="#.${propertyName}__set"]`).should('exist');
+  withKaotoForm((form) => form.setObjectForProperty(`#.${propertyName}`));
+});
+
+/** Clears a text field through its field-actions menu. */
+Cypress.Commands.add('clearFieldValue', (propertyName: string) => {
+  withKaotoForm((form) => form.clearTextFieldForProperty(`#.${propertyName}`));
 });
 
 Cypress.Commands.add('configureDropdownValue', (inputName: string, value?: string) => {
@@ -140,10 +173,25 @@ Cypress.Commands.add('filterFields', (filter: string) => {
   withKaotoForm((form) => form.filterFields(filter));
 });
 
+const showFieldsForTab: Record<Cypress.FormTab, (form: KaotoFormPageObject) => Promise<void>> = {
+  Required: (form) => form.showRequiredFields(),
+  All: (form) => form.showAllFields(),
+  Modified: (form) => form.showModifiedFields(),
+};
+
+/**
+ * Switches the form tab through the form page object, which dispatches the click on the tab itself
+ * instead of aiming at a viewport coordinate.
+ *
+ * A positional `cy.click()` is not reliable here. The side bar can extend past the right edge of
+ * the viewport, so the browser scrolls the tab into view when it takes focus. If that scroll lands
+ * between mousedown and mouseup it moves the button out from under the pointer: the two events
+ * reach different buttons and the resulting click targets their common ancestor rather than the
+ * tab, leaving the tab unswitched. Clicking the tab directly cannot be thrown off by the scroll.
+ */
 Cypress.Commands.add('selectFormTab', (tab: Cypress.FormTab) => {
-  withKaotoForm((form) => form.findTab(tab)).then((tabElement) => {
-    cy.wrap(tabElement).click();
-  });
+  withKaotoForm(showFieldsForTab[tab]);
+  cy.get(`[data-testid="tab-${tab}"]`).should('have.attr', 'aria-selected', 'true');
 });
 
 Cypress.Commands.add('specifiedFormTab', (tab: Cypress.FormTab) => {
