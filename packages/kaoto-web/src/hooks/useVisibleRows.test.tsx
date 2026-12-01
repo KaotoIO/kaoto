@@ -17,7 +17,7 @@ const projectWrapper = () => {
   return ({ children }: PropsWithChildren) => <FilesUiStoreProvider storage={storage}>{children}</FilesUiStoreProvider>;
 };
 
-const useRows = () => ({ rows: useVisibleRows({}) });
+const useRows = () => ({ rows: useVisibleRows() });
 
 const pathsOf = (rows: ExplorerRow[]) => rows.map((row) => (row.kind === 'new-entry' ? '(new)' : row.node.path));
 
@@ -55,6 +55,16 @@ describe('useVisibleRows', () => {
     });
 
     expect(pathsOf(result.current.rows)).toEqual(['routes', 'routes/orders.camel.yaml']);
+  });
+
+  it('shows the name field of a new entry once the store starts creating', async () => {
+    const { result } = await renderLoaded();
+
+    act(() => {
+      useExplorerUiStore.getState().startCreate('file', 'routes');
+    });
+
+    expect(pathsOf(result.current.rows)).toEqual(['routes', '(new)', 'routes/orders.camel.yaml', 'top.camel.yaml']);
   });
 
   it('keeps the rows the same while nothing they depend on changes', async () => {

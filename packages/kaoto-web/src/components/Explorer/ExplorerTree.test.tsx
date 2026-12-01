@@ -52,7 +52,7 @@ const treeElement = (
       focusedRowId={focusedRowId}
       onRowFocus={onRowFocus}
       searchText=""
-      renaming={undefined}
+      renamingId={undefined}
       actions={actions}
     />,
   );
@@ -276,7 +276,7 @@ describe('ExplorerTree', () => {
             focusedRowId={undefined}
             onRowFocus={onRowFocus}
             searchText=""
-            renaming={undefined}
+            renamingId={undefined}
             actions={actions}
           />,
         ),
@@ -355,7 +355,7 @@ describe('ExplorerTree', () => {
             focusedRowId={undefined}
             onRowFocus={onRowFocus}
             searchText=""
-            renaming={undefined}
+            renamingId={undefined}
             actions={actions}
           />,
         ),

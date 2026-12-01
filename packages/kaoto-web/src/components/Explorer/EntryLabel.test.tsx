@@ -56,7 +56,7 @@ describe('EntryLabel', () => {
     fireEvent.click(screen.getByTestId('explorer-rename-integrations/Main-Flow.camel.yaml'));
     fireEvent.click(screen.getByTestId('explorer-delete-integrations/Main-Flow.camel.yaml'));
 
-    expect(requestRename).toHaveBeenCalledWith('main-flow');
+    expect(requestRename).toHaveBeenCalledWith(FILE);
     expect(requestDelete).toHaveBeenCalledWith(FILE);
   });
 });

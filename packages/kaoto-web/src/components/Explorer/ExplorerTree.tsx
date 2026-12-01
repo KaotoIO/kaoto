@@ -10,7 +10,6 @@ import {
 } from 'react';
 import { Components, ListRange, ScrollerProps, Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 
-import { FileEntry } from '../../store/files/files-ui-state';
 import { ExplorerActions, ExplorerEntry, NEW_ENTRY_ROW_ID } from './ExplorerEntry';
 import { getKeyboardMove, keepsBrowserDefault } from './tree-keyboard';
 import { ExplorerRow } from './visible-rows';
@@ -37,7 +36,7 @@ interface ExplorerTreeProps {
   /** The text in the search field, highlighted in the names */
   searchText: string;
   /** The file or folder being renamed */
-  renaming: FileEntry | undefined;
+  renamingId: string | undefined;
   actions: ExplorerActions;
   ref?: Ref<ExplorerTreeHandle>;
 }
@@ -102,7 +101,7 @@ export const ExplorerTree: FunctionComponent<ExplorerTreeProps> = ({
   focusedRowId,
   onRowFocus,
   searchText,
-  renaming,
+  renamingId,
   actions,
   ref,
 }) => {
@@ -217,7 +216,7 @@ export const ExplorerTree: FunctionComponent<ExplorerTreeProps> = ({
         isOpenFile={row.kind !== 'new-entry' && row.node.id === openFileKey}
         isTabStop={rowId(row) === tabStopId}
         searchText={searchText}
-        renaming={renaming}
+        renamingId={renamingId}
         actions={actions}
       />
     );

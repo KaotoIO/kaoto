@@ -1,4 +1,5 @@
 import { folderAndParentPaths, parentFolderOf } from '../../services/files/file-path';
+import { ExplorerMode } from '../../store/explorer/explorer-ui.store';
 import { ExplorerFile } from './explorer-file';
 import { filterFiles } from './filterFiles';
 import { NewEntryKind } from './NewEntryField';
@@ -19,7 +20,7 @@ export type ExplorerRow =
   | ({ kind: 'new-entry'; entryKind: NewEntryKind; folderPath: string; key: number } & RowPlace);
 
 /** Where the name field of a new file or folder goes */
-export interface NewEntryPlacement {
+interface NewEntryPlacement {
   kind: NewEntryKind;
   /** The folder the entry is created in, empty for the root */
   folderPath: string;
@@ -32,10 +33,13 @@ interface VisibleRowsOptions {
   expandedFolders: Record<string, boolean>;
   /** The text in the search field; while there is one, every folder with matches is expanded */
   searchText: string;
-  newEntry?: NewEntryPlacement;
-  /** The path of the file or folder being renamed */
-  renamingPath?: string;
+  /** What the Explorer is doing: creating gives the name field of the new entry a row */
+  mode: ExplorerMode;
 }
+
+/** Where the name field of a new entry goes, while one is open */
+const newEntryOf = (mode: ExplorerMode): NewEntryPlacement | undefined =>
+  mode.kind === 'create' ? { kind: mode.entryKind, folderPath: mode.folderPath, key: mode.fieldKey } : undefined;
 
 /** The index among the siblings where a new entry goes: a folder first, a file before the first file */
 const newEntryIndex = (siblings: ExplorerFile[], kind: NewEntryKind): number => {
@@ -55,9 +59,11 @@ const newEntryIndex = (siblings: ExplorerFile[], kind: NewEntryKind): number => 
  */
 export function getVisibleRows(
   tree: ExplorerFile[],
-  { expandedFolders, searchText, newEntry, renamingPath }: VisibleRowsOptions,
+  { expandedFolders, searchText, mode }: VisibleRowsOptions,
 ): ExplorerRow[] {
   const rows: ExplorerRow[] = [];
+  const newEntry = newEntryOf(mode);
+  const renamingPath = mode.kind === 'rename' ? mode.path : undefined;
   const foldersKeptExpanded = new Set([
     ...(newEntry ? folderAndParentPaths(newEntry.folderPath) : []),
     ...(renamingPath ? folderAndParentPaths(parentFolderOf(renamingPath)) : []),

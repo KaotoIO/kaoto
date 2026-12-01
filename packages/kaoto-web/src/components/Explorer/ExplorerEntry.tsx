@@ -14,8 +14,8 @@ export interface ExplorerActions {
   /** Opens a file in the editor of its type */
   openFile: (node: Pick<ExplorerFile, 'path'>) => void;
   setFolderExpanded: (folderPath: string, isExpanded: boolean) => void;
-  /** Starts renaming the file or folder with the tree node id */
-  requestRename: (nodeId: string) => void;
+  /** Starts renaming the file or folder */
+  requestRename: (node: ExplorerFile) => void;
   requestDelete: (node: ExplorerFile) => void;
   /** Closes the rename field of the entry with the key, unless another field has taken its place */
   finishRename: (entryKey: string, byKeyboard: boolean) => void;
@@ -31,8 +31,8 @@ interface ExplorerEntryProps {
   isTabStop: boolean;
   /** The text in the search field, highlighted in the name */
   searchText: string;
-  /** The file or folder being renamed */
-  renaming: FileEntry | undefined;
+  /** The key of the file or folder being renamed */
+  renamingId: string | undefined;
   actions: ExplorerActions;
 }
 
@@ -68,7 +68,7 @@ export const ExplorerEntry: FunctionComponent<ExplorerEntryProps> = ({
   isOpenFile,
   isTabStop,
   searchText,
-  renaming,
+  renamingId,
   actions,
 }) => {
   if (row.kind === 'new-entry') {
@@ -120,12 +120,18 @@ export const ExplorerEntry: FunctionComponent<ExplorerEntryProps> = ({
     } else if (event.key === 'F2') {
       event.stopPropagation();
       event.preventDefault();
-      actions.requestRename(node.id);
+      actions.requestRename(node);
     }
   };
 
   let label: ReactNode;
-  if (renaming?.key === node.id) {
+  if (renamingId === node.id) {
+    const renaming: FileEntry = {
+      key: node.id,
+      kind: node.children ? 'folder' : 'file',
+      path: node.path,
+      name: node.name,
+    };
     const finishRename = (byKeyboard: boolean) => {
       actions.finishRename(renaming.key, byKeyboard);
     };
