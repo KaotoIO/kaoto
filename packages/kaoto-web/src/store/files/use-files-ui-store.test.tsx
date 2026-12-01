@@ -12,11 +12,12 @@ const Paths = ({ testId }: { testId: string }) => {
 
 describe('useFilesUiStore', () => {
   it('throws outside a FilesUiStoreProvider', () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     expect(() => render(<Paths testId="paths" />)).toThrow(
       'useFilesUiStore must be used within a FilesUiStoreProvider',
     );
+    consoleError.mockRestore();
   });
 
   it('renders again only when the selected value changes', async () => {
