@@ -165,7 +165,7 @@ describe('ExplorerTree', () => {
 
     focusRow('top');
 
-    expect(onRowFocus).toHaveBeenCalledWith('top');
+    expect(onRowFocus).toHaveBeenCalledWith('top', '');
   });
 
   it('does not report the name field of a new entry as a focused row', () => {

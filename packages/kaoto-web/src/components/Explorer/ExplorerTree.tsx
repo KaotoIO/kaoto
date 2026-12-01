@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { Components, ListRange, ScrollerProps, Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 
+import { parentFolderOf } from '../../services/files/file-path';
 import { ExplorerActions, ExplorerEntry, NEW_ENTRY_ROW_ID } from './ExplorerEntry';
 import { getKeyboardMove, keepsBrowserDefault } from './tree-keyboard';
 import { ExplorerRow } from './visible-rows';
@@ -32,7 +33,7 @@ interface ExplorerTreeProps {
   /** The id of the row focused last, kept by the Explorer; the first choice for the tab stop */
   focusedRowId: string | undefined;
   /** Reports a row that got the focus, the name field of a new entry left out */
-  onRowFocus: (rowId: string) => void;
+  onRowFocus: (rowId: string, folderPath: string) => void;
   /** The text in the search field, highlighted in the names */
   searchText: string;
   /** The file or folder being renamed */
@@ -176,9 +177,12 @@ export const ExplorerTree: FunctionComponent<ExplorerTreeProps> = ({
     if (tabStopIndex !== -1) focusRowAt(tabStopIndex);
   };
 
+  /** Reports the focused row with its folder: a folder's own path, or the folder that holds a file */
   const reportFocusedRow = (target: HTMLElement) => {
-    const row = target.closest<HTMLElement>('[role="treeitem"]');
-    if (row?.id && row.id !== NEW_ENTRY_ROW_ID) onRowFocus(row.id);
+    const id = target.closest<HTMLElement>('[role="treeitem"]')?.id;
+    const row = rows.find((candidate) => candidate.kind !== 'new-entry' && candidate.node.id === id);
+    if (!row || row.kind === 'new-entry') return;
+    onRowFocus(row.node.id, row.kind === 'folder' ? row.node.path : parentFolderOf(row.node.path));
   };
 
   const handleFocus = (event: FocusEvent<HTMLDivElement>) => {

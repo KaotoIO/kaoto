@@ -1,6 +1,7 @@
 import { FunctionComponent } from 'react';
 
 import { useFolderActions } from '../../hooks/useFolderActions';
+import { useOpenFieldText } from '../../hooks/useOpenFieldText';
 import { buildChildPath } from '../../services/files/file-path';
 import { FileEntry } from '../../store/files/files-ui-state';
 import { useFilesUiStore } from '../../store/files/use-files-ui-store';
@@ -21,6 +22,7 @@ interface RenameFolderFieldProps {
 export const RenameFolderField: FunctionComponent<RenameFolderFieldProps> = ({ folder, onDone }) => {
   const entries = useFilesUiStore((state) => state.entries);
   const { moveFolder } = useFolderActions();
+  const fieldText = useOpenFieldText();
   const slash = folder.path.lastIndexOf('/');
   const parentPath = slash === -1 ? '' : folder.path.slice(0, slash);
 
@@ -34,6 +36,7 @@ export const RenameFolderField: FunctionComponent<RenameFolderFieldProps> = ({ f
 
   return (
     <NameField
+      {...fieldText}
       id={`cs--explorer-rename-folder-${folder.key}`}
       label="Rename folder"
       initialName={folder.name}

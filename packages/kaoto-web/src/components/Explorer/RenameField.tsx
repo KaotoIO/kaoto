@@ -1,5 +1,6 @@
 import { FunctionComponent } from 'react';
 
+import { useOpenFieldText } from '../../hooks/useOpenFieldText';
 import { buildRenamedPath } from '../../services/files/file-path';
 import { FileEntry } from '../../store/files/files-ui-state';
 import { useFilesUiStore, useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
@@ -27,6 +28,7 @@ interface RenameFieldProps {
 export const RenameField: FunctionComponent<RenameFieldProps> = ({ file, onDone }) => {
   const entries = useFilesUiStore((state) => state.entries);
   const store = useFilesUiStoreApi();
+  const fieldText = useOpenFieldText();
 
   const validate = (name: string): NameResult => {
     const result = buildRenamedPath(file.path, name);
@@ -38,6 +40,7 @@ export const RenameField: FunctionComponent<RenameFieldProps> = ({ file, onDone 
 
   return (
     <NameField
+      {...fieldText}
       id={`cs--explorer-rename-${file.key}`}
       label="Rename file"
       initialName={file.name}

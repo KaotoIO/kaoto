@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { useExplorerUiStore } from './explorer-ui.store';
+import { ExplorerUiState, useExplorerUiStore } from './explorer-ui.store';
 
 /** Folder paths around `routes`: one inside it and one that only starts with the same letters */
 const AROUND_ROUTES = { routes: true, 'routes/orders': true, 'routes-old': true, other: false };
@@ -168,5 +168,111 @@ describe('the mode of the Explorer', () => {
 
     expect(useExplorerUiStore.getState().finishRename('k1')).toBe(false);
     expect(useExplorerUiStore.getState().mode.kind).toBe('create');
+  });
+});
+
+describe('the focused row and the target of a new entry', () => {
+  it('remembers the row focused last as the tab stop and as the target of the next new entry', () => {
+    useExplorerUiStore.getState().rememberFocusedRow('k1', 'routes');
+
+    expect(useExplorerUiStore.getState()).toMatchObject({ focusedRowId: 'k1', newEntryTarget: 'routes' });
+  });
+
+  it('changes the target of a new entry without changing the focused row', () => {
+    useExplorerUiStore.getState().rememberFocusedRow('k1', 'routes');
+
+    useExplorerUiStore.getState().setNewEntryTarget(undefined);
+
+    expect(useExplorerUiStore.getState()).toMatchObject({ focusedRowId: 'k1', newEntryTarget: undefined });
+  });
+  it.each([
+    ['the folder itself', 'routes', 'flows'],
+    ['a folder in it', 'routes/orders', 'flows/orders'],
+    ['a folder that only starts with the same name', 'routes-old', 'routes-old'],
+  ])('moves the target of a new entry along with a moved folder: %s', (_, target, targetAfter) => {
+    useExplorerUiStore.getState().setNewEntryTarget(target);
+
+    useExplorerUiStore.getState().moveFolderPaths('routes', 'flows');
+
+    expect(useExplorerUiStore.getState().newEntryTarget).toBe(targetAfter);
+  });
+
+  it.each([
+    ['the folder itself', 'routes', undefined],
+    ['a folder in it', 'routes/orders', undefined],
+    ['a folder that only starts with the same name', 'routes-old', 'routes-old'],
+  ])('forgets the target of a new entry inside a deleted folder: %s', (_, target, targetAfter) => {
+    useExplorerUiStore.getState().setNewEntryTarget(target);
+
+    useExplorerUiStore.getState().forgetFolderPaths('routes');
+
+    expect(useExplorerUiStore.getState().newEntryTarget).toBe(targetAfter);
+  });
+});
+
+describe('the text of an open name field', () => {
+  it('starts with no text, so that the field shows the name it opens with', () => {
+    useExplorerUiStore.getState().startRename('k1', 'k1.yaml');
+
+    expect(useExplorerUiStore.getState().fieldText).toBeUndefined();
+  });
+
+  it('keeps the typed text while the field is open', () => {
+    useExplorerUiStore.getState().startRename('k1', 'k1.yaml');
+
+    useExplorerUiStore.getState().setFieldText('orders-v2.camel.yaml');
+
+    expect(useExplorerUiStore.getState().fieldText).toBe('orders-v2.camel.yaml');
+  });
+
+  it.each([
+    [
+      'renaming another entry',
+      (state: ExplorerUiState) => {
+        state.startRename('k2', 'k2.yaml');
+      },
+    ],
+    [
+      'creating',
+      (state: ExplorerUiState) => {
+        state.startCreate('file', '');
+      },
+    ],
+    [
+      'asking to delete',
+      (state: ExplorerUiState) => {
+        state.requestDelete('k1', 'file', 'a.yaml');
+      },
+    ],
+    [
+      'opening the dialog',
+      (state: ExplorerUiState) => {
+        state.openCreateModal();
+      },
+    ],
+    ['finishing the field', (state: ExplorerUiState) => state.finishRename('k1')],
+    [
+      'browsing',
+      (state: ExplorerUiState) => {
+        state.finishMode();
+      },
+    ],
+  ])('forgets the text on %s', (_, changeMode) => {
+    useExplorerUiStore.getState().startRename('k1', 'k1.yaml');
+    useExplorerUiStore.getState().setFieldText('typed');
+
+    changeMode(useExplorerUiStore.getState());
+
+    expect(useExplorerUiStore.getState().fieldText).toBeUndefined();
+  });
+
+  it('keeps the text when a late report of a replaced field comes in', () => {
+    useExplorerUiStore.getState().startRename('k1', 'k1.yaml');
+    useExplorerUiStore.getState().startRename('k2', 'k2.yaml');
+    useExplorerUiStore.getState().setFieldText('typed');
+
+    useExplorerUiStore.getState().finishRename('k1');
+
+    expect(useExplorerUiStore.getState().fieldText).toBe('typed');
   });
 });

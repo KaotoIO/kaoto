@@ -23,7 +23,7 @@ import { ErrorState } from '../ErrorState/ErrorState';
 import { ExplorerFile } from './explorer-file';
 import { ExplorerActions, NEW_ENTRY_ROW_ID } from './ExplorerEntry';
 import { ExplorerTree, ExplorerTreeHandle } from './ExplorerTree';
-import { getFolderPathForNewEntry, ROOT_TARGET } from './folder-path-for-new-entry';
+import { getFolderPathForNewEntry } from './folder-path-for-new-entry';
 import { CreatedEntry, NewEntryKind } from './NewEntryField';
 
 interface ExplorerProps {
@@ -47,7 +47,7 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
   const createOpenerRef = useRef<HTMLElement | null>(null);
   const store = useFilesUiStoreApi();
   const { removeFolder } = useFolderActions();
-  const entries = useFilesUiStore((state) => state.entries);
+  const hasEntries = useFilesUiStore((state) => state.entries.length > 0);
   const loading = useFilesUiStore((state) => state.status === 'loading');
   const error = useFilesUiStore((state) => state.error);
 
@@ -69,23 +69,20 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
   /** The button that started creating, to focus again when creating is cancelled with Escape */
   const newEntryOpenerRef = useRef<HTMLElement | null>(null);
   const rows = useVisibleRows();
-  /**
-   * The row focused last, kept here for both its uses, each with its own rule:
-   * - the tab stop of the tree, `focusedRowId`: Tab comes back to that row while it is shown;
-   * - the folder of the next new file or folder, `lastFocusedNodeRef`, as clicking a toolbar button takes the focus away
-   *   from the row. It is forgotten whenever another file opens, also from outside the tree and when coming back to the
-   *   file it was remembered with: the open file decides the folder then. A click on the free space below the rows
-   *   makes it the root.
-   */
-  const [focusedRowId, setFocusedRowId] = useState<string>();
-  const lastFocusedNodeRef = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    lastFocusedNodeRef.current = undefined;
-  }, [selectedId]);
-  const rememberFocusedRow = useCallback((rowId: string) => {
-    setFocusedRowId(rowId);
-    lastFocusedNodeRef.current = rowId;
-  }, []);
+  /** The row focused last, the tab stop of the tree: Tab comes back to that row while it is shown */
+  const focusedRowId = useExplorerUiStore((state) => state.focusedRowId);
+  const rememberFocusedRow = useExplorerUiStore((state) => state.rememberFocusedRow);
+  useEffect(
+    /**
+     * The folder of the next new file or folder follows the row focused last, as clicking a toolbar button takes the
+     * focus away from the row. It is forgotten whenever another file opens, also from outside the tree and when coming
+     * back to the file it was remembered with: the open file decides the folder then.
+     */
+    function letOpenFileDecideNewEntryFolder() {
+      useExplorerUiStore.getState().setNewEntryTarget(undefined);
+    },
+    [selectedId],
+  );
 
   const openFile = useCallback(
     (node: Pick<ExplorerFile, 'path'>) => {
@@ -134,7 +131,7 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
 
   const startCreate = (kind: NewEntryKind, event: React.MouseEvent<HTMLElement>) => {
     newEntryOpenerRef.current = event.currentTarget;
-    const folderPath = getFolderPathForNewEntry(entries, lastFocusedNodeRef.current, selectedId);
+    const folderPath = getFolderPathForNewEntry(useExplorerUiStore.getState().newEntryTarget, openEntry?.path);
     useExplorerUiStore.getState().startCreate(kind, folderPath);
   };
 
@@ -265,14 +262,14 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
       <button className="cs--explorer__resizer" aria-label="Resize explorer panel" onMouseDown={onResizerMouseDown} />
 
       {/* Section 3 — File tree */}
-      {/* A click on the free space below the items makes the root the folder of the next new file or folder */}
+      {/* A click on the free space below the rows makes the root the folder of the next new file or folder */}
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
       <div
         className="cs--explorer__tree"
         data-testid="explorer-tree"
         onMouseDown={(event) => {
           if (!(event.target as HTMLElement).closest('[role="treeitem"]')) {
-            lastFocusedNodeRef.current = ROOT_TARGET;
+            useExplorerUiStore.getState().setNewEntryTarget('');
           }
         }}
       >
@@ -290,7 +287,7 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
             }}
           />
         )}
-        {!loading && !error && entries.length === 0 && !isCreating && (
+        {!loading && !error && !hasEntries && !isCreating && (
           <div className="cs--explorer__empty" data-testid="explorer-empty">
             {/* A link to the eye, but it opens the Create new file modal rather than going anywhere */}
             <Link as="button" type="button" className="cs--explorer__create-first" onClick={openCreateModal}>
@@ -298,7 +295,7 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
             </Link>
           </div>
         )}
-        {!loading && !error && (entries.length > 0 || isCreating) && (
+        {!loading && !error && (hasEntries || isCreating) && (
           <ExplorerTree
             ref={treeHandleRef}
             rows={rows}

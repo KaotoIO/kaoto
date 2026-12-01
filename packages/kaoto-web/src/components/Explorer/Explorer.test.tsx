@@ -1199,6 +1199,14 @@ describe('Explorer', () => {
       { path: 'bbb.txt', content: '' },
     ];
 
+    /** Scrolls the tree as the mouse wheel does; jsdom has no layout, so the scroll position is set by hand */
+    const scrollTreeTo = (scroller: HTMLElement, scrollTop: number) => {
+      act(() => {
+        Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: scrollTop });
+        fireEvent.scroll(scroller);
+      });
+    };
+
     /** The Explorer with room for three rows of 32px only */
     const renderLongExplorer = async () => {
       resetTestIndexedDB();
@@ -1246,6 +1254,24 @@ describe('Explorer', () => {
       await waitFor(() => {
         expect(screen.getByTestId('explorer-folder-a-folder')).toHaveFocus();
       });
+    });
+
+    it('keeps the typed name of a rename field that is scrolled out of view and back', async () => {
+      const user = userEvent.setup();
+      await renderLongExplorer();
+      act(() => {
+        screen.getByTestId('explorer-folder-folder-00').focus();
+      });
+      await user.keyboard('{F2}{Control>}a{/Control}typed-name');
+      const scroller = screen.getByTestId('virtuoso-scroller');
+
+      scrollTreeTo(scroller, 800);
+      await waitFor(() => {
+        expect(screen.queryByTestId('explorer-rename-input')).not.toBeInTheDocument();
+      });
+      scrollTreeTo(scroller, 0);
+
+      expect(await screen.findByTestId('explorer-rename-input')).toHaveValue('typed-name');
     });
   });
 
@@ -1690,7 +1716,7 @@ describe('Explorer', () => {
       const user = userEvent.setup();
       renderComponent();
       await screen.findByTestId('explorer-folder-resources');
-      // Renaming by leaving the field keeps the folder as the last focused tree item; it keeps its key
+      // Renaming by leaving the field keeps the folder as the target of a new entry, and the target follows the new name
       await user.click(screen.getByTestId(`explorer-rename-resources`));
       await user.clear(screen.getByRole('textbox', { name: 'Rename folder' }));
       await user.keyboard('assets');

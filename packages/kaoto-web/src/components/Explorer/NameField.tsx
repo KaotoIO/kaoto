@@ -17,6 +17,12 @@ interface NameFieldProps {
   /** The accessible name of the input, e.g. "Rename file" */
   label: string;
   initialName: string;
+  /**
+   * The text in the field, `undefined` while it shows `initialName`. Kept by the caller, so that a field mounted again,
+   * e.g. after it was scrolled out of view and back, shows what was typed.
+   */
+  text: string | undefined;
+  onTextChange: (text: string) => void;
   'data-testid'?: string;
   validate: (name: string) => NameResult;
   /** Stores the path; when it rejects, the field shows the error and stays open */
@@ -42,6 +48,8 @@ export const NameField: FunctionComponent<NameFieldProps> = ({
   id,
   label,
   initialName,
+  text,
+  onTextChange,
   'data-testid': dataTestId,
   validate,
   commit,
@@ -49,7 +57,9 @@ export const NameField: FunctionComponent<NameFieldProps> = ({
 }) => {
   /** The name the field opened with; a renamed entry's name changes once it is stored, shortly before it closes */
   const [openedName] = useState(initialName);
-  const [name, setName] = useState(openedName);
+  const name = text ?? openedName;
+  /** Whether the field mounted with typed text, as after scrolling back to it: the caret then goes after the text */
+  const [mountedWithTypedText] = useState(name !== openedName);
   const [failure, setFailure] = useState<string>();
   const [attempted, setAttempted] = useState(false);
   const [committing, setCommitting] = useState(false);
@@ -66,15 +76,22 @@ export const NameField: FunctionComponent<NameFieldProps> = ({
     };
   }, []);
 
-  /** Focuses the input once it is attached and selects the part of the opened name before its first dot */
+  /**
+   * Focuses the input once it is attached and selects the part of the opened name before its first dot, or puts the
+   * caret after the text typed before the field mounted again
+   */
   const focusInput = useCallback(
     (input: HTMLInputElement | null) => {
       if (!input) return;
       input.focus();
+      if (mountedWithTypedText) {
+        input.setSelectionRange(input.value.length, input.value.length);
+        return;
+      }
       const dot = openedName.indexOf('.');
       input.setSelectionRange(0, dot > 0 ? dot : openedName.length);
     },
-    [openedName],
+    [openedName, mountedWithTypedText],
   );
 
   const result = validate(name);
@@ -154,7 +171,7 @@ export const NameField: FunctionComponent<NameFieldProps> = ({
         autoComplete="off"
         data-testid={dataTestId}
         onChange={(event) => {
-          setName(event.target.value);
+          onTextChange(event.target.value);
           setFailure(undefined);
         }}
         onKeyDown={handleKeyDown}
