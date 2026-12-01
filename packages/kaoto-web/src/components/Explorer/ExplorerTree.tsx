@@ -11,7 +11,8 @@ import {
 import { Components, ListRange, ScrollerProps, Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 
 import { parentFolderOf } from '../../services/files/file-path';
-import { ExplorerActions, ExplorerEntry, NEW_ENTRY_ROW_ID } from './ExplorerEntry';
+import { useExplorerUiStore } from '../../store/explorer/explorer-ui.store';
+import { ExplorerEntry, ExplorerEntryProps, NEW_ENTRY_ROW_ID } from './ExplorerEntry';
 import { getKeyboardMove, keepsBrowserDefault } from './tree-keyboard';
 import { ExplorerRow } from './visible-rows';
 
@@ -25,20 +26,12 @@ export interface ExplorerTreeHandle {
   scrollToRow: (rowId: string) => void;
 }
 
-interface ExplorerTreeProps {
+/** The callbacks are passed on to every row, see `ExplorerEntryProps` */
+interface ExplorerTreeProps extends Pick<ExplorerEntryProps, 'openFile' | 'finishRename' | 'finishCreate'> {
   /** The rows to show, see `getVisibleRows` */
   rows: ExplorerRow[];
   /** The key of the file open in the editor */
   openFileKey: string | undefined;
-  /** The id of the row focused last, kept by the Explorer; the first choice for the tab stop */
-  focusedRowId: string | undefined;
-  /** Reports a row that got the focus, the name field of a new entry left out */
-  onRowFocus: (rowId: string, folderPath: string) => void;
-  /** The text in the search field, highlighted in the names */
-  searchText: string;
-  /** The file or folder being renamed */
-  renamingId: string | undefined;
-  actions: ExplorerActions;
   ref?: Ref<ExplorerTreeHandle>;
 }
 
@@ -94,18 +87,20 @@ const tabStopIndexOf = (rows: ExplorerRow[], focusedRowId?: string, openFileKey?
  * in view are rendered; a row out of view is scrolled into view before it gets the focus.
  *
  * One row is the tab stop: the row focused last while it is shown, else the open file while it is shown, else the
- * first row. While that row is not rendered, the tree itself takes the tab stop and hands the focus on to the row.
+ * first row. While that row is not rendered, the tree itself takes the tab stop and hands the focus on to the row. The
+ * row focused last is kept in the Explorer UI store.
  */
 export const ExplorerTree: FunctionComponent<ExplorerTreeProps> = ({
   rows,
   openFileKey,
-  focusedRowId,
-  onRowFocus,
-  searchText,
-  renamingId,
-  actions,
+  openFile,
+  finishRename,
+  finishCreate,
   ref,
 }) => {
+  const focusedRowId = useExplorerUiStore((state) => state.focusedRowId);
+  const rememberFocusedRow = useExplorerUiStore((state) => state.rememberFocusedRow);
+  const setFolderExpanded = useExplorerUiStore((state) => state.setFolderExpanded);
   const treeRef = useRef<HTMLDivElement>(null);
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const [renderedRange, setRenderedRange] = useState<ListRange>(NO_RANGE);
@@ -177,12 +172,12 @@ export const ExplorerTree: FunctionComponent<ExplorerTreeProps> = ({
     if (tabStopIndex !== -1) focusRowAt(tabStopIndex);
   };
 
-  /** Reports the focused row with its folder: a folder's own path, or the folder that holds a file */
+  /** Remembers the focused row with its folder: a folder's own path, or the folder that holds a file */
   const reportFocusedRow = (target: HTMLElement) => {
     const id = target.closest<HTMLElement>('[role="treeitem"]')?.id;
     const row = rows.find((candidate) => candidate.kind !== 'new-entry' && candidate.node.id === id);
     if (!row || row.kind === 'new-entry') return;
-    onRowFocus(row.node.id, row.kind === 'folder' ? row.node.path : parentFolderOf(row.node.path));
+    rememberFocusedRow(row.node.id, row.kind === 'folder' ? row.node.path : parentFolderOf(row.node.path));
   };
 
   const handleFocus = (event: FocusEvent<HTMLDivElement>) => {
@@ -208,8 +203,8 @@ export const ExplorerTree: FunctionComponent<ExplorerTreeProps> = ({
 
     if (!keepsBrowserDefault(event.key)) event.preventDefault();
     if (move.kind === 'focus') focusRowAt(move.index);
-    else if (move.kind === 'toggle') actions.setFolderExpanded(move.folderPath, move.isExpanded);
-    else if (move.kind === 'open') actions.openFile(move.node);
+    else if (move.kind === 'toggle') setFolderExpanded(move.folderPath, move.isExpanded);
+    else if (move.kind === 'open') openFile(move.node);
   };
 
   const renderRow = (index: number) => {
@@ -219,9 +214,9 @@ export const ExplorerTree: FunctionComponent<ExplorerTreeProps> = ({
         row={row}
         isOpenFile={row.kind !== 'new-entry' && row.node.id === openFileKey}
         isTabStop={rowId(row) === tabStopId}
-        searchText={searchText}
-        renamingId={renamingId}
-        actions={actions}
+        openFile={openFile}
+        finishRename={finishRename}
+        finishCreate={finishCreate}
       />
     );
   };
