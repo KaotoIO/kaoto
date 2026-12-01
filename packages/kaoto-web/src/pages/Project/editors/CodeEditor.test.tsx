@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import * as monaco from 'monaco-editor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockSystemColorScheme } from '../../../test/system-color-scheme';
 import { setThemeSetting } from '../../../utils/theme';
 import { CodeEditor } from './CodeEditor';
+import { languageForPath } from './language-for-path';
 import { textFileUri } from './text-file-document';
+
+/** A model for a file at `path`, in the language of its extension, as a document creates it */
+const createModel = (path: string, content = '') =>
+  monaco.editor.createModel(content, languageForPath(path), textFileUri(path));
 
 describe('CodeEditor', () => {
   beforeEach(() => {
@@ -15,6 +20,10 @@ describe('CodeEditor', () => {
   });
 
   afterEach(() => {
+    cleanup();
+    monaco.editor.getModels().forEach((model) => {
+      model.dispose();
+    });
     vi.unstubAllGlobals();
     delete document.documentElement.dataset.themeSetting;
     delete document.documentElement.dataset.themeStyle;
@@ -24,25 +33,43 @@ describe('CodeEditor', () => {
     ['integrations/orders.camel.yaml', 'yaml'],
     ['integrations/legacy-route.xml', 'xml'],
     ['notes.txt', 'plaintext'],
-  ])('opens %s as %s', (path, language) => {
-    render(<CodeEditor path={path} initialContent="" onChange={vi.fn()} />);
+  ])('shows %s in the language %s of its model', (path, language) => {
+    render(<CodeEditor model={createModel(path)} />);
 
     expect(screen.getByRole('textbox', { name: 'Code' })).toHaveAttribute('data-language', language);
   });
 
-  it('shows the initial content', () => {
-    render(<CodeEditor path="a.json" initialContent='{ "a": 1 }' onChange={vi.fn()} />);
+  it('shows the content of the model', () => {
+    render(<CodeEditor model={createModel('a.json', '{ "a": 1 }')} />);
 
     expect(screen.getByRole('textbox', { name: 'Code' })).toHaveValue('{ "a": 1 }');
   });
 
-  it('reports the edited content', async () => {
-    const onChange = vi.fn();
-    render(<CodeEditor path="a.txt" initialContent="ab" onChange={onChange} />);
+  it('writes what is typed into the model', async () => {
+    const model = createModel('a.json', '{ "a": 1 }');
+    render(<CodeEditor model={model} />);
 
-    await userEvent.type(screen.getByRole('textbox', { name: 'Code' }), 'c');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Code' }), 'x');
 
-    expect(onChange).toHaveBeenLastCalledWith('abc');
+    expect(model.getValue()).toBe('{ "a": 1 }x');
+  });
+
+  it('shows a change made to the model while it is open', () => {
+    const model = createModel('a.json', '{ "a": 1 }');
+    render(<CodeEditor model={model} />);
+
+    act(() => {
+      model.applyEdits([{ range: model.getFullModelRange(), text: 'changed' }]);
+    });
+
+    expect(screen.getByRole('textbox', { name: 'Code' })).toHaveValue('changed');
+  });
+
+  it('tells the editor to keep the model when it closes', () => {
+    render(<CodeEditor model={createModel('a.json')} />);
+
+    // The real editor disposes its model on unmount unless it is told to keep it
+    expect(screen.getByRole('textbox', { name: 'Code' })).toHaveAttribute('data-keep-current-model', 'true');
   });
 
   it.each([
@@ -51,7 +78,7 @@ describe('CodeEditor', () => {
   ])('uses the $theme theme for the $themeSetting setting', ({ themeSetting, theme }) => {
     document.documentElement.dataset.themeSetting = themeSetting;
 
-    render(<CodeEditor path="a.txt" initialContent="" onChange={vi.fn()} />);
+    render(<CodeEditor model={createModel('a.txt')} />);
 
     expect(screen.getByRole('textbox', { name: 'Code' })).toHaveAttribute('data-theme', theme);
   });
@@ -60,72 +87,18 @@ describe('CodeEditor', () => {
     document.documentElement.dataset.themeStyle = 'kaoto';
     document.documentElement.dataset.themeSetting = 'dark';
 
-    render(<CodeEditor path="a.txt" initialContent="" onChange={vi.fn()} />);
+    render(<CodeEditor model={createModel('a.txt')} />);
 
     expect(screen.getByRole('textbox', { name: 'Code' })).toHaveAttribute('data-theme', 'kaoto-vs-dark');
   });
 
   it('follows a change of the theme while it is open', () => {
-    render(<CodeEditor path="a.txt" initialContent="" onChange={vi.fn()} />);
+    render(<CodeEditor model={createModel('a.txt')} />);
 
     act(() => {
       setThemeSetting('dark');
     });
 
     expect(screen.getByRole('textbox', { name: 'Code' })).toHaveAttribute('data-theme', 'vs-dark');
-  });
-
-  describe('with a model', () => {
-    let model: monaco.editor.ITextModel;
-
-    beforeEach(() => {
-      model = monaco.editor.createModel('{ "a": 1 }', 'json', textFileUri('k1'));
-    });
-
-    afterEach(() => {
-      model.dispose();
-    });
-
-    it('shows the content and the language of the model', () => {
-      render(<CodeEditor model={model} />);
-
-      const editor = screen.getByRole('textbox', { name: 'Code' });
-      expect(editor).toHaveValue('{ "a": 1 }');
-      expect(editor).toHaveAttribute('data-language', 'json');
-    });
-
-    it('writes what is typed into the model', async () => {
-      render(<CodeEditor model={model} />);
-
-      await userEvent.type(screen.getByRole('textbox', { name: 'Code' }), 'x');
-
-      expect(model.getValue()).toBe('{ "a": 1 }x');
-    });
-
-    it('shows a change made to the model while it is open', () => {
-      render(<CodeEditor model={model} />);
-
-      act(() => {
-        model.applyEdits([{ range: model.getFullModelRange(), text: 'changed' }]);
-      });
-
-      expect(screen.getByRole('textbox', { name: 'Code' })).toHaveValue('changed');
-    });
-
-    it('keeps the model when it closes', () => {
-      const { unmount } = render(<CodeEditor model={model} />);
-      expect(screen.getByRole('textbox', { name: 'Code' })).toHaveAttribute('data-keep-current-model', 'true');
-
-      unmount();
-
-      expect(model.isDisposed()).toBe(false);
-    });
-
-    it('takes a model or a content, never both', () => {
-      // @ts-expect-error the content would be ignored next to a model
-      render(<CodeEditor model={model} initialContent="ignored" />);
-
-      expect(screen.getByRole('textbox', { name: 'Code' })).toHaveValue('{ "a": 1 }');
-    });
   });
 });

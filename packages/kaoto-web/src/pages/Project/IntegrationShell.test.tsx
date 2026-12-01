@@ -365,6 +365,44 @@ describe('IntegrationShell', () => {
       });
     });
 
+    it('leaves no model once the route file closes', async () => {
+      const user = userEvent.setup();
+      renderWithContext('main-flow');
+      await screen.findByTestId('route-visualization');
+      await waitFor(() => {
+        expect(monaco.editor.getModels()).toHaveLength(1);
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Close main-flow.camel.yaml' }));
+
+      expect(await screen.findByTestId('workspace-page')).toBeInTheDocument();
+      expect(monaco.editor.getModels()).toEqual([]);
+    });
+
+    it('saves a pending canvas edit to its own file when another route file opens', async () => {
+      let navigateTo: (path: string) => void = () => {};
+      renderWithContext('main-flow', 'design', <NavCapture onNavigate={(navigate) => (navigateTo = navigate)} />);
+      await screen.findByTestId('route-visualization');
+      await waitFor(() => {
+        expect(monaco.editor.getModels()).toHaveLength(1);
+      });
+      editOnCanvas('- route:\n    id: edited\n');
+
+      act(() => {
+        navigateTo(urlOf('error-handler'));
+      });
+
+      await waitFor(async () => {
+        expect(await storedContent('main-flow')).toBe('- route:\n    id: edited\n');
+      });
+      expect(await storedContent('error-handler')).toBe(contentOf('error-handler'));
+      await waitFor(() => {
+        expect(screen.getByTestId('route-visualization')).toHaveAttribute('data-code', contentOf('error-handler'));
+      });
+      expect(monaco.editor.getModels()).toHaveLength(1);
+      expect(routeVisualization.mountCount()).toBe(1);
+    });
+
     it('leaves no model once the text file closes', async () => {
       const user = userEvent.setup();
       renderWithContext('order-template');

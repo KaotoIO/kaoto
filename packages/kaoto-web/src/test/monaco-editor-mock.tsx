@@ -21,21 +21,15 @@ const useModelContent = (model: monaco.editor.ITextModel | null): string | undef
 /**
  * Stands in for Monaco's `Editor` from `@monaco-editor/react`, which needs a real browser.
  *
- * All tests of kaoto-web get it through its `vitest-mocks-setup.ts`. It shows the content in a text box and exposes
- * the language, the theme and `keepCurrentModel` it was given. `onMount` gets an editor whose `focus()` focuses the
- * text box.
- *
- * With a `path` that names an existing model, it edits that model: the text box shows its content and follows its
- * changes, and typing is applied to the model. Otherwise it shows `defaultValue` and reports what is typed through
- * `onChange`.
+ * All tests of kaoto-web get it through its `vitest-mocks-setup.ts`. It edits the model its `path` names: the text box
+ * shows the model's content and follows its changes, and typing is applied to the model. It exposes the language of
+ * the model, the theme and `keepCurrentModel` it was given. `onMount` gets an editor whose `focus()` focuses the text
+ * box.
  */
 export const MonacoEditorMock: FunctionComponent<EditorProps> = ({
-  defaultValue,
-  defaultLanguage,
   path,
   keepCurrentModel,
   theme,
-  onChange,
   onMount,
   wrapperProps,
 }) => {
@@ -51,11 +45,8 @@ export const MonacoEditorMock: FunctionComponent<EditorProps> = ({
   }, []);
 
   const handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
-    if (model) {
-      model.applyEdits([{ range: model.getFullModelRange(), text: event.target.value }]);
-    } else {
-      onChange?.(event.target.value, undefined as never);
-    }
+    // As typing in Monaco, an edit that can be undone
+    model?.pushEditOperations([], [{ range: model.getFullModelRange(), text: event.target.value }], () => null);
   };
 
   return (
@@ -63,10 +54,10 @@ export const MonacoEditorMock: FunctionComponent<EditorProps> = ({
       <textarea
         ref={textareaRef}
         aria-label="Code"
-        data-language={model?.getLanguageId() ?? defaultLanguage}
+        data-language={model?.getLanguageId()}
         data-theme={theme}
         data-keep-current-model={keepCurrentModel}
-        {...(model ? { value: modelContent } : { defaultValue })}
+        value={modelContent ?? ''}
         onChange={handleChange}
       />
     </div>

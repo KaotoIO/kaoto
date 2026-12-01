@@ -19,6 +19,32 @@ describe('setUpMonaco', () => {
 
     expect(globalThis.MonacoEnvironment?.getWorker).toBeTypeOf('function');
   });
+
+  describe('rejected promises', () => {
+    const unhandledRejection = (reason: unknown) => {
+      const event = new Event('unhandledrejection', { cancelable: true });
+      Object.assign(event, { reason });
+      globalThis.dispatchEvent(event);
+      return event;
+    };
+
+    it('ignores the cancellations Monaco rejects its own promises with', () => {
+      setUpMonaco();
+
+      // Monaco's CancellationError: name and message are both "Canceled"
+      const event = unhandledRejection(Object.assign(new Error('Canceled'), { name: 'Canceled' }));
+
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it.each([new Error('Canceled'), new Error('quota exceeded'), 'Canceled'])('leaves %j to the browser', (reason) => {
+      setUpMonaco();
+
+      const event = unhandledRejection(reason);
+
+      expect(event.defaultPrevented).toBe(false);
+    });
+  });
 });
 
 describe('workerFor', () => {

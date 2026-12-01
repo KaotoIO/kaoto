@@ -1,72 +1,53 @@
 import { RouteVisualization } from '@kaoto/kaoto/components';
-import { FunctionComponent, useState } from 'react';
+import { FunctionComponent, useCallback, useLayoutEffect } from 'react';
 
 import { CATALOG_URL } from '../../../catalog-url';
-import { useDebouncedSave } from '../../../hooks/useDebouncedSave';
+import { useSettledContent } from '../../../hooks/useSettledContent';
 import { ViewMode } from '../../../providers/integration-header.provider';
 import { CodeEditor } from './CodeEditor';
 import { OpenFile } from './open-file';
+import { TextFileDocument } from './text-file-document';
 
 interface RouteFileEditorProps {
+  /** The shown file, with the content it was read with */
   file: OpenFile;
+  /**
+   * The document of the file; the shell opens, saves and closes it. `undefined` for the moment after another file is
+   * shown and before its document is open: the canvas then shows the file as it was read.
+   */
+  textDocument: TextFileDocument | undefined;
   view: ViewMode;
-  onSave: (key: string, code: string) => void;
-}
-
-/** The code of a route and the file it belongs to, so that a late save of one file cannot land in another */
-interface RouteCode {
-  key: string;
-  code: string;
 }
 
 /**
- * The code view of a route: Monaco, saved once typing pauses.
+ * Edits a route file on the canvas (Design) and as code (Code), both through the model of its document.
  *
- * It is mounted only while the code view is shown, once per file (`key`). Leaving the view or the file unmounts it,
- * which hands a pending edit over right away, so the canvas never shows an older state.
- */
-const RouteCodeView: FunctionComponent<{
-  file: OpenFile;
-  initialCode: string;
-  onCommit: (key: string, code: string) => void;
-}> = ({ file, initialCode, onCommit }) => {
-  const { schedule } = useDebouncedSave(onCommit);
-
-  const handleChange = (code: string) => {
-    schedule(file.key, code);
-  };
-
-  // The editor takes the focus, so that typing starts right away
-  return <CodeEditor path={file.path} initialContent={initialCode} onChange={handleChange} focusOnMount />;
-};
-
-/**
- * Edits a route file on the canvas (Design) and as code (Code).
+ * The text is the leading model: the canvas builds its graph from the settled content (so it does not parse half-typed
+ * code on every key), and each canvas edit goes back into the model as one undo step that changes only what differs.
+ * The code view attaches to the same model, so its content and undo history stay when switching views.
  *
  * The canvas stays mounted in every view and across files, hidden outside Design: re-mounting it would tear down the
- * providers inside RouteVisualization and download the whole Camel catalog again. Both views share the code of the
- * open file; edits from either side are saved.
+ * providers inside RouteVisualization and download the whole Camel catalog again.
  */
-export const RouteFileEditor: FunctionComponent<RouteFileEditorProps> = ({ file, view, onSave }) => {
-  const [routeCode, setRouteCode] = useState<RouteCode>({ key: file.key, code: file.content });
-  if (routeCode.key !== file.key) {
-    // Adjust state while rendering (https://react.dev/learn/you-might-not-need-an-effect)
-    setRouteCode({ key: file.key, code: file.content });
-  }
-  const { code } = routeCode;
+export const RouteFileEditor: FunctionComponent<RouteFileEditorProps> = ({ file, textDocument, view }) => {
+  const code = useSettledContent(textDocument) ?? file.content;
 
-  const handleCanvasChange = (newCode: string) => {
-    // The canvas also reports the code it was given, which needs no write
-    if (newCode === code) return;
-    setRouteCode({ key: file.key, code: newCode });
-    onSave(file.key, newCode);
-  };
+  const handleCanvasChange = useCallback(
+    (newCode: string) => {
+      // The canvas also reports the code it was given; an equal content writes nothing
+      textDocument?.replaceContent(newCode);
+    },
+    [textDocument],
+  );
 
-  const handleCodeCommit = (key: string, newCode: string) => {
-    // A pending edit can arrive after another file opened: it is saved, but the canvas keeps the open file
-    setRouteCode((current) => (current.key === key ? { key, code: newCode } : current));
-    onSave(key, newCode);
-  };
+  useLayoutEffect(
+    function settleWhenViewChanges() {
+      // Code typed just before switching shows on the canvas at once, rather than after the pause; and a canvas edit
+      // reaches the canvas' `code` before the code view opens, so that an undo there is a change the canvas sees
+      textDocument?.settleNow();
+    },
+    [view, textDocument],
+  );
 
   return (
     <>
@@ -82,7 +63,8 @@ export const RouteFileEditor: FunctionComponent<RouteFileEditorProps> = ({ file,
           hotkeysDisabled={view !== 'design'}
         />
       </div>
-      {view === 'code' && <RouteCodeView key={file.key} file={file} initialCode={code} onCommit={handleCodeCommit} />}
+      {/* The editor takes the focus, so that typing starts right away */}
+      {view === 'code' && textDocument && <CodeEditor model={textDocument.model} focusOnMount />}
     </>
   );
 };

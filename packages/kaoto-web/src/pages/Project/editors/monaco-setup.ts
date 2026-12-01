@@ -16,6 +16,19 @@ const LANGUAGE_WORKERS: Record<string, WorkerConstructor> = {
 /** The web worker Monaco runs the language service of `label` in; the generic editor worker for everything else */
 export const workerFor = (label: string): WorkerConstructor => LANGUAGE_WORKERS[label] ?? EditorWorker;
 
+/** Monaco's CancellationError, as Monaco itself recognises it: name and message are both "Canceled" */
+const isMonacoCancellation = (reason: unknown): boolean =>
+  reason instanceof Error && reason.name === 'Canceled' && reason.message === 'Canceled';
+
+/**
+ * Monaco cancels some of its own pending work by rejecting a promise nobody awaits, e.g. the word highlighter of an
+ * editor that closes, or restores its view, right after typing. The cancellation is intended, so it is not reported
+ * as an error, as VS Code does not report it either; every other rejection is left to the browser.
+ */
+const ignoreMonacoCancellation = (event: PromiseRejectionEvent): void => {
+  if (isMonacoCancellation(event.reason)) event.preventDefault();
+};
+
 /**
  * Sets up Monaco for the editors of kaoto-web; calling it again changes nothing.
  *
@@ -35,4 +48,7 @@ export const setUpMonaco = (): void => {
       return new LanguageWorker();
     },
   };
+
+  // The same listener is added only once, however often this runs
+  globalThis.addEventListener('unhandledrejection', ignoreMonacoCancellation);
 };
