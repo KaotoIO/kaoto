@@ -3,7 +3,7 @@ import './FieldWrapper.scss';
 import { Idea, Information, WarningFilled } from '@carbon/icons-react';
 import { IconButton, Stack, Tag, Toggletip, ToggletipButton, ToggletipContent } from '@carbon/react';
 import clsx from 'clsx';
-import { FunctionComponent, PropsWithChildren, ReactNode } from 'react';
+import { FunctionComponent, PropsWithChildren, ReactNode, Ref } from 'react';
 
 import { FieldProps } from '../models/typings';
 import { capitalizeString } from '../utils/capitalize-string';
@@ -19,6 +19,8 @@ interface FieldWrapperProps extends FieldProps {
   /** Hides the info toggletip, useful when there is no label, description or default to show */
   hideInfo?: boolean;
   onOpenSuggestions?: () => void;
+  /** Goes on the suggestions button, so that the suggestions see a click on it as theirs */
+  suggestionsTriggerRef?: Ref<HTMLButtonElement>;
 }
 
 export const FieldWrapper: FunctionComponent<PropsWithChildren<FieldWrapperProps>> = ({
@@ -34,6 +36,7 @@ export const FieldWrapper: FunctionComponent<PropsWithChildren<FieldWrapperProps
   isRaw = false,
   hideInfo = false,
   onOpenSuggestions,
+  suggestionsTriggerRef,
 }) => {
   const id = `${propName}-popover`;
   const rawLabel = title ?? propName.split('.').pop();
@@ -70,6 +73,7 @@ export const FieldWrapper: FunctionComponent<PropsWithChildren<FieldWrapperProps
             kind="ghost"
             size="sm"
             label="Open suggestions (Ctrl+Space)"
+            ref={suggestionsTriggerRef}
             onClick={onOpenSuggestions}
             data-testid={`${propName}__open-suggestions-button`}
           >

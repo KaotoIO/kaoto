@@ -42,7 +42,7 @@ export const TextAreaField: FunctionComponent<FieldProps> = ({ propName, require
     onChange(newValue);
   };
 
-  const { suggestionsMenu, openSuggestions } = useSuggestions({
+  const { suggestionsMenu, openSuggestions, suggestionsTriggerRef } = useSuggestions({
     propName,
     schema,
     inputRef: textAreaRef,
@@ -62,6 +62,7 @@ export const TextAreaField: FunctionComponent<FieldProps> = ({ propName, require
       defaultValue={schema.default?.toString()}
       isRaw={isRaw}
       onOpenSuggestions={openSuggestions}
+      suggestionsTriggerRef={suggestionsTriggerRef}
     >
       <div className="textarea-field-container">
         <div className="textarea-field-input-wrapper">

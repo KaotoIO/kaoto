@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { JSONSchema4 } from 'json-schema';
 import { ReactNode, useMemo, useState } from 'react';
 import type { Mock } from 'vitest';
@@ -393,6 +394,22 @@ describe('StringField', () => {
     // Check if suggestions are rendered - Carbon MenuItem uses aria-label
     expect(wrapper.getByRole('menuitem', { name: 'test-suggestion-1' })).toBeInTheDocument();
     expect(wrapper.getByRole('menuitem', { name: 'test-suggestion-2' })).toBeInTheDocument();
+  });
+
+  it('closes the suggestions on a second click on the suggestions button', async () => {
+    const user = userEvent.setup();
+    const wrapper = renderWithSuggestions(
+      <ModelContextProvider model="" onPropertyChange={vi.fn()}>
+        <StringField propName={ROOT_PATH} />
+      </ModelContextProvider>,
+    );
+    const suggestionsButton = wrapper.getByTestId(`${ROOT_PATH}__open-suggestions-button`);
+    await user.click(suggestionsButton);
+    expect(await wrapper.findByTestId('suggestions-menu')).toBeInTheDocument();
+
+    await user.click(suggestionsButton);
+
+    expect(wrapper.queryByTestId('suggestions-menu')).not.toBeInTheDocument();
   });
 
   it('should apply suggestion when clicked', async () => {
