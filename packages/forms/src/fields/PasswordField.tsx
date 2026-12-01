@@ -59,7 +59,7 @@ export const PasswordField: FunctionComponent<FieldProps> = ({ propName, require
     [onFieldChange],
   );
 
-  const { suggestionsMenu, openSuggestions } = useSuggestions({
+  const { suggestionsMenu, openSuggestions, suggestionsTriggerRef } = useSuggestions({
     propName,
     schema,
     inputRef,
@@ -79,6 +79,7 @@ export const PasswordField: FunctionComponent<FieldProps> = ({ propName, require
       defaultValue={schema.default?.toString()}
       isRaw={isRaw}
       onOpenSuggestions={openSuggestions}
+      suggestionsTriggerRef={suggestionsTriggerRef}
     >
       <div className="password-field-container">
         <div className="password-field-input-wrapper">

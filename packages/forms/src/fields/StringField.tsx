@@ -97,7 +97,7 @@ export const StringField: FunctionComponent<StringFieldProps> = ({
     [onFieldChange],
   );
 
-  const { suggestionsMenu, openSuggestions } = useSuggestions({
+  const { suggestionsMenu, openSuggestions, suggestionsTriggerRef } = useSuggestions({
     propName,
     schema,
     inputRef,
@@ -117,6 +117,7 @@ export const StringField: FunctionComponent<StringFieldProps> = ({
       defaultValue={typeof schema.default === 'object' ? undefined : schema.default?.toString()}
       isRaw={isRaw}
       onOpenSuggestions={openSuggestions}
+      suggestionsTriggerRef={suggestionsTriggerRef}
     >
       <div className="string-field-container">
         <div className="string-field-input-wrapper">

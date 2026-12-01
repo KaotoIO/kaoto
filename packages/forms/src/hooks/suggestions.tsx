@@ -28,7 +28,10 @@ type UseSuggestionsProps = {
 
 type UseSuggestionsReturn = {
   suggestionsMenu: ReactNode;
+  /** Opens the suggestions, or closes them when they are open */
   openSuggestions: () => void;
+  /** For the button that calls `openSuggestions`: a click on it toggles the suggestions rather than leaving them */
+  suggestionsTriggerRef: RefObject<HTMLButtonElement | null>;
 };
 
 export const useSuggestions = ({
@@ -43,8 +46,11 @@ export const useSuggestions = ({
   const [groupedSuggestions, setGroupedSuggestions] = useState<GroupedSuggestions>({ root: [] });
   const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
   const menuRef = useRef<HTMLDivElement>(null);
+  /** The list of the menu; Carbon renders it into the body, outside of `menuRef` */
+  const menuListRef = useRef<HTMLUListElement>(null);
   const firstElementRef = useRef<HTMLLIElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const suggestionsTriggerRef = useRef<HTMLButtonElement>(null);
   const { getProviders, currentOpenMenu, setCurrentOpenMenu } = useContext(SuggestionContext);
 
   const isVisible = currentOpenMenu === menuId;
@@ -101,11 +107,9 @@ export const useSuggestions = ({
       if (event.key === 'Enter' && suggestion) {
         event.preventDefault();
         getHandleOnClick(inputValue, suggestion)();
-      } else if (event.key === 'Escape') {
-        onEscapeKey(event);
       }
     },
-    [getHandleOnClick, onEscapeKey],
+    [getHandleOnClick],
   );
 
   /** Fetch suggestions from providers */
@@ -164,23 +168,17 @@ export const useSuggestions = ({
     setSearchValue(event.target.value);
   }, []);
 
-  const handleSearchKeyDown = useCallback(
-    (event: React.KeyboardEvent) => {
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        firstElementRef.current?.focus();
-        return;
-      }
+  const handleSearchKeyDown = useCallback((event: React.KeyboardEvent) => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      firstElementRef.current?.focus();
+      return;
+    }
 
-      if (event.key !== 'Escape' && event.key !== 'Enter') {
-        event.stopPropagation();
-      }
-      if (event.key === 'Escape') {
-        onEscapeKey(event);
-      }
-    },
-    [onEscapeKey],
-  );
+    if (event.key !== 'Escape' && event.key !== 'Enter') {
+      event.stopPropagation();
+    }
+  }, []);
 
   const openSuggestions = useCallback(() => {
     const input = inputRef.current;
@@ -227,6 +225,66 @@ export const useSuggestions = ({
     };
   }, [handleInputKeyDown, inputRef, openSuggestions]);
 
+  useEffect(
+    function closeWhenFocusLeaves() {
+      if (!isVisible) return;
+
+      /*
+       * Carbon's Menu closes on blur only through `onClose`, which also moves the focus back to the input: a click on
+       * another field would lose its focus. So the menu closes here instead, and the focus stays where it went. Its
+       * own input counts as inside, so that clicking it keeps the suggestions open; and so does their trigger, whose
+       * click closes them by itself.
+       */
+      const isInside = (node: EventTarget | null): boolean =>
+        node instanceof Node &&
+        [menuListRef, inputRef, suggestionsTriggerRef].some((ref) => !!ref.current?.contains(node));
+      const close = () => {
+        setCurrentOpenMenu((current) => (current === menuId ? null : current));
+      };
+      const closeOnPointerDownOutside = (event: PointerEvent) => {
+        if (!isInside(event.target)) close();
+      };
+      const closeOnFocusMovingOut = (event: FocusEvent) => {
+        // No related target: the focus left the page or went to something that takes none, which a click covers
+        if (event.relatedTarget && !isInside(event.relatedTarget)) close();
+      };
+
+      // The input is watched too: the focus goes back to it on a click into it, and may leave from there
+      const focusHolders: (HTMLElement | null)[] = [menuListRef.current, inputRef.current];
+      document.addEventListener('pointerdown', closeOnPointerDownOutside, true);
+      focusHolders.forEach((holder) => holder?.addEventListener('focusout', closeOnFocusMovingOut));
+      return () => {
+        document.removeEventListener('pointerdown', closeOnPointerDownOutside, true);
+        focusHolders.forEach((holder) => holder?.removeEventListener('focusout', closeOnFocusMovingOut));
+      };
+    },
+    [isVisible, inputRef, menuId, setCurrentOpenMenu],
+  );
+
+  useEffect(
+    function closeOnEscapeWithin() {
+      if (!isVisible) return;
+
+      /*
+       * One Escape handler for the whole menu, wherever its focus is: also on a group of suggestions or on the note that
+       * there are none, which have no handler of their own, and which Carbon's Menu closes only through `onClose`. It
+       * runs before the entries see the key, and it stops the key there, so that Escape closes only the menu.
+       */
+      const closeOnEscape = (event: KeyboardEvent) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        onEscapeKey(event);
+      };
+
+      const menuList = menuListRef.current;
+      menuList?.addEventListener('keydown', closeOnEscape, true);
+      return () => {
+        menuList?.removeEventListener('keydown', closeOnEscape, true);
+      };
+    },
+    [isVisible, onEscapeKey],
+  );
+
   useEffect(() => {
     if (!isVisible || !inputRef.current) return;
 
@@ -243,6 +301,7 @@ export const useSuggestions = ({
     <Layer level={1}>
       <div ref={menuRef} data-testid="suggestions-menu">
         <Menu
+          ref={menuListRef}
           style={{
             position: 'absolute',
             top: `${menuPosition.top}px`,
@@ -313,5 +372,6 @@ export const useSuggestions = ({
   return {
     suggestionsMenu,
     openSuggestions,
+    suggestionsTriggerRef,
   };
 };

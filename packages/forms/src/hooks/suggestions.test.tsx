@@ -1,4 +1,5 @@
 import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
 import { forwardRef, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { Mock } from 'vitest';
 
@@ -20,12 +21,20 @@ vi.mock('@carbon/react', async (importOriginal) => {
   );
   MenuItem.displayName = 'MenuItem';
 
-  const Menu = ({ children, label, open }: React.ComponentProps<typeof actual.Menu>) =>
-    open ? (
-      <ul role="menu" aria-label={label}>
-        {children}
-      </ul>
-    ) : null;
+  // As Carbon's, the open menu is a portal into the body and forwards its ref to its list
+  const { createPortal } = await import('react-dom');
+  const Menu = forwardRef<HTMLUListElement, React.ComponentProps<typeof actual.Menu>>(
+    ({ children, label, open }, ref) =>
+      open
+        ? createPortal(
+            <ul ref={ref} role="menu" aria-label={label}>
+              {children}
+            </ul>,
+            document.body,
+          )
+        : null,
+  );
+  Menu.displayName = 'Menu';
 
   return { ...actual, Menu, MenuItem };
 });
@@ -48,7 +57,7 @@ describe('useSuggestions', () => {
     const inputRef = useRef<HTMLInputElement>(null);
     const [value, setValue] = useState<string | number>('');
 
-    const { suggestionsMenu, openSuggestions } = useSuggestions({
+    const { suggestionsMenu, openSuggestions, suggestionsTriggerRef } = useSuggestions({
       propName: 'testProp',
       schema: { type: 'string' },
       value,
@@ -79,8 +88,9 @@ describe('useSuggestions', () => {
 
         {suggestionsMenu}
 
+        <p>Outside the field</p>
         <button type="button">Secondary focus</button>
-        <button type="button" onClick={openSuggestions}>
+        <button type="button" ref={suggestionsTriggerRef} onClick={openSuggestions}>
           Open suggestions
         </button>
       </>
@@ -537,7 +547,8 @@ describe('useSuggestions', () => {
       ),
     };
     getProvidersMock.mockReturnValue([asyncProvider]);
-    vi.useFakeTimers();
+    // only the provider's delay; faking requestAnimationFrame would leave jsdom's frames stalled for later tests
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
     const result = renderWithContext(<TestComponent />);
     await act(async () => {
@@ -741,6 +752,113 @@ describe('useSuggestions', () => {
         expect(result.queryByTestId('suggestions-menu')).not.toBeInTheDocument();
       });
       expect(setValueMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('leaving the suggestions', () => {
+    const openByDoubleClick = async (result: ReturnType<typeof renderWithContext>) => {
+      const user = userEvent.setup();
+      await user.dblClick(result.getByTestId('test-input'));
+      // opening moves the focus into the search field in the next frame; later steps must not race it
+      await waitFor(() => {
+        expect(result.getByTestId('suggestions-menu-search-input')).toHaveFocus();
+      });
+      return user;
+    };
+
+    it.each([
+      ['a group of suggestions', () => undefined, 'group1'],
+      ['the note that there are none', () => vi.fn().mockResolvedValue([]), 'No suggestions available'],
+    ] as [string, () => Mock | undefined, string][])(
+      'closes them on Escape on %s and moves the focus back to their input',
+      async (_entry, suggestionsOverride, entryName) => {
+        const override = suggestionsOverride();
+        if (override) mockProvider.getSuggestions = override;
+        const result = renderWithContext(<TestComponent />);
+        await openByDoubleClick(result);
+        const entry = await result.findByRole('menuitem', { name: entryName });
+
+        fireEvent.keyDown(entry, { key: 'Escape', code: 'Escape' });
+
+        expect(result.queryByTestId('suggestions-menu')).not.toBeInTheDocument();
+        await waitFor(() => {
+          expect(result.getByTestId('test-input')).toHaveFocus();
+        });
+      },
+    );
+
+    it('closes them when the focus moves to another element without a pointer', async () => {
+      const result = renderWithContext(<TestComponent />);
+      await openByDoubleClick(result);
+      const secondaryButton = result.getByRole('button', { name: 'Secondary focus' });
+      act(() => {
+        result.getByRole('searchbox').focus();
+      });
+
+      act(() => {
+        secondaryButton.focus();
+      });
+
+      expect(result.queryByTestId('suggestions-menu')).not.toBeInTheDocument();
+      expect(secondaryButton).toHaveFocus();
+    });
+
+    it('leaves the focus where it moved when they close', async () => {
+      const result = renderWithContext(<TestComponent />);
+      const user = await openByDoubleClick(result);
+      const secondaryButton = result.getByRole('button', { name: 'Secondary focus' });
+
+      await user.click(secondaryButton);
+
+      expect(secondaryButton).toHaveFocus();
+    });
+
+    it('closes them on a click outside, on something that takes no focus', async () => {
+      const result = renderWithContext(<TestComponent />);
+      const user = await openByDoubleClick(result);
+
+      await user.click(result.getByText('Outside the field'));
+
+      expect(result.queryByTestId('suggestions-menu')).not.toBeInTheDocument();
+    });
+
+    it('closes them when the focus leaves their input', async () => {
+      const result = renderWithContext(<TestComponent />);
+      const user = await openByDoubleClick(result);
+      await user.click(result.getByTestId('test-input'));
+
+      await user.tab();
+
+      expect(result.getByRole('button', { name: 'Secondary focus' })).toHaveFocus();
+      expect(result.queryByTestId('suggestions-menu')).not.toBeInTheDocument();
+    });
+
+    it('closes them on a click on their trigger, which toggles them', async () => {
+      const result = renderWithContext(<TestComponent />);
+      const user = await openByDoubleClick(result);
+
+      await user.click(result.getByRole('button', { name: 'Open suggestions' }));
+
+      expect(result.queryByTestId('suggestions-menu')).not.toBeInTheDocument();
+    });
+
+    it('keeps them open while the focus moves within them', async () => {
+      const result = renderWithContext(<TestComponent />);
+      const user = await openByDoubleClick(result);
+
+      await user.click(await result.findByRole('menuitem', { name: 'group1' }));
+      await user.click(result.getByRole('searchbox'));
+
+      expect(result.getByTestId('suggestions-menu')).toBeInTheDocument();
+    });
+
+    it('keeps them open when their input is clicked', async () => {
+      const result = renderWithContext(<TestComponent />);
+      const user = await openByDoubleClick(result);
+
+      await user.click(result.getByTestId('test-input'));
+
+      expect(result.getByTestId('suggestions-menu')).toBeInTheDocument();
     });
   });
 
