@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import * as monaco from 'monaco-editor';
 import { FunctionComponent, ReactNode, useEffect } from 'react';
 import { MemoryRouter, NavigateFunction, Route, Routes, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -83,6 +84,12 @@ describe('IntegrationShell', () => {
     mockSetBreadcrumbItems.mockClear();
     mockSetCurrent.mockClear();
     mockSetViewMode.mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    // The shell closes the document of every text file it showed; Monaco models are global
+    expect(monaco.editor.getModels()).toEqual([]);
   });
 
   describe('header bar', () => {
@@ -355,6 +362,37 @@ describe('IntegrationShell', () => {
 
       await waitFor(async () => {
         expect(await storedContent('order-template')).toBe('{ "order": 1 }');
+      });
+    });
+
+    it('leaves no model once the text file closes', async () => {
+      const user = userEvent.setup();
+      renderWithContext('order-template');
+      await screen.findByRole('textbox', { name: 'Code' });
+      expect(monaco.editor.getModels()).toHaveLength(1);
+
+      await user.click(screen.getByRole('button', { name: 'Close order-template.json' }));
+
+      expect(await screen.findByTestId('workspace-page')).toBeInTheDocument();
+      expect(monaco.editor.getModels()).toEqual([]);
+    });
+
+    it('saves a pending edit to its own file when another text file opens', async () => {
+      let navigateTo: (path: string) => void = () => {};
+      renderWithContext('schema', 'design', <NavCapture onNavigate={(navigate) => (navigateTo = navigate)} />);
+      const editor = await screen.findByRole('textbox', { name: 'Code' });
+      fireEvent.change(editor, { target: { value: '<xs:schema/>' } });
+
+      act(() => {
+        navigateTo(urlOf('order-template'));
+      });
+
+      await waitFor(async () => {
+        expect(await storedContent('schema')).toBe('<xs:schema/>');
+      });
+      expect(await storedContent('order-template')).toBe(contentOf('order-template'));
+      await waitFor(() => {
+        expect(monaco.editor.getModels().map((model) => model.getLanguageId())).toEqual(['json']);
       });
     });
 

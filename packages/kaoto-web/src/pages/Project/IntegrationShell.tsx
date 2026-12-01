@@ -11,6 +11,7 @@ import { useIntegrationHeader } from '../../context/IntegrationHeaderContext';
 import { useActiveFile } from '../../hooks/useActiveFile';
 import { useOpenFile } from '../../hooks/useOpenFile';
 import { useOpenFileContent } from '../../hooks/useOpenFileContent';
+import { useTextFileDocument } from '../../hooks/useTextFileDocument';
 import { getFileType } from '../../services/files/stored-file';
 import { useFilesUiStore, useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
 import { editorKindFor } from './editors/editor-registry';
@@ -69,8 +70,6 @@ const IntegrationShell: FunctionComponent = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownPath]);
 
-  if (path === undefined) return <Navigate to={WORKSPACE_PATH} replace />;
-
   const storeCode = (key: string, code: string) => {
     store
       .getState()
@@ -85,20 +84,26 @@ const IntegrationShell: FunctionComponent = () => {
         },
       );
   };
+
+  const editorKind = shown && editorKindFor(getFileType(shown.path));
+  // A text file is edited in its document, which saves its changes and is closed with the file
+  const textDocument = useTextFileDocument(editorKind === 'text' ? shown : undefined, storeCode);
+
+  if (path === undefined) return <Navigate to={WORKSPACE_PATH} replace />;
+
   const currentSaveError = shown && saveError?.key === shown.key ? saveError.error : undefined;
 
-  // Pending edits are saved when the editor unmounts
+  // Pending edits are saved when the editor or the document closes
   const closeFile = () => {
     void navigate(WORKSPACE_PATH);
   };
 
   const viewMode = header?.viewMode ?? 'design';
-  const editorKind = shown && editorKindFor(getFileType(shown.path));
 
   let body;
-  if (shown && editorKind === 'text') {
-    body = <TextFileEditor key={shown.key} file={shown} onSave={storeCode} />;
-  } else if (shown && editorKind) {
+  if (textDocument) {
+    body = <TextFileEditor key={textDocument.key} textDocument={textDocument} />;
+  } else if (shown && editorKind === 'route') {
     body = <RouteFileEditor file={shown} view={viewMode} onSave={storeCode} />;
   } else if (readError) {
     body = <p className="cs--integration-shell__empty">{`The file could not be read (${readError.message})`}</p>;

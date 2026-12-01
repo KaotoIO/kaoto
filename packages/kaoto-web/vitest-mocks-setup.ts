@@ -17,6 +17,22 @@ const { oncePerWorker } = vi.hoisted(() => {
   };
 });
 
+// jsdom has no Worker. Monaco's language services start one for every model of their language (JSON validates each
+// new JSON model), and the tests create real models. A worker that never answers keeps them quiet. Assigned rather
+// than stubbed with vi.stubGlobal, so that tests calling vi.unstubAllGlobals() keep it.
+class SilentWorker extends EventTarget {
+  onmessage = null;
+  onmessageerror = null;
+  onerror = null;
+  postMessage(): void {
+    // Drops the request: the language service waits for an answer that never comes, which is all the tests need
+  }
+  terminate(): void {
+    // Nothing runs, so there is nothing to stop
+  }
+}
+globalThis.Worker ??= SilentWorker as unknown as typeof Worker;
+
 // Monaco needs a real browser. The stand-in shows the content in a text box that reports what is typed, and exposes
 // the language and theme it was given.
 vi.mock('@monaco-editor/react', () =>
