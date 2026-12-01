@@ -3,11 +3,12 @@ import { userEvent } from '@testing-library/user-event';
 import { createRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useExplorerUiStore } from '../../store/explorer/explorer-ui.store';
 import { withFiles } from '../../stubs/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
 import { VirtuosoTestViewport } from '../../test/virtuoso';
 import { ExplorerFile } from './explorer-file';
-import { ExplorerActions } from './ExplorerEntry';
+import { ExplorerEntryProps } from './ExplorerEntry';
 import { ExplorerTree, ExplorerTreeHandle } from './ExplorerTree';
 import { ExplorerRow } from './visible-rows';
 
@@ -28,37 +29,24 @@ const ROWS: ExplorerRow[] = [
   { kind: 'file', node: TOP, depth: 0, positionInSet: 1, setSize: 1 },
 ];
 
-/** Stand-ins for the handlers the Explorer passes */
-const actions: ExplorerActions = {
+/** Stand-ins for the callbacks the Explorer passes */
+const handlers: Pick<ExplorerEntryProps, 'openFile' | 'finishRename' | 'finishCreate'> = {
   openFile: vi.fn(),
-  setFolderExpanded: vi.fn(),
-  requestRename: vi.fn(),
-  requestDelete: vi.fn(),
   finishRename: vi.fn(),
   finishCreate: vi.fn(),
 };
 
-const onRowFocus = vi.fn();
+/** The Explorer UI store of the tree under test, which keeps the row focused last */
 
-/** The tree as the Explorer renders it; the Explorer keeps the row focused last and passes it back in */
-const treeElement = (
-  rows: ExplorerRow[],
-  { openFileKey, focusedRowId }: { openFileKey?: string; focusedRowId?: string },
-) =>
-  withFiles(
-    <ExplorerTree
-      rows={rows}
-      openFileKey={openFileKey}
-      focusedRowId={focusedRowId}
-      onRowFocus={onRowFocus}
-      searchText=""
-      renamingId={undefined}
-      actions={actions}
-    />,
-  );
+/** The tree as the Explorer renders it */
+const treeElement = (rows: ExplorerRow[], openFileKey?: string) =>
+  withFiles(<ExplorerTree rows={rows} openFileKey={openFileKey} {...handlers} />);
 
-const renderTree = (rows: ExplorerRow[] = ROWS, openFileKey?: string, focusedRowId?: string) =>
-  render(treeElement(rows, { openFileKey, focusedRowId }), { wrapper: VirtuosoTestViewport });
+/** Renders the tree, with the row focused last already in the store when given */
+const renderTree = (rows: ExplorerRow[] = ROWS, openFileKey?: string, focusedRowId?: string) => {
+  if (focusedRowId) useExplorerUiStore.setState({ focusedRowId });
+  return render(treeElement(rows, openFileKey), { wrapper: VirtuosoTestViewport });
+};
 
 const item = (id: string) => document.getElementById(id)!;
 /** Focuses the row the way a click or Tab does, with React's update applied */
@@ -72,6 +60,7 @@ const tabStops = () => screen.getAllByRole('treeitem').filter((row) => row.tabIn
 describe('ExplorerTree', () => {
   beforeEach(() => {
     resetTestIndexedDB();
+    vi.clearAllMocks();
   });
 
   it('moves the focus between the rows with the arrow keys', async () => {
@@ -106,7 +95,7 @@ describe('ExplorerTree', () => {
 
     await user.keyboard('{Enter}');
 
-    expect(actions.setFolderExpanded).toHaveBeenCalledWith('A', false);
+    expect(useExplorerUiStore.getState().expandedFolders).toEqual({ A: false });
   });
 
   it('opens a file with Enter', async () => {
@@ -116,7 +105,7 @@ describe('ExplorerTree', () => {
 
     await user.keyboard('{Enter}');
 
-    expect(actions.openFile).toHaveBeenCalledWith(TOP);
+    expect(handlers.openFile).toHaveBeenCalledWith(TOP);
   });
 
   it('keeps the page from scrolling on the keys it handles', () => {
@@ -138,8 +127,8 @@ describe('ExplorerTree', () => {
     await userEvent.type(field, 'x{ArrowDown}{Home}{ArrowUp} ');
 
     expect(field).toHaveFocus();
-    expect(actions.setFolderExpanded).not.toHaveBeenCalled();
-    expect(actions.openFile).not.toHaveBeenCalled();
+    expect(useExplorerUiStore.getState().expandedFolders).toEqual({});
+    expect(handlers.openFile).not.toHaveBeenCalled();
   });
 
   it('makes the open file the tab stop when it is shown', () => {
@@ -160,15 +149,15 @@ describe('ExplorerTree', () => {
     expect(tabStops()).toEqual([item('top')]);
   });
 
-  it('reports a focused row to the Explorer, which keeps it', () => {
+  it('keeps a focused row in the Explorer UI store', () => {
     renderTree();
 
     focusRow('top');
 
-    expect(onRowFocus).toHaveBeenCalledWith('top', '');
+    expect(useExplorerUiStore.getState()).toMatchObject({ focusedRowId: 'top', newEntryTarget: '' });
   });
 
-  it('does not report the name field of a new entry as a focused row', () => {
+  it('does not keep the name field of a new entry as a focused row', () => {
     renderTree([
       ...ROWS,
       { kind: 'new-entry', entryKind: 'file', folderPath: '', depth: 0, positionInSet: 1, setSize: 1, key: 1 },
@@ -178,7 +167,7 @@ describe('ExplorerTree', () => {
       screen.getByRole('textbox').focus();
     });
 
-    expect(onRowFocus).not.toHaveBeenCalled();
+    expect(useExplorerUiStore.getState().focusedRowId).toBeUndefined();
   });
 
   it('moves the tab stop away from a row that is no longer shown', () => {
@@ -188,7 +177,7 @@ describe('ExplorerTree', () => {
       { kind: 'folder', node: A, depth: 0, positionInSet: 1, setSize: 1, isExpanded: false },
       { kind: 'file', node: TOP, depth: 0, positionInSet: 1, setSize: 1 },
     ];
-    rerender(treeElement(collapsed, { openFileKey: 'top', focusedRowId: 'a1' }));
+    rerender(treeElement(collapsed, 'top'));
 
     expect(tabStops()).toEqual([item('top')]);
   });
@@ -203,8 +192,8 @@ describe('ExplorerTree', () => {
 
       await user.keyboard(key);
 
-      expect(actions.openFile).not.toHaveBeenCalled();
-      expect(actions.setFolderExpanded).not.toHaveBeenCalled();
+      expect(handlers.openFile).not.toHaveBeenCalled();
+      expect(useExplorerUiStore.getState().expandedFolders).toEqual({});
       expect(freeSpace).toHaveFocus();
     },
   );
@@ -252,7 +241,7 @@ describe('ExplorerTree', () => {
     await user.keyboard('{ArrowDown}');
 
     expect(screen.queryAllByRole('treeitem')).toEqual([]);
-    expect(actions.setFolderExpanded).not.toHaveBeenCalled();
+    expect(useExplorerUiStore.getState().expandedFolders).toEqual({});
   });
 
   describe('with more rows than fit in view', () => {
@@ -268,18 +257,7 @@ describe('ExplorerTree', () => {
     const renderLongTree = (openFileKey?: string) => {
       const handle = createRef<ExplorerTreeHandle>();
       const rendered = render(
-        withFiles(
-          <ExplorerTree
-            ref={handle}
-            rows={MANY_ROWS}
-            openFileKey={openFileKey}
-            focusedRowId={undefined}
-            onRowFocus={onRowFocus}
-            searchText=""
-            renamingId={undefined}
-            actions={actions}
-          />,
-        ),
+        withFiles(<ExplorerTree ref={handle} rows={MANY_ROWS} openFileKey={openFileKey} {...handlers} />),
         {
           wrapper: ({ children }) => (
             <VirtuosoTestViewport viewportHeight={64} itemHeight={32}>
@@ -352,11 +330,7 @@ describe('ExplorerTree', () => {
               { kind: 'new-entry', entryKind: 'file', folderPath: '', depth: 0, positionInSet: 1, setSize: 1, key: 1 },
             ]}
             openFileKey={undefined}
-            focusedRowId={undefined}
-            onRowFocus={onRowFocus}
-            searchText=""
-            renamingId={undefined}
-            actions={actions}
+            {...handlers}
           />,
         ),
         { wrapper: VirtuosoTestViewport },

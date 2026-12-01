@@ -21,7 +21,7 @@ import { CreateFileModal } from '../CreateFileModal/CreateFileModal';
 import { DeleteConfirmModal } from '../DeleteConfirmModal/DeleteConfirmModal';
 import { ErrorState } from '../ErrorState/ErrorState';
 import { ExplorerFile } from './explorer-file';
-import { ExplorerActions, NEW_ENTRY_ROW_ID } from './ExplorerEntry';
+import { NEW_ENTRY_ROW_ID } from './ExplorerEntry';
 import { ExplorerTree, ExplorerTreeHandle } from './ExplorerTree';
 import { getFolderPathForNewEntry } from './folder-path-for-new-entry';
 import { CreatedEntry, NewEntryKind } from './NewEntryField';
@@ -69,9 +69,6 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
   /** The button that started creating, to focus again when creating is cancelled with Escape */
   const newEntryOpenerRef = useRef<HTMLElement | null>(null);
   const rows = useVisibleRows();
-  /** The row focused last, the tab stop of the tree: Tab comes back to that row while it is shown */
-  const focusedRowId = useExplorerUiStore((state) => state.focusedRowId);
-  const rememberFocusedRow = useExplorerUiStore((state) => state.rememberFocusedRow);
   useEffect(
     /**
      * The folder of the next new file or folder follows the row focused last, as clicking a toolbar button takes the
@@ -120,9 +117,9 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
    * `useFolderActions` moves its path in the Explorer UI store. A late report of a field that another mode has replaced
    * changes nothing.
    */
-  const finishRename = (entryKey: string, byKeyboard: boolean) => {
+  const finishRename = useCallback((entryKey: string, byKeyboard: boolean) => {
     if (useExplorerUiStore.getState().finishRename(entryKey) && byKeyboard) setFocusNode({ nodeId: entryKey });
-  };
+  }, []);
 
   const openCreateModal = (event: React.MouseEvent<HTMLElement>) => {
     createOpenerRef.current = event.currentTarget;
@@ -136,17 +133,20 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
   };
 
   /** A late report of a field that another one has replaced changes nothing */
-  const finishCreate = (fieldKey: number, byKeyboard: boolean, created: CreatedEntry | undefined) => {
-    const { mode: modeBefore } = useExplorerUiStore.getState();
-    if (!useExplorerUiStore.getState().finishCreate(fieldKey)) return;
-    const entryKind = modeBefore.kind === 'create' ? modeBefore.entryKind : undefined;
-    if (!created) {
-      if (byKeyboard) newEntryOpenerRef.current?.focus();
-      return;
-    }
-    if (byKeyboard) setFocusNode({ nodeId: created.id });
-    if (entryKind === 'file') openFile(created);
-  };
+  const finishCreate = useCallback(
+    (fieldKey: number, byKeyboard: boolean, created: CreatedEntry | undefined) => {
+      const { mode: modeBefore } = useExplorerUiStore.getState();
+      if (!useExplorerUiStore.getState().finishCreate(fieldKey)) return;
+      const entryKind = modeBefore.kind === 'create' ? modeBefore.entryKind : undefined;
+      if (!created) {
+        if (byKeyboard) newEntryOpenerRef.current?.focus();
+        return;
+      }
+      if (byKeyboard) setFocusNode({ nodeId: created.id });
+      if (entryKind === 'file') openFile(created);
+    },
+    [openFile],
+  );
 
   /**
    * The element to focus once the Create New File modal is cancelled. The modal unmounts on close, so focus goes back by
@@ -177,28 +177,9 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
     setFocusNode({ nodeId: created.key });
   };
 
-  /**
-   * Asks to delete a node. The confirmation names its full path, so that the user can tell entries of the same name
-   * in different folders apart. The path is taken now, while the node is still in the tree.
-   */
-  const requestDelete = (node: ExplorerFile) => {
-    useExplorerUiStore.getState().requestDelete(node.id, node.children ? 'folder' : 'file', node.path);
-  };
-
   /** The open file leads to the workspace on its own once it is gone, see `useOpenFile` */
   const deleteEntry = (entryKey: string, entryKind: EntryKind, path: string) =>
     entryKind === 'folder' ? removeFolder(entryKey, path) : store.getState().removeFile(entryKey);
-
-  const actions: ExplorerActions = {
-    openFile,
-    setFolderExpanded: useExplorerUiStore.getState().setFolderExpanded,
-    requestRename: (node) => {
-      useExplorerUiStore.getState().startRename(node.id, node.path);
-    },
-    requestDelete,
-    finishRename,
-    finishCreate,
-  };
 
   return (
     <aside className="cs--explorer" data-testid="explorer" aria-label="Project explorer">
@@ -300,11 +281,9 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
             ref={treeHandleRef}
             rows={rows}
             openFileKey={selectedId}
-            focusedRowId={focusedRowId}
-            onRowFocus={rememberFocusedRow}
-            searchText={searchText}
-            renamingId={renamingId}
-            actions={actions}
+            openFile={openFile}
+            finishRename={finishRename}
+            finishCreate={finishCreate}
           />
         )}
       </div>

@@ -1,11 +1,13 @@
 import { act, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
+import { Profiler } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useExplorerUiStore } from '../../store/explorer/explorer-ui.store';
 import { withFiles } from '../../stubs/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
 import { ExplorerFile } from './explorer-file';
-import { ExplorerActions, ExplorerEntry } from './ExplorerEntry';
+import { ExplorerEntry, ExplorerEntryProps } from './ExplorerEntry';
 import { ExplorerRow } from './visible-rows';
 
 const FILE: ExplorerFile = {
@@ -36,36 +38,22 @@ const NEW_ENTRY_ROW: ExplorerRow = {
   key: 1,
 };
 
-/** Stand-ins for the handlers the Explorer passes */
-const actions: ExplorerActions = {
+/** Stand-ins for the callbacks the Explorer passes */
+const handlers: Pick<ExplorerEntryProps, 'openFile' | 'finishRename' | 'finishCreate'> = {
   openFile: vi.fn(),
-  setFolderExpanded: vi.fn(),
-  requestRename: vi.fn(),
-  requestDelete: vi.fn(),
   finishRename: vi.fn(),
   finishCreate: vi.fn(),
 };
 
-const renderEntry = (
-  row: ExplorerRow,
-  { isOpenFile = false, isTabStop = false, searchText = '', renamingId = undefined as string | undefined } = {},
-) =>
-  render(
-    withFiles(
-      <ExplorerEntry
-        row={row}
-        isOpenFile={isOpenFile}
-        isTabStop={isTabStop}
-        searchText={searchText}
-        renamingId={renamingId}
-        actions={actions}
-      />,
-    ),
-  );
+/** The Explorer UI store of the entry under test, to set up and check its state */
+
+const renderEntry = (row: ExplorerRow, { isOpenFile = false, isTabStop = false } = {}) =>
+  render(withFiles(<ExplorerEntry row={row} isOpenFile={isOpenFile} isTabStop={isTabStop} {...handlers} />));
 
 describe('ExplorerEntry', () => {
   beforeEach(() => {
     resetTestIndexedDB();
+    vi.clearAllMocks();
   });
 
   it.each([
@@ -119,8 +107,8 @@ describe('ExplorerEntry', () => {
 
     await userEvent.click(screen.getByTestId('explorer-toggle-routes'));
 
-    expect(actions.setFolderExpanded).toHaveBeenCalledWith('routes', isExpanded);
-    expect(actions.openFile).not.toHaveBeenCalled();
+    expect(useExplorerUiStore.getState().expandedFolders).toEqual({ routes: isExpanded });
+    expect(handlers.openFile).not.toHaveBeenCalled();
   });
 
   it('opens a file when its row is clicked', async () => {
@@ -128,7 +116,7 @@ describe('ExplorerEntry', () => {
 
     await userEvent.click(screen.getByText('orders.camel.yaml'));
 
-    expect(actions.openFile).toHaveBeenCalledWith(FILE);
+    expect(handlers.openFile).toHaveBeenCalledWith(FILE);
   });
 
   it('only focuses a folder when its row is clicked', async () => {
@@ -137,8 +125,8 @@ describe('ExplorerEntry', () => {
     await userEvent.click(screen.getByText('routes'));
 
     expect(screen.getByRole('treeitem')).toHaveFocus();
-    expect(actions.setFolderExpanded).not.toHaveBeenCalled();
-    expect(actions.openFile).not.toHaveBeenCalled();
+    expect(useExplorerUiStore.getState().expandedFolders).toEqual({});
+    expect(handlers.openFile).not.toHaveBeenCalled();
   });
 
   it('asks to rename the entry on F2', async () => {
@@ -150,7 +138,7 @@ describe('ExplorerEntry', () => {
 
     await user.keyboard('{F2}');
 
-    expect(actions.requestRename).toHaveBeenCalledWith(FILE);
+    expect(useExplorerUiStore.getState().mode).toEqual({ kind: 'rename', entryKey: 'k-file', path: FILE.path });
   });
 
   it.each(['Delete', 'Backspace'])('asks to delete the entry on %s', async (key) => {
@@ -162,11 +150,18 @@ describe('ExplorerEntry', () => {
 
     await user.keyboard(`{${key}}`);
 
-    expect(actions.requestDelete).toHaveBeenCalledWith(FOLDER);
+    expect(useExplorerUiStore.getState().mode).toEqual({
+      kind: 'delete',
+      entryKey: 'k-folder',
+      entryKind: 'folder',
+      path: 'routes',
+    });
   });
 
   it('shows the rename field instead of the name while the entry is renamed', () => {
-    renderEntry(FILE_ROW, { renamingId: 'k-file' });
+    useExplorerUiStore.getState().startRename('k-file', FILE.path);
+
+    renderEntry(FILE_ROW);
 
     expect(screen.getByRole('textbox')).toHaveValue('orders.camel.yaml');
     expect(screen.queryByTitle('orders.camel.yaml')).not.toBeInTheDocument();
@@ -187,9 +182,30 @@ describe('ExplorerEntry', () => {
     expect(screen.getByRole('treeitem')).toHaveAttribute('tabindex', tabIndex);
   });
 
-  it('highlights the part of the name that matches the search', () => {
-    renderEntry(FILE_ROW, { searchText: 'ORD' });
+  it('highlights the part of the name that matches the search, whatever its case', () => {
+    useExplorerUiStore.getState().setSearchText('ORD');
+
+    renderEntry(FILE_ROW);
 
     expect(screen.getByText('ord').tagName).toBe('MARK');
+  });
+
+  it.each([
+    ['a search that matches only another row', 'routes', 0],
+    ['a search that changes its own highlight', 'orders', 1],
+  ])('renders again for %s: %s times', (_, searchText, rendersAfter) => {
+    let renders = 0;
+    render(
+      <Profiler id="row" onRender={() => (renders += 1)}>
+        {withFiles(<ExplorerEntry row={FILE_ROW} isOpenFile={false} isTabStop={false} {...handlers} />)}
+      </Profiler>,
+    );
+    const rendersBefore = renders;
+
+    act(() => {
+      useExplorerUiStore.getState().setSearchText(searchText);
+    });
+
+    expect(renders - rendersBefore).toBe(rendersAfter);
   });
 });
