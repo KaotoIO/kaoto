@@ -1,7 +1,7 @@
 import { Code, Flow } from '@carbon/icons-react';
 import { describe, expect, it } from 'vitest';
 
-import { ViewMode } from '../../../context/IntegrationHeaderContext';
+import { ViewMode } from '../../../providers/integration-header.provider';
 import { EditorKind } from './editor-registry';
 import { viewIconFor } from './view-icon';
 

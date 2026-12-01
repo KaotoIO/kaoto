@@ -1,4 +1,4 @@
-import { createContext, Dispatch, SetStateAction, useContext } from 'react';
+import { createContext, Dispatch, SetStateAction } from 'react';
 
 import { BreadcrumbLink } from '../components/Breadcrumbs/Breadcrumbs';
 
@@ -14,7 +14,3 @@ export interface IIntegrationHeaderContext {
 }
 
 export const IntegrationHeaderContext = createContext<IIntegrationHeaderContext | null>(null);
-
-export const useIntegrationHeader = (): IIntegrationHeaderContext | null => {
-  return useContext(IntegrationHeaderContext);
-};

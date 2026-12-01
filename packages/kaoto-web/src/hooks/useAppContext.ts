@@ -1,6 +1,6 @@
 import { useContext } from 'react';
 
-import { AppContext, AppContextType } from './AppContextDefinition';
+import { AppContext, AppContextType } from '../providers/app.provider';
 
 export const useAppContext = (): AppContextType => {
   const context = useContext(AppContext);
@@ -9,5 +9,3 @@ export const useAppContext = (): AppContextType => {
   }
   return context;
 };
-
-// Made with Bob

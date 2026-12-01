@@ -36,6 +36,13 @@ export default [
     },
   },
   {
+    // Providers keep their context, provider component and consumer hook together in one file (as in @kaoto/kaoto)
+    files: ['src/providers/**/*.tsx'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
+  },
+  {
     // Enforce most-specific Vitest assertions
     files: ['**/*.test.{ts,tsx}'],
     plugins: { vitest },

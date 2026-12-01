@@ -2,8 +2,8 @@ import { RouteVisualization } from '@kaoto/kaoto/components';
 import { FunctionComponent, useState } from 'react';
 
 import { CATALOG_URL } from '../../../catalog-url';
-import { ViewMode } from '../../../context/IntegrationHeaderContext';
 import { useDebouncedSave } from '../../../hooks/useDebouncedSave';
+import { ViewMode } from '../../../providers/integration-header.provider';
 import { CodeEditor } from './CodeEditor';
 import { OpenFile } from './open-file';
 

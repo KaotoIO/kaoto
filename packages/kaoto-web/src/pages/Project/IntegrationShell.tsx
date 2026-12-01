@@ -7,8 +7,8 @@ import { FunctionComponent, useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 
 import { LoadingState } from '../../components/LoadingState/LoadingState';
-import { useIntegrationHeader } from '../../context/IntegrationHeaderContext';
 import { useActiveFile } from '../../hooks/useActiveFile';
+import { useIntegrationHeader } from '../../hooks/useIntegrationHeader';
 import { useOpenFile } from '../../hooks/useOpenFile';
 import { useOpenFileContent } from '../../hooks/useOpenFileContent';
 import { getFileType } from '../../services/files/stored-file';

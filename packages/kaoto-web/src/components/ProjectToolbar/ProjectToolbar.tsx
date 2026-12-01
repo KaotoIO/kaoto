@@ -3,8 +3,9 @@ import './ProjectToolbar.scss';
 import { ContentSwitcher, Switch } from '@carbon/react';
 import { FunctionComponent } from 'react';
 
-import { useIntegrationHeader, ViewMode } from '../../context/IntegrationHeaderContext';
+import { useIntegrationHeader } from '../../hooks/useIntegrationHeader';
 import { editorKindFor } from '../../pages/Project/editors/editor-registry';
+import { ViewMode } from '../../providers/integration-header.provider';
 import { getFileType } from '../../services/files/stored-file';
 import { AppMenuDropdown } from './AppMenuDropdown/AppMenuDropdown';
 import { SelectedRuntime } from './SelectedRuntime/SelectedRuntime';

@@ -4,8 +4,8 @@ import { useMemo, useState } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
-import { IntegrationHeaderContext, ViewMode } from '../../context/IntegrationHeaderContext';
-import { RuntimeProvider } from '../../context/RuntimeProvider';
+import { IntegrationHeaderContext, ViewMode } from '../../providers/integration-header.provider';
+import { RuntimeProvider } from '../../providers/runtime.provider';
 import { ProjectToolbar } from './ProjectToolbar';
 
 const renderComponent = () =>
