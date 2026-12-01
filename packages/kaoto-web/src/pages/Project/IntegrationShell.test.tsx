@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IntegrationHeaderContext, ViewMode } from '../../providers/integration-header.provider';
 import { fileUrl } from '../../routes/file-url';
-import { indexedDbStorage } from '../../services/files/indexed-db-storage';
+import { indexedDbFilesStorage } from '../../services/files/indexed-db-files-storage';
 import { useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
 import { pathOf, storedFiles, storeTestFiles, TEST_FILES, withFiles } from '../../test/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
@@ -317,7 +317,7 @@ describe('IntegrationShell', () => {
   });
 
   it('opens a file whose path needs encoding in the URL', async () => {
-    await indexedDbStorage.createFile('my folder/a#b?.camel.yaml', '- route: {}\n');
+    await indexedDbFilesStorage.createFile('my folder/a#b?.camel.yaml', '- route: {}\n');
 
     renderWithContext('my folder/a#b?.camel.yaml');
 
@@ -435,7 +435,7 @@ describe('IntegrationShell', () => {
     });
 
     it('does not store the code again when the canvas reports the code it was given', async () => {
-      const updateFile = vi.spyOn(indexedDbStorage, 'writeFile');
+      const updateFile = vi.spyOn(indexedDbFilesStorage, 'writeFile');
       renderWithContext('main-flow');
       await screen.findByTestId('route-visualization');
 
@@ -489,11 +489,11 @@ describe('IntegrationShell', () => {
       await waitFor(() => {
         expect(screen.getByTestId('route-visualization')).toHaveAttribute('data-code', '- route: {}\n');
       });
-      expect(await indexedDbStorage.readFile('resources/schema.camel.yaml')).toBe('- route: {}\n');
+      expect(await indexedDbFilesStorage.readFile('resources/schema.camel.yaml')).toBe('- route: {}\n');
     });
 
     it('shows an error when the code cannot be stored and hides it on close', async () => {
-      vi.spyOn(indexedDbStorage, 'writeFile').mockRejectedValue(new Error('quota exceeded'));
+      vi.spyOn(indexedDbFilesStorage, 'writeFile').mockRejectedValue(new Error('quota exceeded'));
       const user = userEvent.setup();
       renderWithContext('main-flow');
       await screen.findByTestId('route-visualization');
@@ -509,7 +509,7 @@ describe('IntegrationShell', () => {
     });
 
     it('hides the error after the next edit is stored', async () => {
-      vi.spyOn(indexedDbStorage, 'writeFile').mockRejectedValueOnce('blocked by the browser');
+      vi.spyOn(indexedDbFilesStorage, 'writeFile').mockRejectedValueOnce('blocked by the browser');
       renderWithContext('main-flow');
       await screen.findByTestId('route-visualization');
 

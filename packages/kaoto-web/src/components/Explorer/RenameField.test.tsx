@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event';
 import { StrictMode, useState } from 'react';
 
-import { indexedDbStorage } from '../../services/files/indexed-db-storage';
+import { indexedDbFilesStorage } from '../../services/files/indexed-db-files-storage';
 import { useFilesUiStore } from '../../store/files/use-files-ui-store';
 import { pathOf, storedPaths, storeTestFiles, withFiles } from '../../test/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
@@ -90,7 +90,7 @@ describe('RenameField', () => {
   });
 
   it('cancels on Escape without renaming', async () => {
-    const rename = vi.spyOn(indexedDbStorage, 'moveFile');
+    const rename = vi.spyOn(indexedDbFilesStorage, 'moveFile');
     const user = userEvent.setup();
     await renderField();
 
@@ -101,7 +101,7 @@ describe('RenameField', () => {
   });
 
   it('does not rename when the field loses the focus after Escape, as it does while it is removed', async () => {
-    const rename = vi.spyOn(indexedDbStorage, 'moveFile');
+    const rename = vi.spyOn(indexedDbFilesStorage, 'moveFile');
     const user = userEvent.setup();
     const { input } = await renderField();
 
@@ -115,7 +115,7 @@ describe('RenameField', () => {
   });
 
   it('closes without writing when the name is unchanged', async () => {
-    const rename = vi.spyOn(indexedDbStorage, 'moveFile');
+    const rename = vi.spyOn(indexedDbFilesStorage, 'moveFile');
     const user = userEvent.setup();
     await renderField();
 
@@ -131,7 +131,7 @@ describe('RenameField', () => {
   ])(
     'keeps the field open with the error for %s on Enter, and gives up when the field loses the focus',
     async (_, typed, error) => {
-      const rename = vi.spyOn(indexedDbStorage, 'moveFile');
+      const rename = vi.spyOn(indexedDbFilesStorage, 'moveFile');
       const user = userEvent.setup();
       const { input } = await renderField();
 
@@ -151,7 +151,7 @@ describe('RenameField', () => {
   );
 
   it('shows a failed rename and stays open, so the name can be changed', async () => {
-    vi.spyOn(indexedDbStorage, 'moveFile').mockRejectedValueOnce(new Error('The storage is blocked'));
+    vi.spyOn(indexedDbFilesStorage, 'moveFile').mockRejectedValueOnce(new Error('The storage is blocked'));
     const user = userEvent.setup();
     const { input } = await renderField();
 
@@ -163,7 +163,7 @@ describe('RenameField', () => {
   });
 
   it('renames once when the field loses the focus right after Enter', async () => {
-    const rename = vi.spyOn(indexedDbStorage, 'moveFile');
+    const rename = vi.spyOn(indexedDbFilesStorage, 'moveFile');
     const user = userEvent.setup();
     const { input } = await renderField();
 
@@ -180,8 +180,8 @@ describe('RenameField', () => {
 
   it('reports a rename that finishes after the field was unmounted', async () => {
     let release: () => void = () => undefined;
-    const realRename = indexedDbStorage.moveFile.bind(indexedDbStorage);
-    const rename = vi.spyOn(indexedDbStorage, 'moveFile').mockImplementation(async (path, newPath) => {
+    const realRename = indexedDbFilesStorage.moveFile.bind(indexedDbFilesStorage);
+    const rename = vi.spyOn(indexedDbFilesStorage, 'moveFile').mockImplementation(async (path, newPath) => {
       await new Promise<void>((resolve) => {
         release = resolve;
       });
@@ -210,7 +210,7 @@ describe('RenameField', () => {
   });
 
   it('leaves Enter and Escape to an IME composition', async () => {
-    const rename = vi.spyOn(indexedDbStorage, 'moveFile');
+    const rename = vi.spyOn(indexedDbFilesStorage, 'moveFile');
     const { input } = await renderField();
 
     fireEvent.change(input, { target: { value: 'orders.camel.yaml' } });

@@ -1,7 +1,7 @@
 import { ReactElement } from 'react';
 
 import { FilesStorage } from '../services/files/files-storage';
-import { indexedDbStorage } from '../services/files/indexed-db-storage';
+import { indexedDbFilesStorage } from '../services/files/indexed-db-files-storage';
 import { FilesUiStoreProvider } from '../store/files/FilesUiStoreProvider';
 
 /** A file for the tests: the id is only a short name for it in the tests; the storage names files by their paths */
@@ -57,7 +57,7 @@ export const pathOf = (id: string): string => TEST_FILES.find((file) => file.id 
 export const storeTestFiles = async (
   files: (Pick<TestFile, 'path' | 'content'> & { id?: string })[] = TEST_FILES,
 ): Promise<void> => {
-  await Promise.all(files.map(({ path, content }) => indexedDbStorage.createFile(path, content)));
+  await Promise.all(files.map(({ path, content }) => indexedDbFilesStorage.createFile(path, content)));
 };
 
 /** Code unit order, as the storage lists paths */
@@ -68,11 +68,11 @@ const byCodeUnits = (a: string, b: string) => {
 
 /** The files in the shared storage with their content, sorted by path */
 export const storedFiles = async (): Promise<{ path: string; content: string }[]> => {
-  const paths = (await indexedDbStorage.list())
+  const paths = (await indexedDbFilesStorage.list())
     .filter(({ kind }) => kind === 'file')
     .map(({ path }) => path)
     .sort(byCodeUnits);
-  return Promise.all(paths.map(async (path) => ({ path, content: await indexedDbStorage.readFile(path) })));
+  return Promise.all(paths.map(async (path) => ({ path, content: await indexedDbFilesStorage.readFile(path) })));
 };
 
 /** The paths of the files in the shared storage, sorted */
@@ -80,7 +80,7 @@ export const storedPaths = async (): Promise<string[]> => (await storedFiles()).
 
 /** The paths of the folders in the shared storage, sorted */
 export const storedFolders = async (): Promise<string[]> =>
-  (await indexedDbStorage.list())
+  (await indexedDbFilesStorage.list())
     .filter(({ kind }) => kind === 'folder')
     .map(({ path }) => path)
     .sort(byCodeUnits);
@@ -89,6 +89,6 @@ export const storedFolders = async (): Promise<string[]> =>
  * Wraps the element in a files UI store; use it inside the router. By default the store works on the shared browser
  * storage, so that the tests check what is stored.
  */
-export const withFiles = (ui: ReactElement, storage: FilesStorage = indexedDbStorage): ReactElement => (
+export const withFiles = (ui: ReactElement, storage: FilesStorage = indexedDbFilesStorage): ReactElement => (
   <FilesUiStoreProvider storage={storage}>{ui}</FilesUiStoreProvider>
 );

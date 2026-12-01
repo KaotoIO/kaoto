@@ -4,32 +4,35 @@ import { openDB } from 'idb';
 
 import { describeFilesStorage } from '../../test/files-storage-contract';
 import { resetTestIndexedDB } from '../../test/indexed-db';
-import { IndexedDbStorage } from './indexed-db-storage';
+import { IndexedDbService } from '../indexed-db';
+import { IndexedDbFilesStorage } from './indexed-db-files-storage';
 
-describe('IndexedDbStorage', () => {
-  let storage: IndexedDbStorage;
+describe('IndexedDbFilesStorage', () => {
+  let dbService: IndexedDbService;
+  let storage: IndexedDbFilesStorage;
 
   beforeEach(() => {
     resetTestIndexedDB();
     // jsdom does not provide crypto.randomUUID
     vi.stubGlobal('crypto', { randomUUID });
-    storage = new IndexedDbStorage();
+    dbService = new IndexedDbService();
+    storage = new IndexedDbFilesStorage(dbService);
   });
 
   afterEach(() => {
-    storage.close();
+    dbService.close();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  describeFilesStorage('IndexedDbStorage', () => storage);
+  describeFilesStorage('IndexedDbFilesStorage', () => storage);
 
   const at = (time: number) => vi.spyOn(Date, 'now').mockReturnValue(time);
 
   /** The stored records of the default project, read past the storage */
   const storedRecords = async () => {
-    const { id } = (await storage.getProjects())[0];
-    storage.close();
+    const { id } = (await dbService.getProjects())[0];
+    dbService.close();
     const db = await openDB('kaoto');
     const records = (await db.getAll(`content:${id}`)) as {
       id: string;
@@ -44,9 +47,10 @@ describe('IndexedDbStorage', () => {
 
   it('keeps the files and folders in the browser storage for the next visit', async () => {
     await storage.createFile('routes/a.camel.yaml', 'content');
-    storage.close();
+    dbService.close();
 
-    storage = new IndexedDbStorage();
+    dbService = new IndexedDbService();
+    storage = new IndexedDbFilesStorage(dbService);
 
     expect(await storage.list()).toEqual([
       { kind: 'folder', path: 'routes' },
@@ -68,6 +72,14 @@ describe('IndexedDbStorage', () => {
     }
   });
 
+  it('removes nothing when there is no folder at the path', async () => {
+    await storage.createFile('a.yaml', 'x');
+
+    await storage.removeFolder('missing');
+
+    expect(await storage.list()).toEqual([{ kind: 'file', path: 'a.yaml' }]);
+  });
+
   describe('timestamps', () => {
     it('gives a file and a folder their creation time as both timestamps and a generated id', async () => {
       at(1000);
@@ -85,7 +97,9 @@ describe('IndexedDbStorage', () => {
       at(1000);
       await storage.createFile('a.yaml', '');
       const [{ id }] = await storedRecords();
-      storage = new IndexedDbStorage();
+      dbService.close();
+      dbService = new IndexedDbService();
+      storage = new IndexedDbFilesStorage(dbService);
 
       at(2000);
       await storage.writeFile('a.yaml', 'x');
@@ -120,7 +134,7 @@ describe('IndexedDbStorage', () => {
     it('keeps the project creation time and moves its update time on every change', async () => {
       at(1000);
       await storage.list();
-      const project = async () => (await storage.getProjects())[0];
+      const project = async () => (await dbService.getProjects())[0];
       const { createdAt } = await project();
 
       const changes: [number, () => Promise<unknown>][] = [
@@ -139,123 +153,5 @@ describe('IndexedDbStorage', () => {
       }
       expect(createdAt).toBe(1000);
     });
-  });
-
-  describe('database', () => {
-    const storeNames = async () => {
-      const db = await openDB('kaoto');
-      const names = [...db.objectStoreNames];
-      db.close();
-      return names;
-    };
-
-    /** Creates the database as an earlier kaoto-web build left it, with one file */
-    const createOldDatabase = async (withFolders: boolean) => {
-      const db = await openDB('kaoto', withFolders ? 2 : 1, {
-        upgrade(upgradeDb) {
-          upgradeDb.createObjectStore('files', { keyPath: 'id' }).createIndex('byPath', 'path', { unique: true });
-          if (withFolders) upgradeDb.createObjectStore('folders', { keyPath: 'path' });
-        },
-      });
-      await db.add('files', { id: 'old', path: 'a/b.yaml', content: 'x', updatedAt: 1 });
-      db.close();
-    };
-
-    it('creates the meta marker and one default project with its content table on a new database', async () => {
-      at(1000);
-      await storage.list();
-      vi.restoreAllMocks();
-      storage.close();
-
-      const projects = await storage.getProjects();
-      expect(projects).toEqual([{ id: expect.any(String), name: 'Default', createdAt: 1000, updatedAt: 1000 }]);
-      expect((await storeNames()).sort()).toEqual(['meta', 'projects', `content:${projects[0].id}`].sort());
-      const db = await openDB('kaoto');
-      expect(await db.get('meta', 'schema')).toEqual({ key: 'schema', version: 1 });
-      db.close();
-    });
-
-    it.each([
-      ['files', false],
-      ['files and folders', true],
-    ])('replaces an old database with %s and drops its data', async (_, withFolders) => {
-      storage.close();
-      await createOldDatabase(withFolders);
-
-      expect(await storage.list()).toEqual([]);
-      expect(await storage.getProjects()).toHaveLength(1);
-      storage.close();
-      const names = await storeNames();
-      expect(names).not.toContain('files');
-      expect(names).not.toContain('folders');
-    });
-
-    it('creates one default project when two storages open a new database at once', async () => {
-      const other = new IndexedDbStorage();
-
-      await Promise.all([storage.list(), other.list()]);
-
-      expect(await storage.getProjects()).toHaveLength(1);
-      expect(await other.getProjects()).toEqual(await storage.getProjects());
-      other.close();
-    });
-
-    it('rejects when the schema marker is newer than the code', async () => {
-      await storage.list();
-      storage.close();
-      const db = await openDB('kaoto');
-      await db.put('meta', { key: 'schema', version: 2 });
-      db.close();
-
-      await expect(new IndexedDbStorage().list()).rejects.toThrow(/newer/);
-    });
-
-    it('lets another connection raise the version while this storage is connected', async () => {
-      await storage.list();
-      const { version } = await openDB('kaoto').then((db) => {
-        db.close();
-        return db;
-      });
-
-      const upgraded = openDB('kaoto', version + 1);
-      const timeout = new Promise<string>((resolve) => {
-        setTimeout(() => {
-          resolve('blocked');
-        }, 1000);
-      });
-
-      const result = await Promise.race([upgraded.then(() => 'opened'), timeout]);
-      expect(result).toBe('opened');
-      (await upgraded).close();
-    });
-
-    it('reconnects and keeps working after another connection raised the version', async () => {
-      await storage.createFile('a.yaml', '');
-      const current = await openDB('kaoto');
-      current.close();
-      (await openDB('kaoto', current.version + 1)).close();
-
-      expect(await storage.list()).toEqual([{ kind: 'file', path: 'a.yaml' }]);
-    });
-  });
-
-  it('rejects when IndexedDB is unavailable', async () => {
-    // @ts-expect-error simulating a browser without IndexedDB
-    globalThis.indexedDB = undefined;
-    const unavailable = new IndexedDbStorage();
-
-    await expect(unavailable.list()).rejects.toThrow();
-  });
-
-  it('opens the database again after a failed attempt', async () => {
-    // @ts-expect-error simulating a browser where IndexedDB is not available yet
-    globalThis.indexedDB = undefined;
-    const retrying = new IndexedDbStorage();
-    await expect(retrying.list()).rejects.toThrow();
-
-    resetTestIndexedDB();
-
-    expect(await retrying.list()).toEqual([]);
-    retrying.close();
   });
 });

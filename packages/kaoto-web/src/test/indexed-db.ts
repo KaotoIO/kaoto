@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 
 import { IDBFactory } from 'fake-indexeddb';
 
-import { indexedDbStorage } from '../services/files/indexed-db-storage';
+import { indexedDbService } from '../services/indexed-db';
 
 /**
  * Gives the test a fresh, empty in-memory IndexedDB.
@@ -11,6 +11,6 @@ import { indexedDbStorage } from '../services/files/indexed-db-storage';
  * and the shared storage would keep its connection to them.
  */
 export const resetTestIndexedDB = (): void => {
-  indexedDbStorage.close();
+  indexedDbService.close();
   globalThis.indexedDB = new IDBFactory();
 };

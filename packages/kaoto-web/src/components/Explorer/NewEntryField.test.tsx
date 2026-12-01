@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
-import { indexedDbStorage } from '../../services/files/indexed-db-storage';
+import { indexedDbFilesStorage } from '../../services/files/indexed-db-files-storage';
 import { storedFiles, storedFolders, storeTestFiles, withFiles } from '../../test/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
 import { NewEntryField, NewEntryKind } from './NewEntryField';
@@ -109,7 +109,7 @@ describe('NewEntryField', () => {
   });
 
   it('keeps the field open with an error for a name that is taken', async () => {
-    const create = vi.spyOn(indexedDbStorage, 'createFile');
+    const create = vi.spyOn(indexedDbFilesStorage, 'createFile');
     const user = userEvent.setup();
     renderField('file');
 
@@ -131,7 +131,7 @@ describe('NewEntryField', () => {
   });
 
   it('reports a cancelled entry without creating anything', async () => {
-    const create = vi.spyOn(indexedDbStorage, 'createFolder');
+    const create = vi.spyOn(indexedDbFilesStorage, 'createFolder');
     const user = userEvent.setup();
     renderField('folder');
 
