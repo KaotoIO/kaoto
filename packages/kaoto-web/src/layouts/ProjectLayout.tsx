@@ -4,7 +4,7 @@ import { Explorer } from '../components/Explorer/Explorer';
 import { ProjectToolbar } from '../components/ProjectToolbar/ProjectToolbar';
 import { useExplorerWidth } from '../hooks/useExplorerWidth';
 import { RuntimeProvider } from '../providers/runtime.provider';
-import { indexedDbStorage } from '../services/files/indexed-db-storage';
+import { indexedDbFilesStorage } from '../services/files/indexed-db-files-storage';
 import { FilesUiStoreProvider } from '../store/files/FilesUiStoreProvider';
 
 export const ProjectLayout = () => {
@@ -14,7 +14,7 @@ export const ProjectLayout = () => {
 
   return (
     <RuntimeProvider catalogUrl="" runtimeCatalogName="" testingCatalogName="">
-      <FilesUiStoreProvider storage={indexedDbStorage}>
+      <FilesUiStoreProvider storage={indexedDbFilesStorage}>
         <div className="cs--project-layout" data-testid="project-layout" ref={widthVariableElementRef}>
           <ProjectToolbar />
           <div className="cs--project-layout__body">

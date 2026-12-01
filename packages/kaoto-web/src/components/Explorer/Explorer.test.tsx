@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useOpenFile } from '../../hooks/useOpenFile';
 import { fileUrl } from '../../routes/file-url';
-import { indexedDbStorage } from '../../services/files/indexed-db-storage';
+import { indexedDbFilesStorage } from '../../services/files/indexed-db-files-storage';
 import {
   pathOf,
   storedFiles,
@@ -769,7 +769,7 @@ describe('Explorer', () => {
     });
 
     it('shows the error in the modal and keeps the file when deleting fails', async () => {
-      vi.spyOn(indexedDbStorage, 'removeFile').mockRejectedValueOnce(new Error('The storage is blocked'));
+      vi.spyOn(indexedDbFilesStorage, 'removeFile').mockRejectedValueOnce(new Error('The storage is blocked'));
       const user = userEvent.setup();
       renderComponent();
       await expandFolder(user, 'integrations');
@@ -1022,7 +1022,7 @@ describe('Explorer', () => {
       ['an empty name', '{Backspace}', 'Enter a file name'],
       ['a name with a slash', 'routes/orders', 'A file name cannot contain / or \\'],
     ])('shows an error for %s and keeps the field open on Enter', async (_, typed, error) => {
-      await indexedDbStorage.createFolder('integrations/empty');
+      await indexedDbFilesStorage.createFolder('integrations/empty');
       const user = userEvent.setup();
       renderComponent();
       await expandIntegrations(user);
@@ -1056,7 +1056,7 @@ describe('Explorer', () => {
     });
 
     it('closes without writing when the name is unchanged', async () => {
-      const rename = vi.spyOn(indexedDbStorage, 'moveFile');
+      const rename = vi.spyOn(indexedDbFilesStorage, 'moveFile');
       const user = userEvent.setup();
       renderComponent();
       await expandIntegrations(user);
@@ -1069,7 +1069,7 @@ describe('Explorer', () => {
     });
 
     it('shows the error and keeps the field open when the store fails', async () => {
-      vi.spyOn(indexedDbStorage, 'moveFile').mockRejectedValueOnce(new Error('The storage is blocked'));
+      vi.spyOn(indexedDbFilesStorage, 'moveFile').mockRejectedValueOnce(new Error('The storage is blocked'));
       const user = userEvent.setup();
       renderComponent();
       await expandIntegrations(user);
@@ -1089,8 +1089,8 @@ describe('Explorer', () => {
       const storing = new Promise<void>((resolve) => {
         finishStoring = resolve;
       });
-      const moveFile = indexedDbStorage.moveFile.bind(indexedDbStorage);
-      vi.spyOn(indexedDbStorage, 'moveFile').mockImplementationOnce(async (...args) => {
+      const moveFile = indexedDbFilesStorage.moveFile.bind(indexedDbFilesStorage);
+      vi.spyOn(indexedDbFilesStorage, 'moveFile').mockImplementationOnce(async (...args) => {
         await storing;
         return moveFile(...args);
       });
@@ -1313,8 +1313,8 @@ describe('Explorer', () => {
       const storing = new Promise<void>((resolve) => {
         finishStoring = resolve;
       });
-      const createFolder = indexedDbStorage.createFolder.bind(indexedDbStorage);
-      vi.spyOn(indexedDbStorage, 'createFolder').mockImplementationOnce(async (...args) => {
+      const createFolder = indexedDbFilesStorage.createFolder.bind(indexedDbFilesStorage);
+      vi.spyOn(indexedDbFilesStorage, 'createFolder').mockImplementationOnce(async (...args) => {
         await storing;
         return createFolder(...args);
       });
@@ -1343,8 +1343,8 @@ describe('Explorer', () => {
       const storing = new Promise<void>((resolve) => {
         finishStoring = resolve;
       });
-      const createFolder = indexedDbStorage.createFolder.bind(indexedDbStorage);
-      vi.spyOn(indexedDbStorage, 'createFolder').mockImplementationOnce(async (...args) => {
+      const createFolder = indexedDbFilesStorage.createFolder.bind(indexedDbFilesStorage);
+      vi.spyOn(indexedDbFilesStorage, 'createFolder').mockImplementationOnce(async (...args) => {
         await storing;
         return createFolder(...args);
       });

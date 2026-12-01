@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { useState } from 'react';
 
-import { indexedDbStorage } from '../../services/files/indexed-db-storage';
+import { indexedDbFilesStorage } from '../../services/files/indexed-db-files-storage';
 import { useFilesUiStore } from '../../store/files/use-files-ui-store';
 import { storedPaths, storeTestFiles, withFiles } from '../../test/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
@@ -78,7 +78,7 @@ describe('RenameFolderField', () => {
   });
 
   it('closes without writing when the name is unchanged', async () => {
-    const rename = vi.spyOn(indexedDbStorage, 'moveFolder');
+    const rename = vi.spyOn(indexedDbFilesStorage, 'moveFolder');
     const user = userEvent.setup();
     await renderField();
 
@@ -89,7 +89,7 @@ describe('RenameFolderField', () => {
   });
 
   it('keeps the field open with an error for the name of a sibling folder', async () => {
-    const rename = vi.spyOn(indexedDbStorage, 'moveFolder');
+    const rename = vi.spyOn(indexedDbFilesStorage, 'moveFolder');
     const user = userEvent.setup();
     await renderField();
 
@@ -111,7 +111,7 @@ describe('RenameFolderField', () => {
   });
 
   it('reports a cancelled rename without a path', async () => {
-    const rename = vi.spyOn(indexedDbStorage, 'moveFolder');
+    const rename = vi.spyOn(indexedDbFilesStorage, 'moveFolder');
     const user = userEvent.setup();
     await renderField();
 
@@ -123,8 +123,8 @@ describe('RenameFolderField', () => {
 
   it('reports the rename once it is stored, also when the field is gone by then', async () => {
     let finishRename: () => void = () => {};
-    const rename = indexedDbStorage.moveFolder.bind(indexedDbStorage);
-    vi.spyOn(indexedDbStorage, 'moveFolder').mockImplementation(
+    const rename = indexedDbFilesStorage.moveFolder.bind(indexedDbFilesStorage);
+    vi.spyOn(indexedDbFilesStorage, 'moveFolder').mockImplementation(
       (from, to) =>
         new Promise((resolve, reject) => {
           finishRename = () => {

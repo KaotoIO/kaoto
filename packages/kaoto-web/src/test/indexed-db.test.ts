@@ -1,13 +1,13 @@
-import { indexedDbStorage } from '../services/files/indexed-db-storage';
+import { indexedDbFilesStorage } from '../services/files/indexed-db-files-storage';
 import { resetTestIndexedDB } from './indexed-db';
 
 describe('resetTestIndexedDB', () => {
   it('gives the shared storage an empty database', async () => {
     resetTestIndexedDB();
-    await indexedDbStorage.createFile('a.yaml', '');
+    await indexedDbFilesStorage.createFile('a.yaml', '');
 
     resetTestIndexedDB();
 
-    expect(await indexedDbStorage.list()).toEqual([]);
+    expect(await indexedDbFilesStorage.list()).toEqual([]);
   });
 });
