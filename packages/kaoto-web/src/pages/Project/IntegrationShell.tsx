@@ -11,6 +11,7 @@ import { useActiveFile } from '../../hooks/useActiveFile';
 import { useIntegrationHeader } from '../../hooks/useIntegrationHeader';
 import { useOpenFile } from '../../hooks/useOpenFile';
 import { useOpenFileContent } from '../../hooks/useOpenFileContent';
+import { useSettledContent } from '../../hooks/useSettledContent';
 import { useTextFileDocument } from '../../hooks/useTextFileDocument';
 import { getFileType } from '../../services/files/stored-file';
 import { useFilesUiStore, useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
@@ -43,8 +44,6 @@ const IntegrationShell: FunctionComponent = () => {
   const { shown, error: readError } = useOpenFileContent(openFile, openEditorKind);
   /** Tagged with its file, so that it is not shown for another file */
   const [saveError, setSaveError] = useState<{ key: string; error: Error }>();
-  /** The content last written for a file; the shown content stays the one read when the file opened */
-  const [stored, setStored] = useState<{ key: string; content: string }>();
 
   // Reset view mode to Design when opening a different file — not when the files change or the file moves.
   const openKey = openFile?.key;
@@ -76,7 +75,6 @@ const IntegrationShell: FunctionComponent = () => {
       .setFileContent(key, code)
       .then(
         () => {
-          setStored({ key, content: code });
           setSaveError(undefined);
         },
         (error: unknown) => {
@@ -86,8 +84,9 @@ const IntegrationShell: FunctionComponent = () => {
   };
 
   const editorKind = shown && editorKindFor(getFileType(shown.path));
-  // A text file is edited in its document, which saves its changes and is closed with the file
-  const textDocument = useTextFileDocument(editorKind === 'text' ? shown : undefined, storeCode);
+  // The shown file is edited in its document, which saves its changes and is closed with the file
+  const textDocument = useTextFileDocument(shown, storeCode);
+  const settledContent = useSettledContent(textDocument);
 
   if (path === undefined) return <Navigate to={WORKSPACE_PATH} replace />;
 
@@ -101,10 +100,11 @@ const IntegrationShell: FunctionComponent = () => {
   const viewMode = header?.viewMode ?? 'design';
 
   let body;
-  if (textDocument) {
+  if (editorKind === 'text' && textDocument) {
     body = <TextFileEditor key={textDocument.key} textDocument={textDocument} />;
   } else if (shown && editorKind === 'route') {
-    body = <RouteFileEditor file={shown} view={viewMode} onSave={storeCode} />;
+    // Also while the document of a newly shown route is not open yet, so the canvas stays mounted
+    body = <RouteFileEditor file={shown} textDocument={textDocument} view={viewMode} />;
   } else if (readError) {
     body = <p className="cs--integration-shell__empty">{`The file could not be read (${readError.message})`}</p>;
   } else if (status !== 'loading' && !openFile) {
@@ -123,7 +123,7 @@ const IntegrationShell: FunctionComponent = () => {
         <EditorHeader
           icon={viewIconFor(editorKind, viewMode)}
           path={shown.path}
-          content={stored?.key === shown.key ? stored.content : shown.content}
+          content={settledContent ?? shown.content}
           onClose={closeFile}
         />
       )}

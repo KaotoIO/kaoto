@@ -114,4 +114,154 @@ describe('TextFileDocument', () => {
     expect(model.getLanguageId()).toBe(language);
     textDocument.close();
   });
+
+  describe('replacing the content', () => {
+    const createRoute = (save = vi.fn()) =>
+      new TextFileDocument({ key: 'k1', path: 'route.camel.yaml', content: 'a: 1\nb: 2\n', save });
+
+    it('replaces only the changed part as one undo step', () => {
+      const textDocument = createRoute();
+      const changes: monaco.editor.IModelContentChange[] = [];
+      textDocument.model.onDidChangeContent((event) => changes.push(...event.changes));
+
+      textDocument.replaceContent('a: 1\nb: 3\n');
+
+      expect(textDocument.model.getValue()).toBe('a: 1\nb: 3\n');
+      expect(changes).toHaveLength(1);
+      expect(changes[0].range.startLineNumber).toBe(2);
+      expect(changes[0].range.startColumn).toBe(4);
+      void textDocument.model.undo();
+      expect(textDocument.model.getValue()).toBe('a: 1\nb: 2\n');
+      textDocument.close();
+    });
+
+    it.each([
+      ['log: "😀"\n', 'log: "😃"\n'],
+      ['log: "😀"\n', 'log: "😃😀"\n'],
+      ['log: "😃😀"\n', 'log: "😀"\n'],
+    ])('keeps characters made of two code units whole, from %j to %j', (content, newContent) => {
+      const textDocument = new TextFileDocument({ key: 'k1', path: 'route.camel.yaml', content, save: vi.fn() });
+
+      textDocument.replaceContent(newContent);
+
+      expect(textDocument.model.getValue()).toBe(newContent);
+      textDocument.close();
+    });
+
+    describe('in a model with Windows line breaks', () => {
+      const createWindowsRoute = (save = vi.fn()) =>
+        new TextFileDocument({ key: 'k1', path: 'route.camel.yaml', content: 'a: 1\r\nb: 2\r\n', save });
+
+      it('replaces only the changed part of what the canvas reports with Unix line breaks', () => {
+        const textDocument = createWindowsRoute();
+        const changes: monaco.editor.IModelContentChange[] = [];
+        textDocument.model.onDidChangeContent((event) => changes.push(...event.changes));
+
+        textDocument.replaceContent('a: 1\nb: 3\n');
+
+        expect(textDocument.model.getValue()).toBe('a: 1\r\nb: 3\r\n');
+        expect(changes).toHaveLength(1);
+        expect(changes[0].range.startLineNumber).toBe(2);
+        textDocument.close();
+      });
+
+      it('does nothing when the content differs only in its line breaks', () => {
+        const save = vi.fn();
+        const textDocument = createWindowsRoute(save);
+
+        textDocument.replaceContent('a: 1\nb: 2\n');
+        vi.advanceTimersByTime(300);
+
+        expect(textDocument.model.canUndo()).toBe(false);
+        expect(save).not.toHaveBeenCalled();
+        textDocument.close();
+      });
+
+      it('settles with Unix line breaks, as the canvas writes them, and saves the file with its own', () => {
+        const save = vi.fn();
+        const textDocument = createWindowsRoute(save);
+
+        textDocument.replaceContent('a: 1\nb: 3\n');
+        vi.advanceTimersByTime(300);
+
+        expect(textDocument.settledContent).toBe('a: 1\nb: 3\n');
+        expect(save).toHaveBeenCalledExactlyOnceWith('k1', 'a: 1\r\nb: 3\r\n');
+        textDocument.close();
+      });
+    });
+
+    it('keeps a replacement apart from typing in the undo history', () => {
+      const textDocument = createRoute();
+      textDocument.model.pushStackElement();
+      textDocument.model.pushEditOperations([], [{ range: new monaco.Range(1, 1, 1, 1), text: 'x' }], () => null);
+
+      textDocument.replaceContent('xa: 1\nb: 3\n');
+      void textDocument.model.undo();
+
+      expect(textDocument.model.getValue()).toBe('xa: 1\nb: 2\n');
+      textDocument.close();
+    });
+
+    it('does nothing when the content is equal', () => {
+      const save = vi.fn();
+      const textDocument = createRoute(save);
+      const changed = vi.fn();
+      textDocument.model.onDidChangeContent(changed);
+
+      textDocument.replaceContent('a: 1\nb: 2\n');
+      vi.advanceTimersByTime(300);
+
+      expect(changed).not.toHaveBeenCalled();
+      expect(save).not.toHaveBeenCalled();
+      expect(textDocument.model.canUndo()).toBe(false);
+      textDocument.close();
+    });
+  });
+
+  describe('settling', () => {
+    it('settles the content once changes pause, and saves it', () => {
+      const save = vi.fn();
+      const textDocument = createDocument(save);
+      const settled = vi.fn();
+      textDocument.subscribeToSettledContent(settled);
+
+      typeText(textDocument, '{ "a": 1 }');
+      expect(textDocument.settledContent).toBe('{}');
+      vi.advanceTimersByTime(300);
+
+      expect(textDocument.settledContent).toBe('{ "a": 1 }');
+      expect(settled).toHaveBeenCalledOnce();
+      expect(save).toHaveBeenCalledExactlyOnceWith('k1', '{ "a": 1 }');
+      textDocument.close();
+    });
+
+    it('settles right away on demand', () => {
+      const save = vi.fn();
+      const textDocument = createDocument(save);
+      const settled = vi.fn();
+      textDocument.subscribeToSettledContent(settled);
+      typeText(textDocument, '{ "a": 1 }');
+
+      textDocument.settleNow();
+      vi.advanceTimersByTime(300);
+
+      expect(textDocument.settledContent).toBe('{ "a": 1 }');
+      expect(settled).toHaveBeenCalledOnce();
+      expect(save).toHaveBeenCalledOnce();
+      textDocument.close();
+    });
+
+    it('stops telling a listener once it unsubscribed', () => {
+      const textDocument = createDocument();
+      const settled = vi.fn();
+      const unsubscribe = textDocument.subscribeToSettledContent(settled);
+
+      unsubscribe();
+      typeText(textDocument, '{ "a": 1 }');
+      vi.advanceTimersByTime(300);
+
+      expect(settled).not.toHaveBeenCalled();
+      textDocument.close();
+    });
+  });
 });
