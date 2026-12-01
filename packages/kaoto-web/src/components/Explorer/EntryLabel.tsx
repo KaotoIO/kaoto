@@ -9,7 +9,7 @@ interface EntryLabelProps {
   node: ExplorerFile;
   searchText: string;
   requestDelete: (node: ExplorerFile) => void;
-  requestRename: (nodeId: string) => void;
+  requestRename: (node: ExplorerFile) => void;
 }
 
 /**
@@ -30,7 +30,7 @@ export const EntryLabel: FunctionComponent<EntryLabelProps> = ({ node, searchTex
         testId={`explorer-rename-${node.path}`}
         icon={Edit}
         onClick={() => {
-          requestRename(node.id);
+          requestRename(node);
         }}
       />
       <EntryActionButton

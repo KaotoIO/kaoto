@@ -13,6 +13,7 @@ import { useFolderActions } from '../../hooks/useFolderActions';
 import { useVisibleRows } from '../../hooks/useVisibleRows';
 import { fileUrl } from '../../routes/file-url';
 import { parentFolderOf } from '../../services/files/file-path';
+import { EntryKind } from '../../services/files/files-storage';
 import { useExplorerUiStore } from '../../store/explorer/explorer-ui.store';
 import { FileEntry } from '../../store/files/files-ui-state';
 import { useFilesUiStore, useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
@@ -24,19 +25,6 @@ import { ExplorerActions, NEW_ENTRY_ROW_ID } from './ExplorerEntry';
 import { ExplorerTree, ExplorerTreeHandle } from './ExplorerTree';
 import { getFolderPathForNewEntry, ROOT_TARGET } from './folder-path-for-new-entry';
 import { CreatedEntry, NewEntryKind } from './NewEntryField';
-
-interface NewEntry {
-  kind: NewEntryKind;
-  /** The folder it is created in, empty for the root */
-  folderPath: string;
-  /**
-   * Unique while the Explorer is mounted, also after the field closed, so that a new start mounts a new field and a
-   * late report of an earlier field never matches the field open now
-   */
-  key: number;
-  /** The button that started creating, to focus again when creating is cancelled with Escape */
-  opener: HTMLElement;
-}
 
 interface ExplorerProps {
   /**
@@ -51,10 +39,8 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
   const selectedId = openEntry?.key;
   const navigate = useNavigate();
   const searchText = useExplorerUiStore((state) => state.searchText);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  /** The entry the delete confirmation asks about, with its path taken when it was asked for */
-  const [toDelete, setToDelete] = useState<{ node: ExplorerFile; path: string }>();
-  const [renamingId, setRenamingId] = useState<string>();
+  const mode = useExplorerUiStore((state) => state.mode);
+  const renamingId = mode.kind === 'rename' ? mode.entryKey : undefined;
   const treeHandleRef = useRef<ExplorerTreeHandle>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   /** The button that opened the Create New File modal */
@@ -79,21 +65,10 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
     [openPath],
   );
 
-  const [newEntry, setNewEntry] = useState<NewEntry>();
-  /**
-   * The name fields open now, read when a store finishes: by then the field that started it may have unmounted, or
-   * another field may have taken its place, which the late report must not close
-   */
-  const openFieldsRef = useRef<{ renamingId?: string; newEntryKey?: number }>({});
-  useEffect(
-    function rememberOpenFields() {
-      openFieldsRef.current = { renamingId, newEntryKey: newEntry?.key };
-    },
-    [renamingId, newEntry],
-  );
-  const renaming = renamingId ? entries.find((entry) => entry.key === renamingId) : undefined;
-  const renamingPath = renaming?.path;
-  const rows = useVisibleRows({ newEntry, renamingPath });
+  const isCreating = mode.kind === 'create';
+  /** The button that started creating, to focus again when creating is cancelled with Escape */
+  const newEntryOpenerRef = useRef<HTMLElement | null>(null);
+  const rows = useVisibleRows();
   /**
    * The row focused last, kept here for both its uses, each with its own rule:
    * - the tab stop of the tree, `focusedRowId`: Tab comes back to that row while it is shown;
@@ -137,48 +112,43 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
    */
   useEffect(
     function scrollNameFieldIntoView() {
-      const fieldRowId = newEntry ? NEW_ENTRY_ROW_ID : renamingId;
+      const fieldRowId = mode.kind === 'create' ? NEW_ENTRY_ROW_ID : renamingId;
       if (fieldRowId) treeHandleRef.current?.scrollToRow(fieldRowId);
     },
-    [newEntry, renamingId],
+    [mode, renamingId],
   );
 
   /**
    * A renamed entry keeps its key, so it is focused again by the same id; a renamed folder stays expanded, as
-   * `useFolderActions` moves its path in the Explorer UI store
+   * `useFolderActions` moves its path in the Explorer UI store. A late report of a field that another mode has replaced
+   * changes nothing.
    */
   const finishRename = (entryKey: string, byKeyboard: boolean) => {
-    if (openFieldsRef.current.renamingId !== entryKey) return;
-    if (byKeyboard) setFocusNode({ nodeId: entryKey });
-    setRenamingId(undefined);
+    if (useExplorerUiStore.getState().finishRename(entryKey) && byKeyboard) setFocusNode({ nodeId: entryKey });
   };
 
   const openCreateModal = (event: React.MouseEvent<HTMLElement>) => {
     createOpenerRef.current = event.currentTarget;
-    setIsCreateOpen(true);
+    useExplorerUiStore.getState().openCreateModal();
   };
 
-  /** The key of the last new entry started, see NewEntry.key */
-  const newEntryKeyRef = useRef(0);
   const startCreate = (kind: NewEntryKind, event: React.MouseEvent<HTMLElement>) => {
-    const opener = event.currentTarget;
+    newEntryOpenerRef.current = event.currentTarget;
     const folderPath = getFolderPathForNewEntry(entries, lastFocusedNodeRef.current, selectedId);
-    // The search would hide the new entry
-    useExplorerUiStore.getState().setSearchText('');
-    useExplorerUiStore.getState().expandFolderAndParents(folderPath);
-    newEntryKeyRef.current += 1;
-    setNewEntry({ kind, folderPath, key: newEntryKeyRef.current, opener });
+    useExplorerUiStore.getState().startCreate(kind, folderPath);
   };
 
+  /** A late report of a field that another one has replaced changes nothing */
   const finishCreate = (fieldKey: number, byKeyboard: boolean, created: CreatedEntry | undefined) => {
-    if (openFieldsRef.current.newEntryKey !== fieldKey) return;
-    setNewEntry(undefined);
+    const { mode: modeBefore } = useExplorerUiStore.getState();
+    if (!useExplorerUiStore.getState().finishCreate(fieldKey)) return;
+    const entryKind = modeBefore.kind === 'create' ? modeBefore.entryKind : undefined;
     if (!created) {
-      if (byKeyboard) newEntry?.opener.focus();
+      if (byKeyboard) newEntryOpenerRef.current?.focus();
       return;
     }
     if (byKeyboard) setFocusNode({ nodeId: created.id });
-    if (newEntry?.kind === 'file') openFile(created);
+    if (entryKind === 'file') openFile(created);
   };
 
   /**
@@ -198,7 +168,7 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
    * was cancelled. The search is cleared and the folders of the file are unfolded, so that its tree item shows.
    */
   const handleCreateModalClose = (created?: FileEntry) => {
-    setIsCreateOpen(false);
+    useExplorerUiStore.getState().finishMode();
     if (!created) {
       setFocusAfterCreate({ opener: createOpenerRef.current });
       return;
@@ -215,17 +185,19 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
    * in different folders apart. The path is taken now, while the node is still in the tree.
    */
   const requestDelete = (node: ExplorerFile) => {
-    setToDelete({ node, path: node.path });
+    useExplorerUiStore.getState().requestDelete(node.id, node.children ? 'folder' : 'file', node.path);
   };
 
   /** The open file leads to the workspace on its own once it is gone, see `useOpenFile` */
-  const deleteNode = (node: ExplorerFile) =>
-    node.children ? removeFolder(node.id, node.path) : store.getState().removeFile(node.id);
+  const deleteEntry = (entryKey: string, entryKind: EntryKind, path: string) =>
+    entryKind === 'folder' ? removeFolder(entryKey, path) : store.getState().removeFile(entryKey);
 
   const actions: ExplorerActions = {
     openFile,
     setFolderExpanded: useExplorerUiStore.getState().setFolderExpanded,
-    requestRename: setRenamingId,
+    requestRename: (node) => {
+      useExplorerUiStore.getState().startRename(node.id, node.path);
+    },
     requestDelete,
     finishRename,
     finishCreate,
@@ -318,7 +290,7 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
             }}
           />
         )}
-        {!loading && !error && entries.length === 0 && !newEntry && (
+        {!loading && !error && entries.length === 0 && !isCreating && (
           <div className="cs--explorer__empty" data-testid="explorer-empty">
             {/* A link to the eye, but it opens the Create new file modal rather than going anywhere */}
             <Link as="button" type="button" className="cs--explorer__create-first" onClick={openCreateModal}>
@@ -326,7 +298,7 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
             </Link>
           </div>
         )}
-        {!loading && !error && (entries.length > 0 || newEntry) && (
+        {!loading && !error && (entries.length > 0 || isCreating) && (
           <ExplorerTree
             ref={treeHandleRef}
             rows={rows}
@@ -334,28 +306,28 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
             focusedRowId={focusedRowId}
             onRowFocus={rememberFocusedRow}
             searchText={searchText}
-            renaming={renaming}
+            renamingId={renamingId}
             actions={actions}
           />
         )}
       </div>
-      {isCreateOpen && <CreateFileModal onClose={handleCreateModalClose} />}
-      {toDelete && (
+      {mode.kind === 'create-modal' && <CreateFileModal onClose={handleCreateModalClose} />}
+      {mode.kind === 'delete' && (
         <DeleteConfirmModal
-          heading={toDelete.node.children ? 'Delete folder?' : 'Delete file?'}
-          onDelete={() => deleteNode(toDelete.node)}
+          heading={mode.entryKind === 'folder' ? 'Delete folder?' : 'Delete file?'}
+          onDelete={() => deleteEntry(mode.entryKey, mode.entryKind, mode.path)}
           onClose={() => {
-            setToDelete(undefined);
-            setFocusNode({ nodeId: toDelete.node.id });
+            useExplorerUiStore.getState().finishMode();
+            setFocusNode({ nodeId: mode.entryKey });
           }}
         >
-          {toDelete.node.children ? (
+          {mode.entryKind === 'folder' ? (
             <>
-              Are you sure you want to delete the folder <strong>{toDelete.path}</strong> and all its contents?
+              Are you sure you want to delete the folder <strong>{mode.path}</strong> and all its contents?
             </>
           ) : (
             <>
-              Are you sure you want to delete <strong>{toDelete.path}</strong>?
+              Are you sure you want to delete <strong>{mode.path}</strong>?
             </>
           )}
         </DeleteConfirmModal>

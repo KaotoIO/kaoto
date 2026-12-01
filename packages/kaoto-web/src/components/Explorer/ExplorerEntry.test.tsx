@@ -2,7 +2,6 @@ import { act, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { FileEntry } from '../../store/files/files-ui-state';
 import { withFiles } from '../../stubs/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
 import { ExplorerFile } from './explorer-file';
@@ -49,7 +48,7 @@ const actions: ExplorerActions = {
 
 const renderEntry = (
   row: ExplorerRow,
-  { isOpenFile = false, isTabStop = false, searchText = '', renaming = undefined as FileEntry | undefined } = {},
+  { isOpenFile = false, isTabStop = false, searchText = '', renamingId = undefined as string | undefined } = {},
 ) =>
   render(
     withFiles(
@@ -58,7 +57,7 @@ const renderEntry = (
         isOpenFile={isOpenFile}
         isTabStop={isTabStop}
         searchText={searchText}
-        renaming={renaming}
+        renamingId={renamingId}
         actions={actions}
       />,
     ),
@@ -151,7 +150,7 @@ describe('ExplorerEntry', () => {
 
     await user.keyboard('{F2}');
 
-    expect(actions.requestRename).toHaveBeenCalledWith('k-file');
+    expect(actions.requestRename).toHaveBeenCalledWith(FILE);
   });
 
   it.each(['Delete', 'Backspace'])('asks to delete the entry on %s', async (key) => {
@@ -167,7 +166,7 @@ describe('ExplorerEntry', () => {
   });
 
   it('shows the rename field instead of the name while the entry is renamed', () => {
-    renderEntry(FILE_ROW, { renaming: { key: 'k-file', kind: 'file', path: FILE.path, name: FILE.name } });
+    renderEntry(FILE_ROW, { renamingId: 'k-file' });
 
     expect(screen.getByRole('textbox')).toHaveValue('orders.camel.yaml');
     expect(screen.queryByTitle('orders.camel.yaml')).not.toBeInTheDocument();

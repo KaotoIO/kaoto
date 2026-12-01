@@ -1,3 +1,4 @@
+import { ExplorerMode } from '../../store/explorer/explorer-ui.store';
 import { buildTree } from './build-tree';
 import { getVisibleRows } from './visible-rows';
 
@@ -13,6 +14,15 @@ const TREE = buildTree([
   file('routes2/c.yaml'),
   file('top.yaml'),
 ]);
+
+const BROWSE: ExplorerMode = { kind: 'browse' };
+const creating = (entryKind: 'file' | 'folder', folderPath: string, fieldKey = 1): ExplorerMode => ({
+  kind: 'create',
+  entryKind,
+  folderPath,
+  fieldKey,
+});
+const renaming = (path: string): ExplorerMode => ({ kind: 'rename', entryKey: `k:${path}`, path });
 
 const expanded = (...paths: string[]) => Object.fromEntries(paths.map((path) => [path, true]));
 
@@ -50,13 +60,13 @@ describe('getVisibleRows', () => {
       ['folder routes @0', 'folder routes2 @0', 'file top.yaml @0'],
     ],
   ])('shows only the children of expanded folders: %s', (_, expandedFolders, expected) => {
-    const rows = getVisibleRows(TREE, { expandedFolders, searchText: '' });
+    const rows = getVisibleRows(TREE, { expandedFolders, mode: BROWSE, searchText: '' });
 
     expect(describeRows(rows)).toEqual(expected);
   });
 
   it('marks folders as expanded or collapsed', () => {
-    const rows = getVisibleRows(TREE, { expandedFolders: expanded('routes'), searchText: '' });
+    const rows = getVisibleRows(TREE, { expandedFolders: expanded('routes'), mode: BROWSE, searchText: '' });
 
     expect(rows.filter((row) => row.kind === 'folder').map((row) => [row.node.path, row.isExpanded])).toEqual([
       ['routes', true],
@@ -66,14 +76,14 @@ describe('getVisibleRows', () => {
   });
 
   it('expands every folder with matches while searching', () => {
-    const rows = getVisibleRows(TREE, { expandedFolders: expanded(), searchText: 'A.Y' });
+    const rows = getVisibleRows(TREE, { expandedFolders: expanded(), mode: BROWSE, searchText: 'A.Y' });
 
     expect(describeRows(rows)).toEqual(['folder routes @0', 'folder routes/orders @1', 'file routes/orders/a.yaml @2']);
     expect(rows.every((row) => row.kind !== 'folder' || row.isExpanded)).toBe(true);
   });
 
   it('shows no rows when the search matches nothing', () => {
-    expect(getVisibleRows(TREE, { expandedFolders: expanded(), searchText: 'zzz' })).toEqual([]);
+    expect(getVisibleRows(TREE, { expandedFolders: expanded(), mode: BROWSE, searchText: 'zzz' })).toEqual([]);
   });
 
   it.each([
@@ -152,7 +162,11 @@ describe('getVisibleRows', () => {
   ])('puts the row of a new entry in its place: %s', (name, placement, expandedFolders, expected) => {
     const tree = name.includes('only folders') ? buildTree([folder('deep'), folder('deep/inner')]) : TREE;
 
-    const rows = getVisibleRows(tree, { expandedFolders, searchText: '', newEntry: { ...placement, key: 1 } });
+    const rows = getVisibleRows(tree, {
+      expandedFolders,
+      searchText: '',
+      mode: creating(placement.kind, placement.folderPath),
+    });
 
     expect(describeRows(rows)).toEqual(expected);
   });
@@ -161,7 +175,7 @@ describe('getVisibleRows', () => {
     const rows = getVisibleRows(TREE, {
       expandedFolders: expanded('routes'),
       searchText: '',
-      newEntry: { kind: 'file', folderPath: 'routes', key: 1 },
+      mode: creating('file', 'routes'),
     });
 
     expect(rows.map((row, index) => `${describeRows(rows)[index]} ${row.positionInSet}/${row.setSize}`)).toEqual([
@@ -175,7 +189,7 @@ describe('getVisibleRows', () => {
   });
 
   it('numbers the rows among the siblings that match the search', () => {
-    const rows = getVisibleRows(TREE, { expandedFolders: expanded(), searchText: 'c.yaml' });
+    const rows = getVisibleRows(TREE, { expandedFolders: expanded(), mode: BROWSE, searchText: 'c.yaml' });
 
     expect(rows.map((row) => `${row.positionInSet}/${row.setSize}`)).toEqual(['1/1', '1/1']);
   });
@@ -184,7 +198,7 @@ describe('getVisibleRows', () => {
     const rows = getVisibleRows(TREE, {
       expandedFolders: expanded(),
       searchText: '',
-      newEntry: { kind: 'file', folderPath: '', key: 7 },
+      mode: creating('file', '', 7),
     });
 
     expect(rows.find((row) => row.kind === 'new-entry')).toMatchObject({ key: 7 });
@@ -194,7 +208,7 @@ describe('getVisibleRows', () => {
     const rows = getVisibleRows(TREE, {
       expandedFolders: expanded(),
       searchText: '',
-      newEntry: { kind: 'file', folderPath: 'routes/orders', key: 1 },
+      mode: creating('file', 'routes/orders'),
     });
 
     expect(describeRows(rows)).toEqual([
@@ -217,14 +231,14 @@ describe('getVisibleRows', () => {
     const rows = getVisibleRows(TREE, {
       expandedFolders: expanded(),
       searchText: '',
-      renamingPath: 'routes/orders/a.yaml',
+      mode: renaming('routes/orders/a.yaml'),
     });
 
     expect(describeRows(rows)).toContain('file routes/orders/a.yaml @2');
   });
 
   it('does not expand a folder being renamed itself', () => {
-    const rows = getVisibleRows(TREE, { expandedFolders: expanded(), searchText: '', renamingPath: 'routes/orders' });
+    const rows = getVisibleRows(TREE, { expandedFolders: expanded(), searchText: '', mode: renaming('routes/orders') });
 
     expect(rows.find((row) => row.kind === 'folder' && row.node.path === 'routes/orders')).toMatchObject({
       isExpanded: false,
@@ -237,7 +251,7 @@ describe('getVisibleRows', () => {
     );
     const deepTree = buildTree(paths.map(folder));
 
-    const rows = getVisibleRows(deepTree, { expandedFolders: expanded(...paths), searchText: '' });
+    const rows = getVisibleRows(deepTree, { expandedFolders: expanded(...paths), mode: BROWSE, searchText: '' });
 
     expect(rows.at(-1)).toMatchObject({ kind: 'folder', depth: 10 });
   });
