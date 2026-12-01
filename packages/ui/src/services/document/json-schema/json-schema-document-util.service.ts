@@ -4,9 +4,13 @@ import { IField, IParentType } from '../../../models/datamapper/document';
 import { Types } from '../../../models/datamapper/types';
 import { DocumentUtilService } from '../document-util.service';
 import { JsonSchemaCollection, JsonSchemaMetadata, JsonSchemaReference } from './json-schema-document.model';
+import { JsonSchemaTypesService } from './json-schema-types.service';
 
 const REGEX_JSON_SLASH_ESCAPE = /~1/g;
 const REGEX_JSON_TILDE_ESCAPE = /~0/g;
+
+/** The field types {@link JsonSchemaDocumentUtilService.electFieldType} elects from, highest first */
+const FIELD_TYPE_PRECEDENCE = [Types.Array, Types.Container, Types.String, Types.Integer, Types.Numeric, Types.Boolean];
 
 /**
  * Utility service for JSON Schema document operations.
@@ -107,8 +111,7 @@ export class JsonSchemaDocumentUtilService {
    * It looks for `items` to make it {@link Types.Array} and `properties` to make it {@link Types.Container}.
    * If the `type` is specified, elect one corresponding {@link Types} out of it. Note that JSON schema `type`
    * could be an array, but current version of DataMapper doesn't support array types, thus it needs to choose
-   * one. The precedence order is {@link Types.Array} > {@link Types.Container} > {@link Types.String} >
-   * {@link Types.Numeric} > {@link Types.Boolean}.
+   * one, by the precedence of {@link electFieldType}.
    * @param schema - The JSON schema metadata to analyze
    * @returns The inferred Types enum value
    */
@@ -122,18 +125,22 @@ export class JsonSchemaDocumentUtilService {
 
     const typesArray = Array.isArray(schema.type) ? schema.type : [schema.type];
 
-    // choose one field type
     // what do we want to do with `null` type? there might be something to do in UI
     // for if it's nillable or not... need to support an array of field types first
-    if (typesArray.includes('array')) return Types.Array;
-    if (typesArray.includes('object')) return Types.Container;
-    if (typesArray.includes('string')) return Types.String;
-    // treat JSON Schema integer distinctly so toXsltTypeName(Types.Integer) path is exercised
-    if (typesArray.includes('integer')) return Types.Integer;
-    if (typesArray.includes('number')) return Types.Numeric;
-    if (typesArray.includes('boolean')) return Types.Boolean;
+    return JsonSchemaDocumentUtilService.electFieldType(
+      typesArray.map((type) => JsonSchemaTypesService.mapTypeStringToEnum(type)),
+    );
+  }
 
-    return Types.AnyType;
+  /**
+   * Elects one of the field types a value may have, as the DataMapper shows one type per field: the first of
+   * {@link Types.Array} > {@link Types.Container} > {@link Types.String} > {@link Types.Integer} > {@link Types.Numeric}
+   * > {@link Types.Boolean}, so that a field that may hold an object gets the properties a mapping can use.
+   * @param types - the types to elect from; `undefined` and {@link Types.AnyType} don't count
+   * @returns the elected type, or {@link Types.AnyType} when none of them counts
+   */
+  static electFieldType(types: (Types | undefined)[]): Types {
+    return FIELD_TYPE_PRECEDENCE.find((type) => types.includes(type)) ?? Types.AnyType;
   }
 
   /**
