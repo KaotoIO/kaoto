@@ -7,6 +7,7 @@ import { DocumentUtilService } from '../document-util.service';
 import type { JsonSchemaAnalysisReport } from './json-schema-analysis.service';
 import { JsonSchemaAnalysisService } from './json-schema-analysis.service';
 import {
+  bindingRequiredOf,
   CreateJsonSchemaDocumentResult,
   JsonSchemaCollection,
   JsonSchemaDocument,
@@ -20,8 +21,24 @@ import { JsonSchemaDocumentUtilService } from './json-schema-document-util.servi
 import { JsonSchemaTypesService } from './json-schema-types.service';
 
 /**
+ * Whether `definition` is `true`, `false` or `{}`: a schema without keywords, so it gives no type and no fields.
+ */
+const hasNoKeywords = (definition: JSONSchema7Definition): definition is boolean | Record<string, never> =>
+  typeof definition === 'boolean' || Object.keys(definition).length === 0;
+
+/**
+ * The fragment of a definition without keywords. `true` and `{}` allow any value and `false` allows none; none of them
+ * names a type, so a field that refers to one keeps the type it declares itself, or gets any type without one. The
+ * DataMapper can't show that a field referring to `false` can't be there, so that field stays.
+ */
+const createFragmentWithoutType = (): JsonSchemaTypeFragment => ({ fields: [], namedTypeFragmentRefs: [] });
+
+/**
  * The collection of JSON schema handling logic. {@link createJsonSchemaDocument} consumes JSON schema
  * file and generate a {@link JsonSchemaDocument} object.
+ *
+ * Keywords next to a `$ref` add to the referenced definition, as JSON Schema reads them from 2019-09 on, rather than
+ * being ignored as draft-07 says (§8.3). #4954 tracks the keywords that aren't applied yet.
  *
  * @see JsonSchemaDocumentUtilService
  */
@@ -255,6 +272,9 @@ export class JsonSchemaDocumentService {
     }
   }
 
+  /** The resolved `$ref` that gave a field its typeQName, see {@link nameElectedType} */
+  private readonly typeQNameRefs = new Map<JsonSchemaField, string>();
+
   constructor(private readonly jsonDocument: JsonSchemaDocument) {}
 
   private populateExternalTypeFragment(ref: JsonSchemaReference): void {
@@ -266,8 +286,12 @@ export class JsonSchemaDocumentService {
 
     const definition = JsonSchemaDocumentUtilService.resolveJsonSchemaReference(ref);
 
-    if (!definition || typeof definition === 'boolean') {
-      throw new Error(`Cannot resolve definition at ${fullRef}: Path not found or empty definition`);
+    if (definition === undefined) {
+      throw new Error(`Cannot resolve definition at ${fullRef}: Path not found`);
+    }
+    if (hasNoKeywords(definition)) {
+      this.jsonDocument.namedTypeFragments[fullRef] = createFragmentWithoutType();
+      return;
     }
 
     const defSchemaMeta: JsonSchemaMetadata = {
@@ -277,10 +301,11 @@ export class JsonSchemaDocumentService {
       path: fullRef,
     };
 
-    this.jsonDocument.namedTypeFragments[fullRef] = this.doCreateFragmentFromJSONSchema(
-      this.jsonDocument,
-      defSchemaMeta,
-    );
+    // register the fragment before building it, so that a circular reference back to it finds the key and stays a
+    // lazy reference
+    const fragment: JsonSchemaTypeFragment = { fields: [], namedTypeFragmentRefs: [] };
+    this.jsonDocument.namedTypeFragments[fullRef] = fragment;
+    Object.assign(fragment, this.doCreateFragmentFromJSONSchema(this.jsonDocument, defSchemaMeta));
   }
 
   /**
@@ -289,32 +314,39 @@ export class JsonSchemaDocumentService {
    * This is also used to enrich field metadata with schema composition, thus it first looks for an existing field
    * and enrich it if it already exists, otherwise create a new one.
    *
+   * @param isRequiredBinding - whether the `required` reached through `schema` applies to the field; false for a field
+   *   declared inside an `anyOf` or `oneOf` member, see {@link updateFieldFromComposition}
    * @see updateFieldTypes
    */
   private populateFieldFromSchema(
     parent: JsonSchemaParentType,
     propName: string,
     schema: JsonSchemaMetadata,
+    isRequiredBinding = true,
   ): JsonSchemaField {
     const fieldType = JsonSchemaDocumentUtilService.electFieldTypeFromSchema(schema);
     const field = this.findOrCreateField(parent, propName, fieldType);
 
     if (schema.$ref) {
-      this.handleSchemaRef(field, schema.$ref, schema);
-      this.assignRefTypeQName(field, schema.$ref);
+      const ref = this.handleSchemaRef(field, schema.$ref, schema, isRequiredBinding);
+      // the first declaration names the type: a later $ref doesn't rename a field that has a typeQName already
+      if (field.typeQName === null) {
+        this.assignRefTypeQName(field, schema.$ref);
+        if (ref) this.typeQNameRefs.set(field, ref);
+      }
     } else {
-      this.assignTypeMetadata(field, schema);
+      this.assignTypeMetadata(field, schema, fieldType, isRequiredBinding);
     }
 
     this.populateTypeFragmentsFromDefinition(field, schema);
 
     if (fieldType === Types.Array) {
-      this.populateArrayItems(field, schema);
+      this.populateArrayItems(field, schema, isRequiredBinding);
     } else if (fieldType === Types.Container) {
-      this.populateObjectProperties(field, schema);
+      this.populateObjectProperties(field, schema, isRequiredBinding);
     }
 
-    return this.updateFieldFromComposition(field, schema);
+    return this.updateFieldFromComposition(field, schema, isRequiredBinding);
   }
 
   /**
@@ -326,9 +358,12 @@ export class JsonSchemaDocumentService {
   private populateTypeFragmentsFromDefinition(parent: JsonSchemaParentType, schema: JsonSchemaMetadata) {
     const definitions = { ...schema.$defs, ...schema.definitions };
     for (const [definitionName, definitionSchema] of Object.entries(definitions)) {
-      if (typeof definitionSchema === 'boolean' || Object.keys(definitionSchema).length === 0) return;
       const path =
         schema.path + (schema.$defs && definitionName in schema.$defs ? '/$defs/' : '/definitions/') + definitionName;
+      if (hasNoKeywords(definitionSchema)) {
+        this.jsonDocument.namedTypeFragments[path] = createFragmentWithoutType();
+        continue;
+      }
       const definitionSchemaMeta: JsonSchemaMetadata = {
         ...definitionSchema,
         identifier: schema.identifier,
@@ -348,6 +383,7 @@ export class JsonSchemaDocumentService {
     // create a temporary field, get it populated with fragment children
     const field: JsonSchemaField = new JsonSchemaField(parent, '', type);
     field.namedTypeFragmentRefs = schemaMeta.$ref ? [schemaMeta.$ref] : [];
+    field.required = [...(schemaMeta.required ?? [])];
 
     if (type === Types.Array) {
       this.populateArrayItems(field, schemaMeta);
@@ -359,8 +395,10 @@ export class JsonSchemaDocumentService {
 
     return {
       type: updatedField.type,
+      required: updatedField.required,
       fields: updatedField.fields,
       namedTypeFragmentRefs: updatedField.namedTypeFragmentRefs,
+      optionalFragmentRefs: updatedField.optionalFragmentRefs,
     };
   }
 
@@ -370,7 +408,7 @@ export class JsonSchemaDocumentService {
    * @param schema
    * @private
    */
-  private populateArrayItems(field: JsonSchemaField, schema: JsonSchemaMetadata) {
+  private populateArrayItems(field: JsonSchemaField, schema: JsonSchemaMetadata, isRequiredBinding = true) {
     if (!schema.items) return;
 
     const itemsSchema: JsonSchemaMetadata = {
@@ -378,7 +416,9 @@ export class JsonSchemaDocumentService {
       path: schema.path + '/items',
     };
     const arrayItems = Array.isArray(schema.items) ? schema.items : [schema.items];
-    arrayItems.forEach((item) => this.populateFieldFromJSONSchemaDefinition(field, itemsSchema, '', item));
+    arrayItems.forEach((item) => {
+      this.populateFieldFromJSONSchemaDefinition(field, itemsSchema, '', item, isRequiredBinding);
+    });
 
     field.fields.forEach((field) => {
       // could an array item be required?
@@ -388,12 +428,14 @@ export class JsonSchemaDocumentService {
   }
 
   /**
-   * A thin wrapper over {@link populateFieldFromSchema} to handle boolean schema definition, which only indicates the
-   * existence of the property, but the details of the property such as `type` is defined in the composition.
+   * A thin wrapper over {@link populateFieldFromSchema} to handle schemas without keywords. `true` and `{}` only
+   * indicate the existence of the property, the details such as `type` come from the composition. `false` means the
+   * property can't be there, so it creates no field.
    * @param parent
    * @param schemaContext
    * @param fieldKey
    * @param schemaDef
+   * @param isRequiredBinding - see {@link populateFieldFromSchema}
    * @private
    */
   private populateFieldFromJSONSchemaDefinition(
@@ -401,24 +443,25 @@ export class JsonSchemaDocumentService {
     schemaContext: JsonSchemaMetadata,
     fieldKey: string,
     schemaDef: JSONSchema7Definition,
-  ): JsonSchemaField {
-    if (typeof schemaDef === 'boolean' || Object.keys(schemaDef).length === 0) {
-      // boolean or empty schema means it inherits from the composition, deferring to enrich it with composition
-      const existing = parent.fields.find((f) => f.key === fieldKey && f.type === Types.AnyType);
-      if (existing) return existing;
-
-      const field = new JsonSchemaField(parent, fieldKey, Types.AnyType);
-      parent.fields.push(field);
-      this.jsonDocument.totalFieldCount++;
-      return field;
+    isRequiredBinding = true,
+  ): void {
+    if (schemaDef === false) return;
+    if (hasNoKeywords(schemaDef)) {
+      this.findOrCreateField(parent, fieldKey, Types.AnyType);
+      return;
     }
 
-    return this.populateFieldFromSchema(parent, fieldKey, {
-      ...schemaDef,
-      identifier: schemaContext.identifier,
-      filePath: schemaContext.filePath,
-      path: schemaContext.path,
-    });
+    this.populateFieldFromSchema(
+      parent,
+      fieldKey,
+      {
+        ...schemaDef,
+        identifier: schemaContext.identifier,
+        filePath: schemaContext.filePath,
+        path: schemaContext.path,
+      },
+      isRequiredBinding,
+    );
   }
 
   /**
@@ -427,19 +470,19 @@ export class JsonSchemaDocumentService {
    * @param schema
    * @private
    */
-  private populateObjectProperties(field: JsonSchemaField, schema: JsonSchemaMetadata) {
+  private populateObjectProperties(field: JsonSchemaField, schema: JsonSchemaMetadata, isRequiredBinding = true) {
     if (!schema.properties) return;
 
     const propertiesSchema: JsonSchemaMetadata = {
       ...schema,
       path: schema.path + '/properties',
     };
-    Object.entries(schema.properties).forEach(([childName, propSchemaDef]) =>
-      this.populateFieldFromJSONSchemaDefinition(field, propertiesSchema, childName, propSchemaDef),
-    );
+    Object.entries(schema.properties).forEach(([childName, propSchemaDef]) => {
+      this.populateFieldFromJSONSchemaDefinition(field, propertiesSchema, childName, propSchemaDef, isRequiredBinding);
+    });
 
     field.fields.forEach((subField) => {
-      subField.minOccurs = schema.required?.includes(subField.key) ? 1 : 0;
+      subField.minOccurs = isRequiredBinding && schema.required?.includes(subField.key) ? 1 : 0;
     });
   }
 
@@ -450,25 +493,37 @@ export class JsonSchemaDocumentService {
    * at this moment. If we want to do something with `not` then it would also need some change here.
    * @param field
    * @param schema
+   * @param isRequiredBinding - whether the `required` reached through `schema` applies to the field; false inside an
+   *   `anyOf` or `oneOf` member, as another member may allow the property to be absent
    */
-  private updateFieldFromComposition(field: JsonSchemaField, schema: JsonSchemaMetadata): JsonSchemaField {
-    const anyOfSchema: JsonSchemaMetadata = { ...schema, path: schema.path + '/anyOf' };
-    const oneOfSchema: JsonSchemaMetadata = { ...schema, path: schema.path + '/oneOf' };
-    const allOfSchema: JsonSchemaMetadata = { ...schema, path: schema.path + '/allOf' };
+  private updateFieldFromComposition(
+    field: JsonSchemaField,
+    schema: JsonSchemaMetadata,
+    isRequiredBinding = true,
+  ): JsonSchemaField {
+    const memberSchema = (keyword: string, index: number): JsonSchemaMetadata => ({
+      ...schema,
+      path: `${schema.path}/${keyword}/${index}`,
+    });
 
     let updated = schema.anyOf?.reduce(
-      (current, compositionSchemaDef) =>
-        this.doUpdateWithJSONSchemaDefinition(current, compositionSchemaDef, anyOfSchema),
+      (current, compositionSchemaDef, index) =>
+        this.doUpdateWithJSONSchemaDefinition(current, compositionSchemaDef, memberSchema('anyOf', index), false),
       field,
     );
     updated = schema.oneOf?.reduce(
-      (current, compositionSchemaDef) =>
-        this.doUpdateWithJSONSchemaDefinition(current, compositionSchemaDef, oneOfSchema),
+      (current, compositionSchemaDef, index) =>
+        this.doUpdateWithJSONSchemaDefinition(current, compositionSchemaDef, memberSchema('oneOf', index), false),
       updated ?? field,
     );
     updated = schema.allOf?.reduce(
-      (current, compositionSchemaDef) =>
-        this.doUpdateWithJSONSchemaDefinition(current, compositionSchemaDef, allOfSchema),
+      (current, compositionSchemaDef, index) =>
+        this.doUpdateWithJSONSchemaDefinition(
+          current,
+          compositionSchemaDef,
+          memberSchema('allOf', index),
+          isRequiredBinding,
+        ),
       updated ?? field,
     );
     return updated ?? field;
@@ -478,11 +533,12 @@ export class JsonSchemaDocumentService {
     field: JsonSchemaField,
     schemaDef: JSONSchema7Definition,
     schemaContext: JsonSchemaMetadata,
+    isRequiredBinding: boolean,
   ): JsonSchemaField {
-    if (typeof schemaDef === 'boolean' || Object.keys(schemaDef).length === 0) return field;
+    if (hasNoKeywords(schemaDef)) return field;
 
     if (schemaDef.$ref) {
-      this.handleSchemaRef(field, schemaDef.$ref, schemaContext);
+      this.handleSchemaRef(field, schemaDef.$ref, schemaContext, isRequiredBinding);
     }
 
     const schemaMeta: JsonSchemaMetadata = {
@@ -491,23 +547,44 @@ export class JsonSchemaDocumentService {
       filePath: schemaContext.filePath,
       path: schemaContext.path,
     };
-    schemaDef.definitions && this.populateTypeFragmentsFromDefinition(field, schemaMeta);
+    this.populateTypeFragmentsFromDefinition(field, schemaMeta);
 
     const type = JsonSchemaDocumentUtilService.electFieldTypeFromSchema(schemaMeta);
-    const updatedField = this.updateFieldByType(field, type, schemaMeta);
+    const updatedField = this.updateFieldByType(field, type, schemaMeta, isRequiredBinding);
 
-    return this.updateFieldFromComposition(updatedField, schemaMeta);
+    return this.updateFieldFromComposition(updatedField, schemaMeta, isRequiredBinding);
   }
 
+  /**
+   * Replaces the field with one of the given type. The replacement takes over the type fragment refs of the field
+   * itself rather than copies: {@link updateFieldFromComposition} may go on with the field this one replaces, so a
+   * `$ref` added to either has to reach both.
+   */
   private ensureFieldType(field: JsonSchemaField, type: Types): JsonSchemaField {
     if (field.type === type) return field;
 
     const answer = new JsonSchemaField(field.parent, field.key, type);
     field.parent.fields = field.parent.fields.map((orig) => (orig === field ? answer : orig));
-    return field.copyTo(answer);
+    field.copyTo(answer);
+    answer.namedTypeFragmentRefs = field.namedTypeFragmentRefs;
+    answer.optionalFragmentRefs = field.optionalFragmentRefs;
+    const typeQNameRef = this.typeQNameRefs.get(field);
+    if (typeQNameRef) this.typeQNameRefs.set(answer, typeQNameRef);
+    return answer;
   }
 
-  private handleSchemaRef(field: JsonSchemaField, ref: string, schemaContext: JsonSchemaMetadata): void {
+  /**
+   * Registers the type fragment `ref` points to on the field.
+   * @param isRequiredBinding - false for a `$ref` inside an `anyOf` or `oneOf` member: the `required` of the referenced
+   *   definition then doesn't apply to the field, see {@link JsonSchemaField.optionalFragmentRefs}
+   * @returns the ref as registered, or `undefined` when it doesn't resolve
+   */
+  private handleSchemaRef(
+    field: JsonSchemaField,
+    ref: string,
+    schemaContext: JsonSchemaMetadata,
+    isRequiredBinding = true,
+  ): string | undefined {
     const resolved = JsonSchemaDocumentUtilService.createJsonSchemaReference(
       ref,
       schemaContext,
@@ -516,23 +593,30 @@ export class JsonSchemaDocumentService {
 
     if (resolved) {
       const fullRef = resolved.isExternal() ? resolved.getFullReference() : ref;
-      field.namedTypeFragmentRefs.push(fullRef);
+      field.addFragmentRef(fullRef, isRequiredBinding);
 
       if (resolved.isExternal() && !this.jsonDocument.namedTypeFragments[fullRef]) {
         this.populateExternalTypeFragment(resolved);
       }
+      return fullRef;
     }
+    return undefined;
   }
 
-  private updateFieldByType(field: JsonSchemaField, type: Types, schemaMeta: JsonSchemaMetadata): JsonSchemaField {
+  private updateFieldByType(
+    field: JsonSchemaField,
+    type: Types,
+    schemaMeta: JsonSchemaMetadata,
+    isRequiredBinding: boolean,
+  ): JsonSchemaField {
     let updatedField = field;
 
     if (type === Types.Array) {
       updatedField = this.ensureFieldType(updatedField, Types.Array);
-      this.populateArrayItems(updatedField, schemaMeta);
+      this.populateArrayItems(updatedField, schemaMeta, isRequiredBinding);
     } else if (type === Types.Container && updatedField.type !== Types.Array) {
       updatedField = this.ensureFieldType(updatedField, Types.Container);
-      this.populateObjectProperties(updatedField, schemaMeta);
+      this.populateObjectProperties(updatedField, schemaMeta, isRequiredBinding);
     } else if (updatedField.type === Types.AnyType) {
       updatedField = this.ensureFieldType(updatedField, type);
     }
@@ -559,15 +643,23 @@ export class JsonSchemaDocumentService {
     field.typeQName = refQName;
   }
 
-  private assignTypeMetadata(field: JsonSchemaField, schema: JsonSchemaMetadata): void {
-    if (schema.type) {
+  private assignTypeMetadata(
+    field: JsonSchemaField,
+    schema: JsonSchemaMetadata,
+    schemaType: Types,
+    isRequiredBinding: boolean,
+  ): void {
+    // a later declaration of another type doesn't change the field type, so it mustn't change the typeQName either
+    if (schema.type && field.type === schemaType) {
       const typeArray = Array.isArray(schema.type) ? schema.type : [schema.type];
-      const typeString = typeArray[0];
+      // a type list elects its field type by precedence, not by position
+      const typeString =
+        typeArray.find((t) => JsonSchemaTypesService.mapTypeStringToEnum(t) === schemaType) ?? typeArray[0];
       const typeQName = new QName(null, typeString);
       field.typeQName = typeQName;
     }
 
-    if (schema.required) {
+    if (schema.required && isRequiredBinding) {
       field.required.push(...schema.required);
     }
 
@@ -578,9 +670,8 @@ export class JsonSchemaDocumentService {
 
   /**
    * Step 2 : Walks through the {@link JsonSchemaDocument} field tree and {@link JsonSchemaDocument.namedTypeFragments},
-   * and then resolves `type` through `$ref`. If the `type` is already defined at the referrer, the referrer
-   * `type` wins over the one on referent. Therefore, the `type` is propagated only if the referrer doesn't have an
-   * explicit type, nor implicit clue like having `items` (array) or `properties` (object).
+   * and then resolves `type` through `$ref`. The type a field or fragment gets from its own declarations and the types
+   * of the definitions its `$ref`s point to elect one by precedence, see {@link traverseFieldType}.
    * Fields and type fragments have to be populated with {@link populateFieldFromSchema} before this one is processed.
    *
    * @see populateFieldFromSchema
@@ -600,10 +691,14 @@ export class JsonSchemaDocumentService {
     fragment: JsonSchemaField | JsonSchemaTypeFragment,
   ): JsonSchemaField | JsonSchemaTypeFragment {
     const traversedType = this.traverseFieldType(fragment);
+    this.dropRefsOfOtherTypes(fragment, traversedType);
     let updatedFragment = fragment;
     if (fragment instanceof JsonSchemaField) {
-      updatedFragment = this.ensureFieldType(fragment, traversedType);
-    } else {
+      const field = this.ensureFieldType(fragment, traversedType);
+      this.nameElectedType(field, traversedType);
+      updatedFragment = field;
+    } else if (fragment.type !== undefined || traversedType !== Types.AnyType) {
+      // a fragment that allows any value stays without a type, so that expanding a typed field doesn't replace its type
       updatedFragment.type = traversedType;
     }
 
@@ -616,8 +711,11 @@ export class JsonSchemaDocumentService {
         subField.maxOccurs = Number.MAX_SAFE_INTEGER;
       });
     } else if (updatedFragment.type === Types.Container) {
+      // the referenced definitions are complete now, so their required properties apply; they aren't stored on the
+      // field, as a field type override replaces its refs and the children then take the required of the new ones
+      const required = bindingRequiredOf(updatedFragment, this.jsonDocument.namedTypeFragments);
       updatedFragment.fields.forEach((subField) => {
-        subField.minOccurs = updatedFragment.required?.includes(subField.key) ? 1 : 0;
+        subField.minOccurs = required.includes(subField.key) ? 1 : 0;
         subField.maxOccurs = 1;
       });
     }
@@ -625,15 +723,70 @@ export class JsonSchemaDocumentService {
     return updatedFragment;
   }
 
-  private traverseFieldType(fragment: JsonSchemaField | JsonSchemaTypeFragment): Types {
-    if (fragment.type && fragment.type !== Types.AnyType) return fragment.type;
+  /**
+   * Gives a field whose typeQName names a type that lost the election ({@link traverseFieldType}) the name of its first
+   * `$ref` of the elected type, so that the name and the type agree, e.g. for the tuple items
+   * `[{ type: 'string' }, { $ref: '#/definitions/Model' }]`.
+   */
+  private nameElectedType(field: JsonSchemaField, type: Types): void {
+    const typeName = field.typeQName?.getLocalPart();
+    if (!typeName) return;
 
+    const typeQNameRef = this.typeQNameRefs.get(field);
+    const namesElectedType = typeQNameRef
+      ? field.namedTypeFragmentRefs.includes(typeQNameRef)
+      : JsonSchemaTypesService.mapTypeStringToEnum(typeName) === type;
+    if (namesElectedType) return;
+
+    const electedRef = field.namedTypeFragmentRefs.find((ref) => {
+      const referenced = this.jsonDocument.namedTypeFragments[ref];
+      return referenced !== undefined && this.traverseFieldType(referenced) === type;
+    });
+    if (electedRef) {
+      this.assignRefTypeQName(field, electedRef);
+      this.typeQNameRefs.set(field, electedRef);
+    }
+  }
+
+  /**
+   * Drops the `$ref`s to definitions of a lower type than the one the field or type fragment got elected: such a ref,
+   * as in the second item of a tuple, would otherwise switch the type when the field is expanded. A `$ref` to a
+   * definition of the same type, or of no type, still adds to it.
+   * @param type - the type elected for `holder` by {@link traverseFieldType}
+   */
+  private dropRefsOfOtherTypes(holder: JsonSchemaField | JsonSchemaTypeFragment, type: Types): void {
+    if (type === Types.AnyType) return;
+    const isOtherType = (ref: string) => {
+      const referenced = this.jsonDocument.namedTypeFragments[ref];
+      if (!referenced) return false;
+      const referencedType = this.traverseFieldType(referenced);
+      return referencedType !== Types.AnyType && referencedType !== type;
+    };
+    const otherTypeRefs = holder.namedTypeFragmentRefs.filter(isOtherType);
+    if (otherTypeRefs.length === 0) return;
+    holder.namedTypeFragmentRefs = holder.namedTypeFragmentRefs.filter((ref) => !otherTypeRefs.includes(ref));
+    holder.optionalFragmentRefs = holder.optionalFragmentRefs?.filter((ref) => !otherTypeRefs.includes(ref));
+  }
+
+  /**
+   * The type of a field or type fragment: its own type and the types of the definitions its `$ref`s point to elect one
+   * by the precedence of a type list ({@link JsonSchemaDocumentUtilService.electFieldType}). So a union gets the same
+   * type whatever the order of its members and whether they are inline or `$ref`s, e.g. an object for
+   * `anyOf: [{ type: 'string' }, { $ref: '#/definitions/Model' }]`, so that `Model`'s properties can be mapped.
+   * @param visitedRefs - the refs followed already, so that a cycle through `$ref`s ends
+   */
+  private traverseFieldType(
+    fragment: JsonSchemaField | JsonSchemaTypeFragment,
+    visitedRefs = new Set<string>(),
+  ): Types {
+    const types = [fragment.type];
     for (const ref of fragment.namedTypeFragmentRefs) {
       const subFragment = this.jsonDocument.namedTypeFragments[ref];
-      const subType = this.traverseFieldType(subFragment);
-      if (subType !== Types.AnyType) return subType;
+      if (!subFragment || visitedRefs.has(ref)) continue;
+      visitedRefs.add(ref);
+      types.push(this.traverseFieldType(subFragment, visitedRefs));
     }
 
-    return Types.AnyType;
+    return JsonSchemaDocumentUtilService.electFieldType(types);
   }
 }
