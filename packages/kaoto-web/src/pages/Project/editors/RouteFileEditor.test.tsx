@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ViewMode } from '../../../context/IntegrationHeaderContext';
+import { ViewMode } from '../../../providers/integration-header.provider';
 import { stubRouteVisualization } from '../../../test/route-visualization-stub';
 import { RouteFileEditor } from './RouteFileEditor';
 

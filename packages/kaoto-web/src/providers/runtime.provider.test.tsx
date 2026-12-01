@@ -2,7 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { useRuntimeContext } from '../hooks/useRuntimeContext';
-import { RuntimeProvider } from './RuntimeProvider';
+import { RuntimeProvider } from './runtime.provider';
 
 const wrapper = ({ children }: { children: React.ReactNode }) => (
   <RuntimeProvider catalogUrl="" runtimeCatalogName="" testingCatalogName="">
@@ -10,7 +10,7 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
   </RuntimeProvider>
 );
 
-describe('RuntimeContext', () => {
+describe('RuntimeProvider', () => {
   it.each([
     ['catalogLibrary', undefined],
     ['basePath', ''],

@@ -4,14 +4,14 @@ import { act, renderHook } from '@testing-library/react';
 import { PropsWithChildren } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AppProvider } from './AppContext';
-import { useAppContext } from './useAppContext';
+import { useAppContext } from '../hooks/useAppContext';
+import { AppProvider } from './app.provider';
 
 const wrapper = ({ children }: PropsWithChildren) => <AppProvider>{children}</AppProvider>;
 
 const notification = { kind: 'success', title: 'Saved', subtitle: 'All good' } as const;
 
-describe('AppContext', () => {
+describe('AppProvider', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     // jsdom does not provide crypto.randomUUID

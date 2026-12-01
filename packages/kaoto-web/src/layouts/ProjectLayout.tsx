@@ -2,8 +2,8 @@ import { Outlet } from 'react-router';
 
 import { Explorer } from '../components/Explorer/Explorer';
 import { ProjectToolbar } from '../components/ProjectToolbar/ProjectToolbar';
-import { RuntimeProvider } from '../context/RuntimeProvider';
 import { useExplorerWidth } from '../hooks/useExplorerWidth';
+import { RuntimeProvider } from '../providers/runtime.provider';
 import { indexedDbStorage } from '../services/files/indexed-db-storage';
 import { FilesUiStoreProvider } from '../store/files/FilesUiStoreProvider';
 

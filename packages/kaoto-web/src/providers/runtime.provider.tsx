@@ -1,7 +1,14 @@
 import { CatalogLibrary, CatalogLibraryEntry } from '@kaoto/camel-catalog/types';
-import { FunctionComponent, PropsWithChildren, useMemo, useState } from 'react';
+import { createContext, FunctionComponent, PropsWithChildren, useMemo, useState } from 'react';
 
-import { RuntimeContext } from './RuntimeContext';
+export interface IRuntimeContext {
+  basePath: string;
+  catalogLibrary: CatalogLibrary | undefined;
+  selectedCatalog: CatalogLibraryEntry | undefined;
+  setSelectedCatalog: (catalog: CatalogLibraryEntry | undefined) => void;
+}
+
+export const RuntimeContext = createContext<IRuntimeContext | undefined>(undefined);
 
 export interface IRuntimeProvider {
   catalogUrl: string;

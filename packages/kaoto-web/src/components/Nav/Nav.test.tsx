@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
-import { IntegrationHeaderContext } from '../../context/IntegrationHeaderContext';
+import { IntegrationHeaderContext } from '../../providers/integration-header.provider';
 import { Nav } from './Nav';
 
 const renderNav = (path = '/') =>

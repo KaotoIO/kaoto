@@ -5,7 +5,7 @@ import { Outlet } from 'react-router';
 import { BreadcrumbLink } from '../components/Breadcrumbs/Breadcrumbs';
 import { LoadingState } from '../components/LoadingState/LoadingState';
 import { Nav } from '../components/Nav/Nav';
-import { IntegrationHeaderContext, ViewMode } from '../context/IntegrationHeaderContext';
+import { IntegrationHeaderContext, ViewMode } from '../providers/integration-header.provider';
 
 export const RootLayout = () => {
   const [breadcrumbItems, setBreadcrumbItems] = useState<BreadcrumbLink[]>([]);

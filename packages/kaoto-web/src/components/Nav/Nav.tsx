@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { Link as RouterLink, useLocation } from 'react-router';
 
 import logoKaoto from '../../assets/logo-kaoto-text.svg';
-import { useIntegrationHeader } from '../../context/IntegrationHeaderContext';
+import { useIntegrationHeader } from '../../hooks/useIntegrationHeader';
 import { routesInHeader, routesInSideNav } from '../../routes/config';
 import { Breadcrumbs } from '../Breadcrumbs/Breadcrumbs';
 import { NavHeaderItems } from './NavHeaderItems';

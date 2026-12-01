@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 
 import { ErrorBoundary } from './components/ErrorBoundary/ErrorBoundary';
-import { AppProvider } from './context/AppContext';
+import { AppProvider } from './providers/app.provider';
 import { Router } from './routes';
 // App level imports
 import { initializeTheme } from './utils/theme';

@@ -1,6 +1,6 @@
 import { useContext } from 'react';
 
-import { IRuntimeContext, RuntimeContext } from '../context/RuntimeContext';
+import { IRuntimeContext, RuntimeContext } from '../providers/runtime.provider';
 
 export const errorMessage = '`useRuntimeContext()` should be called into `RuntimeProvider`';
 

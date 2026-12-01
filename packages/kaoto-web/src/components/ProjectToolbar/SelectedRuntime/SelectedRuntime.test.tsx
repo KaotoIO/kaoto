@@ -4,7 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IRuntimeContext, RuntimeContext } from '../../../context/RuntimeContext';
+import { IRuntimeContext, RuntimeContext } from '../../../providers/runtime.provider';
 import { SelectedRuntime } from './SelectedRuntime';
 
 const selectedCatalog: CatalogLibraryEntry = {

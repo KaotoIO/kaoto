@@ -1,6 +1,6 @@
 import { CarbonIconType, Code, Flow } from '@carbon/icons-react';
 
-import { ViewMode } from '../../../context/IntegrationHeaderContext';
+import { ViewMode } from '../../../providers/integration-header.provider';
 import { EditorKind } from './editor-registry';
 
 const ROUTE_VIEW_ICONS: Record<ViewMode, CarbonIconType> = {

@@ -4,7 +4,7 @@ import { FunctionComponent, ReactNode, useEffect } from 'react';
 import { MemoryRouter, NavigateFunction, Route, Routes, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IntegrationHeaderContext, ViewMode } from '../../context/IntegrationHeaderContext';
+import { IntegrationHeaderContext, ViewMode } from '../../providers/integration-header.provider';
 import { fileUrl } from '../../routes/file-url';
 import { indexedDbStorage } from '../../services/files/indexed-db-storage';
 import { useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
