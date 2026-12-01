@@ -24,9 +24,10 @@ describe('AppProvider', () => {
   });
 
   it('useAppContext should throw when used outside of an AppProvider', () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     expect(() => renderHook(() => useAppContext())).toThrow('useAppContext must be used within an AppProvider');
+    consoleError.mockRestore();
   });
 
   it('should start with the default state', () => {

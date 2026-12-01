@@ -49,6 +49,7 @@ describe('Breadcrumbs', () => {
       );
 
       const messages = consoleError.mock.calls.map(([message]) => String(message));
+      consoleError.mockRestore();
       expect(messages.filter((message) => message.includes('two children with the same key'))).toEqual([]);
     });
   });
