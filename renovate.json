@@ -94,6 +94,11 @@
       "allowedVersions": "!/^1\\.11\\.1[23]$/"
     },
     {
+      "description": "@types/vscode must not be newer than engines.vscode in packages/kaoto-vscode/package.json: vsce refuses to package the extension otherwise, and newer typings would let the extension use API that the oldest supported VS Code lacks. Raise allowedVersions together with engines.vscode, which Bob IDE and Red Hat OpenShift Dev Spaces must both meet (see packages/kaoto-vscode/CONTRIBUTING.md). DefinitelyTyped doesn't publish typings for every VS Code release (there are none for 1.126), so @types/vscode is pinned to the newest release that isn't newer",
+      "matchPackageNames": ["@types/vscode"],
+      "allowedVersions": "<1.127.0"
+    },
+    {
       "description": "msw-storybook-addon depends on the msw major through a peer dependency",
       "groupName": "msw",
       "matchPackageNames": ["msw", "msw-storybook-addon"]

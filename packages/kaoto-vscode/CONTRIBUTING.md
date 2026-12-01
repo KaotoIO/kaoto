@@ -60,6 +60,20 @@ To debug tests, run the command in a VS Code terminal with Auto Attach enabled o
 
 ---
 
+## Minimum VS Code version
+
+`engines.vscode` in [package.json](./package.json) is the oldest VS Code version that can install the extension. Bob IDE and Red Hat OpenShift Dev Spaces must both meet it, or their users can neither install nor update the extension. As of December 2026, Bob IDE is built on VS Code 1.126 and Dev Spaces on VS Code 1.128.1, so `engines.vscode` is `^1.126.0`. Both move to a newer VS Code only with their own releases, which come much less often than VS Code releases (weekly at the moment), so `engines.vscode` stays well behind the latest VS Code. Check the VS Code version of both before you raise it.
+
+`@types/vscode` must not be newer than `engines.vscode`: `vsce` refuses to package the extension otherwise, and newer typings would let the extension use API that the oldest supported VS Code lacks. DefinitelyTyped does not publish typings for every VS Code release, so pin `@types/vscode` to the newest release that is not newer than `engines.vscode` (1.125.0 for `^1.126.0`, as there are no 1.126 typings).
+
+When you raise `engines.vscode`, change these in the same pull request:
+
+1. `engines.vscode` in [package.json](./package.json).
+2. `@types/vscode` in [package.json](./package.json), then run `yarn install` to update `yarn.lock`.
+3. `allowedVersions` of the `@types/vscode` rule in the root [renovate.json](../../renovate.json), so that Renovate proposes no typings newer than the new minimum.
+
+---
+
 ## Snapshots
 
 Snapshot VSIX binaries built from `main` are available as GitHub Actions artifacts on the [kaoto repository](https://github.com/KaotoIO/kaoto/actions).
