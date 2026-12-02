@@ -4,7 +4,7 @@ import { useState } from 'react';
 
 import { indexedDbFilesStorage } from '../../services/files/indexed-db-files-storage';
 import { useFilesUiStore } from '../../store/files/use-files-ui-store';
-import { storedPaths, storeTestFiles, withFiles } from '../../test/files';
+import { storedPaths, storeTestFiles, withFiles } from '../../stubs/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
 import { RenameFolderField } from './RenameFolderField';
 

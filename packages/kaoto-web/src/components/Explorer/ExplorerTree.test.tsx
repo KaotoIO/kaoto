@@ -3,7 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { createRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { withFiles } from '../../test/files';
+import { withFiles } from '../../stubs/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
 import { VirtuosoTestViewport } from '../../test/virtuoso';
 import { ExplorerFile } from './explorer-file';

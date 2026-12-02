@@ -3,7 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FileEntry } from '../../store/files/files-ui-state';
-import { withFiles } from '../../test/files';
+import { withFiles } from '../../stubs/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
 import { ExplorerFile } from './explorer-file';
 import { ExplorerActions, ExplorerEntry } from './ExplorerEntry';

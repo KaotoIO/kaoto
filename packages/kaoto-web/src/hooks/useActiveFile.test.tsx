@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { fileUrl } from '../routes/file-url';
 import { FilesUiStoreProvider } from '../store/files/FilesUiStoreProvider';
-import { InMemoryStorage } from '../test/in-memory-storage';
+import { InMemoryStorage } from '../stubs/in-memory-storage';
 import { useActiveFile } from './useActiveFile';
 
 const ShowActiveFile = () => {

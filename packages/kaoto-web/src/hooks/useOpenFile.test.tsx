@@ -7,7 +7,7 @@ import { fileUrl } from '../routes/file-url';
 import { FilesUiStoreApi } from '../store/files/files-ui-store';
 import { FilesUiStoreProvider } from '../store/files/FilesUiStoreProvider';
 import { useFilesUiStore, useFilesUiStoreApi } from '../store/files/use-files-ui-store';
-import { InMemoryStorage } from '../test/in-memory-storage';
+import { InMemoryStorage } from '../stubs/in-memory-storage';
 import { useOpenFile } from './useOpenFile';
 
 const Follower = () => {

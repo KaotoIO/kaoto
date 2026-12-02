@@ -37,7 +37,7 @@ globalThis.Worker ??= SilentWorker as unknown as typeof Worker;
 // the language and theme it was given.
 vi.mock('@monaco-editor/react', () =>
   oncePerWorker('@monaco-editor/react', async () => {
-    const { MonacoEditorMock } = await import('./src/test/monaco-editor-mock');
+    const { MonacoEditorMock } = await import('./src/stubs/monaco-editor-mock');
     return { Editor: MonacoEditorMock, loader: { config: vi.fn() } };
   }),
 );

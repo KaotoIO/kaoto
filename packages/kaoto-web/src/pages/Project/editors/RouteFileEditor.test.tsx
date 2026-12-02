@@ -3,7 +3,7 @@ import * as monaco from 'monaco-editor';
 import { afterEach, beforeEach, describe, expect, it, Mock, vi } from 'vitest';
 
 import { ViewMode } from '../../../providers/integration-header.provider';
-import { stubRouteVisualization } from '../../../test/route-visualization-stub';
+import { stubRouteVisualization } from '../../../stubs/route-visualization-stub';
 import { OpenFile } from './open-file';
 import { RouteFileEditor } from './RouteFileEditor';
 import { TextFileDocument } from './text-file-document';
