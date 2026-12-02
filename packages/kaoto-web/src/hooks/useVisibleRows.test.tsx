@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ExplorerRow } from '../components/Explorer/visible-rows';
 import { useExplorerUiStore } from '../store/explorer/explorer-ui.store';
 import { FilesUiStoreProvider } from '../store/files/FilesUiStoreProvider';
-import { InMemoryStorage } from '../test/in-memory-storage';
+import { InMemoryStorage } from '../stubs/in-memory-storage';
 import { useVisibleRows } from './useVisibleRows';
 
 /** A project with one top-level file and one file in a folder */
