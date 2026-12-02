@@ -1,29 +1,15 @@
 import { Edit, TrashCan } from '@carbon/icons-react';
-import { FunctionComponent, ReactNode } from 'react';
+import { FunctionComponent } from 'react';
 
 import { EntryActionButton } from './EntryActionButton';
 import { ExplorerFile } from './explorer-file';
+import { HighlightedName } from './HighlightedName';
 
 interface EntryLabelProps {
   node: ExplorerFile;
   searchText: string;
   requestDelete: (node: ExplorerFile) => void;
   requestRename: (nodeId: string) => void;
-}
-
-/** Wrap the matching substring in a <mark> for visual highlighting. */
-function highlightMatch(name: string, searchText: string): ReactNode {
-  const lowercaseText = searchText.toLowerCase();
-  if (!lowercaseText) return <span title={name}>{name}</span>;
-  const idx = name.toLowerCase().indexOf(lowercaseText);
-  if (idx === -1) return <span title={name}>{name}</span>;
-  return (
-    <span title={name}>
-      {name.slice(0, idx)}
-      <mark className="cs--explorer__highlight">{name.slice(idx, idx + lowercaseText.length)}</mark>
-      {name.slice(idx + lowercaseText.length)}
-    </span>
-  );
 }
 
 /**
@@ -37,7 +23,7 @@ function highlightMatch(name: string, searchText: string): ReactNode {
  */
 export const EntryLabel: FunctionComponent<EntryLabelProps> = ({ node, searchText, requestDelete, requestRename }) => (
   <>
-    {highlightMatch(node.name, searchText)}
+    <HighlightedName name={node.name} searchText={searchText} />
     <span className="cs--explorer__node-actions" aria-hidden="true">
       <EntryActionButton
         label={node.children ? 'Rename folder' : 'Rename file'}

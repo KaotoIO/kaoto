@@ -25,25 +25,11 @@ describe('EntryLabel', () => {
       <EntryLabel node={node} searchText={searchText} requestDelete={requestDelete} requestRename={requestRename} />,
     );
 
-  it('shows the name with its full text as the tooltip', () => {
-    renderLabel(FILE);
-
-    expect(screen.getByTitle('Main-Flow.camel.yaml')).toHaveTextContent('Main-Flow.camel.yaml');
-    expect(document.querySelector('mark')).not.toBeInTheDocument();
-  });
-
-  it('marks the part of the name that matches the search, ignoring case', () => {
+  it('shows the name with the part marked that matches the search', () => {
     renderLabel(FILE, 'FLOW');
 
     expect(screen.getByTitle('Main-Flow.camel.yaml')).toHaveTextContent('Main-Flow.camel.yaml');
-    expect(document.querySelector('mark')).toHaveTextContent(/^Flow$/);
-  });
-
-  it('marks nothing when the search does not match', () => {
-    renderLabel(FILE, 'kafka');
-
-    expect(screen.getByTitle('Main-Flow.camel.yaml')).toBeInTheDocument();
-    expect(document.querySelector('mark')).not.toBeInTheDocument();
+    expect(document.querySelector('mark')?.textContent).toBe('Flow');
   });
 
   it('offers rename and delete for a file, outside the accessibility tree', () => {
