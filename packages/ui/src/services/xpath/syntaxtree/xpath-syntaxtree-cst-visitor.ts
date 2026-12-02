@@ -12,6 +12,8 @@ import {
   ExprNode,
   ExprSingleNode,
   FilterExprNode,
+  ForBinding,
+  ForExprNode,
   FunctionCallNode,
   IfExprNode,
   LiteralNode,
@@ -211,7 +213,7 @@ export class CstVisitor {
     }
 
     const forExpr = CstVisitor.getSingleNode(node, ['ForExpr']);
-    if (forExpr) return CstVisitor.createUnsupportedNode(forExpr, 'for');
+    if (forExpr && 'children' in forExpr) return CstVisitor.visitForExpr(forExpr);
     const quantifiedExpr = CstVisitor.getSingleNode(node, ['QuantifiedExpr']);
     if (quantifiedExpr && 'children' in quantifiedExpr) {
       return CstVisitor.createUnsupportedNode(quantifiedExpr, 'Every' in quantifiedExpr.children ? 'every' : 'some');
@@ -1169,6 +1171,50 @@ export class CstVisitor {
 
     const operator = Object.values(PredicateOperator).find((operator) => operator in compChildren);
     return operator ?? PredicateOperator.Unknown;
+  }
+
+  private static visitForExpr(node: CstElement): ForExprNode | undefined {
+    if (!('children' in node)) return undefined;
+
+    const varRefCsts = (node.children['VarRef'] ?? []) as CstNode[];
+    const exprSingleCsts = (node.children['ExprSingle'] ?? []) as CstNode[];
+
+    const bindings: ForBinding[] = [];
+    for (let i = 0; i < varRefCsts.length; i++) {
+      const varRefCst = varRefCsts[i];
+      const inExprCst = exprSingleCsts[i];
+      const variable = CstVisitor.visitVarRef(varRefCst);
+      const inExpr = inExprCst ? CstVisitor.visitExprSingle(inExprCst) : undefined;
+      const elements: CstElement[] = [varRefCst];
+      if (inExprCst) elements.push(inExprCst);
+      const range = CstVisitor.createRangeSpanning(elements);
+      if (inExpr) {
+        bindings.push({
+          range,
+          variable,
+          inExpr,
+        });
+      }
+    }
+
+    const returnExprCst = exprSingleCsts[varRefCsts.length];
+    const returnExpr = returnExprCst ? CstVisitor.visitExprSingle(returnExprCst) : undefined;
+    if (!returnExpr) return undefined;
+
+    const forExprNode: ForExprNode = {
+      type: XPathNodeType.ForExpr,
+      range: CstVisitor.createRangeFromNode(node),
+      bindings,
+      returnExpr,
+    };
+
+    for (const binding of bindings) {
+      binding.variable.parent = forExprNode;
+      binding.inExpr.parent = forExprNode;
+    }
+    returnExpr.parent = forExprNode;
+
+    return forExprNode;
   }
 
   private static createUnsupportedNode(node: CstElement, keyword: UnsupportedExprNode['keyword']): UnsupportedExprNode {

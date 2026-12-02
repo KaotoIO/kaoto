@@ -1035,7 +1035,7 @@ export class MappingService {
     expressionItem: IExpressionHolder & MappingItem,
   ): { path: PathExpression; absolutePath: PathExpression }[] {
     try {
-      return XPathService.extractFieldPaths(expressionItem.expression, expressionItem.parent.contextPath).map(
+      return XPathService.extractReferencedFieldPaths(expressionItem.expression, expressionItem.parent.contextPath).map(
         (path) => ({ path, absolutePath: XPathService.toAbsolutePath(path) }),
       );
     } catch (error) {

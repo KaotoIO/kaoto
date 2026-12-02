@@ -1076,6 +1076,32 @@ describe('VisualizationService', () => {
       expect(rowLabels(s.render())).toEqual(['copy(/ns0:ShipOrder/@*)', 'OrderId', 'OrderPerson', 'ShipTo', 'Item']);
     });
 
+    it('should draw a for-expression attribute copy above element rows', () => {
+      const s = shipOrder();
+      appendCopyOf(s.rootItem, 'for $a in /ns0:ShipOrder return $a/@*');
+
+      expect(rowLabels(s.render())).toEqual([
+        'OrderId',
+        'copy(for $a in /ns0:ShipOrder return $a/@*)',
+        'OrderPerson',
+        'ShipTo',
+        'Item',
+      ]);
+    });
+
+    it('should draw a bound-variable for-expression attribute copy above element rows', () => {
+      const s = shipOrder();
+      appendCopyOf(s.rootItem, 'for $a in /ns0:ShipOrder/@* return $a');
+
+      expect(rowLabels(s.render())).toEqual([
+        'OrderId',
+        'copy(for $a in /ns0:ShipOrder/@* return $a)',
+        'OrderPerson',
+        'ShipTo',
+        'Item',
+      ]);
+    });
+
     it('should draw an attribute copy below an attribute authored before it, which the copy overrides', () => {
       const s = shipOrder();
       appendFieldItem(s.rootItem, s.field('OrderId'));

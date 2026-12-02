@@ -1082,6 +1082,8 @@ describe('MappingSerializerService — attribute-writing items', () => {
       ['@*', ALL_ATTRIBUTES],
       ['attribute::*', '/ns0:ShipOrder/attribute::*'],
       ['@OrderId', '/ns0:ShipOrder/@OrderId'],
+      ['for $a in /ns0:ShipOrder return $a/@*', 'for $a in /ns0:ShipOrder return $a/@*'],
+      ['for $a in /ns0:ShipOrder/@* return $a', 'for $a in /ns0:ShipOrder/@* return $a'],
     ])(
       'writes a copy-of selecting %s and an xsl:attribute in authored order before the elements, so the later one wins',
       (_name, select) => {

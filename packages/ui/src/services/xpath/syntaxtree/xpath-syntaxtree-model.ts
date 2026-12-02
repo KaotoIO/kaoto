@@ -41,6 +41,7 @@ export enum XPathNodeType {
   ParenthesizedExpr = 'ParenthesizedExpr',
   Expr = 'Expr',
   IfExpr = 'IfExpr',
+  ForExpr = 'ForExpr',
   CombineExpr = 'CombineExpr',
   AtomicExpr = 'AtomicExpr',
   UnsupportedExpr = 'UnsupportedExpr',
@@ -196,6 +197,7 @@ export type ExprSingleNode =
   | VarRefNode
   | ParenthesizedExprNode
   | IfExprNode
+  | ForExprNode
   | AtomicExprNode
   | UnsupportedExprNode;
 
@@ -270,6 +272,25 @@ export interface IfExprNode extends XPathNode {
   condition: ExprNode;
   thenExpr: ExprSingleNode;
   elseExpr: ExprSingleNode;
+}
+
+/**
+ * A single variable binding in a `for` expression: `$var in expr`.
+ */
+export interface ForBinding {
+  range: SourceRange;
+  variable: VarRefNode;
+  inExpr: ExprSingleNode;
+}
+
+/**
+ * A `for` expression with one or more variable bindings and a `return` clause:
+ * `for $x in expr1, $y in expr2 return expr3`.
+ */
+export interface ForExprNode extends XPathNode {
+  type: XPathNodeType.ForExpr;
+  bindings: ForBinding[];
+  returnExpr: ExprSingleNode;
 }
 
 /**
@@ -381,12 +402,12 @@ export interface AtomicExprNode extends XPathNode {
 }
 
 /**
- * An expression the syntax tree doesn't model: `for … return`, `some … satisfies` or `every … satisfies`.
+ * An expression the syntax tree doesn't model: `some … satisfies` or `every … satisfies`.
  * Its keyword, range and variable references are kept, and no paths are read from it.
  */
 export interface UnsupportedExprNode extends XPathNode {
   type: XPathNodeType.UnsupportedExpr;
-  keyword: 'for' | 'some' | 'every';
+  keyword: 'some' | 'every';
   /**
    * Every variable reference inside the expression, binding names included, in written order, so they are found
    * although the expression isn't modeled.
@@ -422,6 +443,7 @@ export type XPathNodeMap = CompleteXPathNodeMap<{
   [XPathNodeType.ParenthesizedExpr]: ParenthesizedExprNode;
   [XPathNodeType.Expr]: ExprNode;
   [XPathNodeType.IfExpr]: IfExprNode;
+  [XPathNodeType.ForExpr]: ForExprNode;
   [XPathNodeType.CombineExpr]: CombineExprNode;
   [XPathNodeType.AtomicExpr]: AtomicExprNode;
   [XPathNodeType.UnsupportedExpr]: UnsupportedExprNode;

@@ -21,10 +21,13 @@ import {
   ExprNode,
   ExprSingleNode,
   FilterExprNode,
+  ForBinding,
+  ForExprNode,
   LiteralNode,
   PathExprNode,
   PredicateNode,
   StepExprNode,
+  VarRefNode,
   XPathNode,
   XPathNodeType,
 } from './syntaxtree/xpath-syntaxtree-model';
@@ -68,7 +71,7 @@ export class XPathService {
     if (!exprNode) return validationResult;
 
     try {
-      XPathService.extractFieldPathsFromExprNode(exprNode);
+      XPathService.extractReferencedFieldPathsFromExprNode(exprNode);
     } catch (error) {
       const errorString =
         'DataMapper internal error: failed to render a mapping line from a valid XPath expression: ' +
@@ -179,7 +182,6 @@ export class XPathService {
    * error gives `CHILDREN`.
    *
    * Known gaps, which only a hand-edited expression reaches, all reading as `CHILDREN`:
-   * - `for … return`, which the syntax tree doesn't model, even when it returns attributes;
    * - variables and function calls, whose result can't be known statically;
    * - an `attribute()` or `namespace-node()` kind test without an axis, because the syntax tree drops kind tests;
    * - `ancestor-or-self::` / `descendant-or-self::` applied to an attribute step.
@@ -247,6 +249,12 @@ export class XPathService {
     if (step.isAttribute || step.axis === 'namespace') return XPathOutputKind.ATTRIBUTES;
     if (XPathService.isSelfStep(step)) return XPathService.getPrecedingStepKind(path, index, getContextItemKind);
     const primary = step.filterExpr?.primary;
+    if (primary?.type === XPathNodeType.VarRef && index === 0) {
+      const binding = XPathService.resolveRangeVariableBinding(primary, path);
+      if (binding) {
+        return XPathService.getResultsOutputKind(binding.inExpr, getContextItemKind);
+      }
+    }
     if (primary?.type !== XPathNodeType.ParenthesizedExpr) return XPathOutputKind.CHILDREN;
     if (!primary.expr) return XPathOutputKind.EMPTY;
     return XPathService.getResultsOutputKind(primary.expr, () =>
@@ -277,28 +285,87 @@ export class XPathService {
   }
 
   /**
-   * Extracts PathExpression objects representing field paths in the XPath expression.
+   * Extracts PathExpression objects representing all source field paths referenced in the XPath expression.
    * This is used to find all the source fields referred from the expression so that the mapping
-   * lines in the DataMapper UI could be drawn. The ability to analyze XPath is limited.
-   * When the contextPath argument is passed in, the generated PathExpression
-   * will be a relative path from the context path.
+   * lines in the DataMapper UI could be drawn and stale dependencies tracked.
+   * When the contextPath argument is passed in, relative paths are read against the context path.
    * @param expression XPath expression string to parse
    * @param contextPath Optional context path for relative path generation
    */
-  static extractFieldPaths(expression: string, contextPath?: PathExpression): PathExpression[] {
+  static extractReferencedFieldPaths(expression: string, contextPath?: PathExpression): PathExpression[] {
     const parsed = XPathService.parse(expression);
     if (!parsed.exprNode) {
       return [];
     }
-    return XPathService.extractFieldPathsFromExprNode(parsed.exprNode, contextPath);
+    return XPathService.extractReferencedFieldPathsFromExprNode(parsed.exprNode, contextPath);
+  }
+
+  /**
+   * Extracts the field paths that make up the evaluated result / output of the expression
+   * (e.g. from the `return` clause of a `for` expression, branches of `if`, sequences, or single paths).
+   * @param expression XPath expression string to parse
+   * @param contextPath Optional context path for relative path generation
+   */
+  static extractOutputFieldPaths(expression: string, contextPath?: PathExpression): PathExpression[] {
+    if (!expression?.trim()) return [];
+    const parsed = XPathService.parse(expression);
+    if (parsed.lexErrors.length > 0 || parsed.parseErrors.length > 0 || !parsed.exprNode) return [];
+
+    const paths: PathExpression[] = [];
+    for (const result of XPathUtil.getResultExpressions(parsed.exprNode)) {
+      if (result.type === XPathNodeType.PathExpr) {
+        if (!XPathService.shouldSkipPath(result)) {
+          XPathService.tryAddUniquePath(paths, result, contextPath);
+        }
+      }
+    }
+    return paths;
+  }
+
+  /**
+   * Resolves the loop context path for an `xsl:for-each` or `xsl:for-each-group` select expression.
+   * If the select is a top-level `for` expression, evaluates its `return` path relative to `contextPath`.
+   * Otherwise, returns the first field path that is not contained inside any `ForExpr` (preserving
+   * loop context for `reverse(...)`, `distinct-values(...)`, `current-group()`, union, etc.).
+   * @param expression - the loop select expression
+   * @param contextPath - parent context path
+   */
+  static getLoopContextPath(expression: string, contextPath?: PathExpression): PathExpression | undefined {
+    if (!expression?.trim()) return undefined;
+    const parsed = XPathService.parse(expression);
+    if (parsed.lexErrors.length > 0 || parsed.parseErrors.length > 0 || !parsed.exprNode) return undefined;
+
+    if (parsed.exprNode.expressions.length === 1 && parsed.exprNode.expressions[0].type === XPathNodeType.ForExpr) {
+      const outputPaths = XPathService.extractOutputFieldPaths(expression, contextPath);
+      return outputPaths.length > 0 ? outputPaths[0] : undefined;
+    }
+
+    const allPaths = XPathUtil.getAllNodesOfType(parsed.exprNode, XPathNodeType.PathExpr);
+    for (const pathNode of allPaths) {
+      if (XPathService.shouldSkipPath(pathNode)) continue;
+      if (XPathService.isInsideForExpr(pathNode)) continue;
+      const extracted = XPathService.extractPathExpression(pathNode, contextPath);
+      if (extracted) return extracted;
+    }
+
+    return undefined;
+  }
+
+  private static isInsideForExpr(node: XPathNode): boolean {
+    let current: XPathNode | undefined = node.parent;
+    while (current) {
+      if (current.type === XPathNodeType.ForExpr) return true;
+      current = current.parent;
+    }
+    return false;
   }
 
   /**
    * Extracts all variable names referenced in an XPath expression.
-   * Variable references are read from the syntax tree, binding names of `for` / `some` / `every` included. An
-   * expression with a syntax error (for example XPath 3.0 syntax, valid in XSLT 3.0 stylesheets but rejected by
-   * the 2.0 grammar) also contributes the names of its `$name` tokens. A path read against `contextPath` counts as
-   * a reference to the variable `contextPath` is rooted at.
+   * Free stylesheet variable references are read from the syntax tree; range variables bound by `for` expressions
+   * are excluded. An expression with a syntax error (for example XPath 3.0 syntax, valid in XSLT 3.0 stylesheets
+   * but rejected by the 2.0 grammar) also contributes the names of its `$name` tokens. A path read against
+   * `contextPath` counts as a reference to the variable `contextPath` is rooted at.
    * @param expression XPath expression string to parse
    * @param contextPath Optional context path the relative paths are read against
    * @returns the deduplicated variable names referenced, without `$`; a prefixed name is kept as written (`ns:v`)
@@ -319,9 +386,18 @@ export class XPathService {
   private static extractVariableNamesFromExprNode(exprNode: ExprNode): string[] {
     const names: string[] = [];
     for (const varRef of XPathUtil.getAllNodesOfType(exprNode, XPathNodeType.VarRef)) {
+      if (XPathService.isRangeVariable(varRef)) continue;
       names.push(varRef.prefix ? `${varRef.prefix}:${varRef.localName}` : varRef.localName);
     }
     return names;
+  }
+
+  private static isRangeVariable(varRef: VarRefNode): boolean {
+    if (varRef.parent?.type === XPathNodeType.ForExpr) {
+      const forExpr = varRef.parent as ForExprNode;
+      if (forExpr.bindings.some((b) => b.variable === varRef)) return true;
+    }
+    return !!XPathService.resolveRangeVariableBinding(varRef, varRef);
   }
 
   private static extractContextVariableNames(exprNode: ExprNode, contextPath?: PathExpression): string[] {
@@ -330,7 +406,8 @@ export class XPathService {
       if (XPathService.shouldSkipPath(pathNode)) continue;
       const filterExpr = pathNode.steps[0].filterExpr;
       if (filterExpr && XPathService.extractVarRefFromFilterExpr(filterExpr)) continue;
-      const name = XPathService.extractPathExpression(pathNode, contextPath).documentReferenceName;
+      const pathExpr = XPathService.extractPathExpression(pathNode, contextPath);
+      const name = pathExpr?.documentReferenceName;
       if (name) names.push(name);
     }
     return names;
@@ -383,12 +460,15 @@ export class XPathService {
 
   private static tryAddUniquePath(paths: PathExpression[], pathNode: PathExprNode, contextPath?: PathExpression): void {
     const pathExpr = XPathService.extractPathExpression(pathNode, contextPath);
-    if (!paths.some((comp) => XPathService.matchPath(comp, pathExpr))) {
+    if (pathExpr && !paths.some((comp) => XPathService.matchPath(comp, pathExpr))) {
       paths.push(pathExpr);
     }
   }
 
-  private static extractFieldPathsFromExprNode(astNode: ExprNode, contextPath?: PathExpression): PathExpression[] {
+  private static extractReferencedFieldPathsFromExprNode(
+    astNode: ExprNode,
+    contextPath?: PathExpression,
+  ): PathExpression[] {
     const pathExprNodes = XPathUtil.getAllNodesOfType(astNode, XPathNodeType.PathExpr);
     const paths: PathExpression[] = [];
 
@@ -478,7 +558,77 @@ export class XPathService {
     return answer;
   }
 
-  private static extractPathExpression(pathNode: PathExprNode, contextPath?: PathExpression): PathExpression {
+  private static resolveRangeVariableBinding(varRef: VarRefNode, fromNode: XPathNode): ForBinding | undefined {
+    let currentChild: XPathNode = fromNode;
+    let currentParent: XPathNode | undefined = fromNode.parent;
+
+    while (currentParent) {
+      if (currentParent.type === XPathNodeType.ForExpr) {
+        const forExpr = currentParent as ForExprNode;
+        if (currentChild === forExpr.returnExpr) {
+          for (let i = forExpr.bindings.length - 1; i >= 0; i--) {
+            const b = forExpr.bindings[i];
+            if (b.variable.localName === varRef.localName && (b.variable.prefix || '') === (varRef.prefix || '')) {
+              return b;
+            }
+          }
+        } else {
+          const bindingIndex = forExpr.bindings.findIndex(
+            (b) => b.inExpr === currentChild || b.variable === currentChild,
+          );
+          if (bindingIndex > 0) {
+            for (let i = bindingIndex - 1; i >= 0; i--) {
+              const b = forExpr.bindings[i];
+              if (b.variable.localName === varRef.localName && (b.variable.prefix || '') === (varRef.prefix || '')) {
+                return b;
+              }
+            }
+          }
+        }
+      }
+      currentChild = currentParent;
+      currentParent = currentParent.parent;
+    }
+    return undefined;
+  }
+
+  private static handleRangeVariablePath(
+    pathNode: PathExprNode,
+    binding: ForBinding,
+    contextPath?: PathExpression,
+    visited = new Set<ForBinding>(),
+  ): PathExpression | undefined {
+    if (visited.has(binding)) return undefined;
+    visited.add(binding);
+
+    if (binding.inExpr.type !== XPathNodeType.PathExpr) return undefined;
+    if (XPathService.shouldSkipPath(binding.inExpr)) return undefined;
+
+    const baseResolved = XPathService.extractPathExpressionInternal(binding.inExpr, contextPath, visited);
+    if (!baseResolved) return undefined;
+
+    const answer = new PathExpression();
+    answer.isRelative = baseResolved.isRelative;
+    answer.documentReferenceName = baseResolved.documentReferenceName;
+    answer.contextPath = baseResolved.contextPath;
+    answer.pathSegments = [...baseResolved.pathSegments];
+
+    XPathService.addSegmentsFromSteps(answer, pathNode.steps, 1);
+    return answer;
+  }
+
+  private static extractPathExpression(
+    pathNode: PathExprNode,
+    contextPath?: PathExpression,
+  ): PathExpression | undefined {
+    return XPathService.extractPathExpressionInternal(pathNode, contextPath, new Set<ForBinding>());
+  }
+
+  private static extractPathExpressionInternal(
+    pathNode: PathExprNode,
+    contextPath?: PathExpression,
+    visited = new Set<ForBinding>(),
+  ): PathExpression | undefined {
     const isRelative = !pathNode.isAbsolute;
 
     if (pathNode.steps.length === 0) {
@@ -486,21 +636,27 @@ export class XPathService {
     }
 
     const firstStep = pathNode.steps[0];
-    if (!firstStep.filterExpr) {
+    const filterExpr = firstStep.filterExpr;
+    if (!filterExpr) {
       return XPathService.handleSimplePath(pathNode, isRelative, contextPath);
     }
 
-    const varRef = XPathService.extractVarRefFromFilterExpr(firstStep.filterExpr);
-    if (varRef) {
+    if (filterExpr.primary.type === XPathNodeType.VarRef) {
+      const varRefNode = filterExpr.primary;
+      const binding = XPathService.resolveRangeVariableBinding(varRefNode, pathNode);
+      if (binding) {
+        return XPathService.handleRangeVariablePath(pathNode, binding, contextPath, visited);
+      }
+      const varRef = varRefNode.prefix ? `${varRefNode.prefix}:${varRefNode.localName}` : varRefNode.localName;
       return XPathService.handleVarRefPath(pathNode, varRef);
     }
 
-    const isContextItem = firstStep.filterExpr.primary.type === XPathNodeType.ContextItemExpr;
+    const isContextItem = filterExpr.primary.type === XPathNodeType.ContextItemExpr;
     if (isContextItem) {
       return XPathService.handleContextItemPath(pathNode, isRelative, contextPath);
     }
 
-    const isFunctionCall = firstStep.filterExpr.primary.type === XPathNodeType.FunctionCall;
+    const isFunctionCall = filterExpr.primary.type === XPathNodeType.FunctionCall;
     if (isFunctionCall && pathNode.steps.length > 1) {
       return XPathService.handleSimplePath(pathNode, isRelative, contextPath, 1);
     }
@@ -549,7 +705,7 @@ export class XPathService {
    */
   private static extractOperand(operand: ExprSingleNode): PathExpression | string {
     if ('steps' in operand) {
-      return XPathService.extractPathExpression(operand);
+      return XPathService.extractPathExpression(operand) ?? '';
     }
 
     if (operand.type === XPathNodeType.Literal) {

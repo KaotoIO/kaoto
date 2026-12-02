@@ -85,6 +85,8 @@ export class XPathUtil {
         return XPathUtil.present(node.nodeTest);
       case XPathNodeType.IfExpr:
         return XPathUtil.present(node.condition, node.thenExpr, node.elseExpr);
+      case XPathNodeType.ForExpr:
+        return XPathUtil.present(...node.bindings.flatMap((b) => [b.variable, b.inExpr]), node.returnExpr);
       case XPathNodeType.ArithmeticExpr:
       case XPathNodeType.LogicalExpr:
       case XPathNodeType.CombineExpr:
@@ -197,8 +199,8 @@ export class XPathUtil {
    *
    * A path of one step whose primary is parenthesized, which is how the parser builds `(a | b)`, is unwrapped;
    * a multi-step path such as `/x/(@a | b)` is not, because its parenthesized step is relative to `/x`. An
-   * empty `()` is returned as a leaf, since it writes nothing, and so is an `UnsupportedExpr` (`for … return`,
-   * `some` / `every`), whose result the syntax tree doesn't model.
+   * empty `()` is returned as a leaf, since it writes nothing, and so is an `UnsupportedExpr` (`some` / `every`),
+   * whose result the syntax tree doesn't model.
    * @param node - the expression to walk, usually the `exprNode` returned by `XPathService.parse`
    * @returns the result leaves, in written order
    */
@@ -213,6 +215,8 @@ export class XPathUtil {
         return node.expr ? XPathUtil.getResultExpressions(node.expr) : [node];
       case XPathNodeType.IfExpr:
         return [...XPathUtil.getResultExpressions(node.thenExpr), ...XPathUtil.getResultExpressions(node.elseExpr)];
+      case XPathNodeType.ForExpr:
+        return XPathUtil.getResultExpressions(node.returnExpr);
       case XPathNodeType.PathExpr: {
         const primary = XPathUtil.getParenthesizedPrimary(node);
         return primary ? XPathUtil.getResultExpressions(primary) : [node];

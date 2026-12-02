@@ -47,8 +47,12 @@ const CHILD_WALK: Record<XPathNodeType, { expression: string; children: string[]
   [XPathNodeType.Literal]: { expression: "'x'", children: [] },
   [XPathNodeType.VarRef]: { expression: '$v', children: [] },
   [XPathNodeType.ContextItemExpr]: { expression: '.', children: [] },
-  [XPathNodeType.UnsupportedExpr]: {
+  [XPathNodeType.ForExpr]: {
     expression: 'for $a in $x, $b in $y return $a',
+    children: ['VarRef a', 'PathExpr x', 'VarRef b', 'PathExpr y', 'PathExpr a'],
+  },
+  [XPathNodeType.UnsupportedExpr]: {
+    expression: 'some $a in $x, $b in $y satisfies $a',
     children: ['VarRef a', 'VarRef x', 'VarRef b', 'VarRef y', 'VarRef a'],
   },
 };
@@ -586,7 +590,7 @@ describe('XPathUtil', () => {
         'if (c) then some $x in X satisfies $x else @a',
         [XPathNodeType.UnsupportedExpr, '@a'],
       ],
-      ['a for expression as an unsupported leaf', '@a, for $x in X return $x', ['@a', XPathNodeType.UnsupportedExpr]],
+      ['a for expression returning its return expression', '@a, for $x in X return @b', ['@a', '@b']],
     ])('should return %s', (_name, expression, expected) => {
       expect(resultsOf(expression)).toEqual(expected);
     });

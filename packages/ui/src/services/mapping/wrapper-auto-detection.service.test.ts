@@ -1052,7 +1052,7 @@ describe('WrapperAutoDetectionService', () => {
       };
 
       const parsePath = (expression: string, contextPath?: PathExpression): PathExpression => {
-        const [path] = XPathService.extractFieldPaths(expression, contextPath);
+        const [path] = XPathService.extractReferencedFieldPaths(expression, contextPath);
         return path;
       };
 

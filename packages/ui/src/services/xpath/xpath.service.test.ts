@@ -173,8 +173,12 @@ describe('XPathService', () => {
       },
     );
 
-    it('should read a for expression as children even when it returns attributes, a known gap', () => {
-      expect(XPathService.getOutputKind('for $a in @* return $a')).toBe(XPathOutputKind.CHILDREN);
+    it('should classify a for expression returning attributes as ATTRIBUTES', () => {
+      expect(XPathService.getOutputKind('for $a in @* return $a', () => XPathOutputKind.ATTRIBUTES)).toBe(
+        XPathOutputKind.ATTRIBUTES,
+      );
+      expect(XPathService.getOutputKind('for $a in /ns0:ShipOrder/@* return $a')).toBe(XPathOutputKind.ATTRIBUTES);
+      expect(XPathService.getOutputKind('for $a in /ns0:ShipOrder return $a/@*')).toBe(XPathOutputKind.ATTRIBUTES);
     });
 
     it('should resolve the context item through the callback', () => {
@@ -482,11 +486,11 @@ describe('XPathService', () => {
     });
   });
 
-  describe('extractFieldPaths()', () => {
+  describe('extractReferencedFieldPaths()', () => {
     it.each([['/aaa/@id cast as xs:string'], ['-/aaa/@id'], ['/aaa/@id to 7']])(
       'should still extract the path inside %s',
       (expression) => {
-        const paths = XPathService.extractFieldPaths(expression);
+        const paths = XPathService.extractReferencedFieldPaths(expression);
 
         expect(paths[0].pathSegments.map((segment) => segment.name)).toEqual(['aaa', 'id']);
       },
@@ -497,7 +501,7 @@ describe('XPathService', () => {
       ['/aaa/@id castable as xs:integer and /aaa/bbb'],
       ['/aaa/bbb or /aaa/@id castable as xs:integer'],
     ])('should extract both paths of %s', (expression) => {
-      const paths = XPathService.extractFieldPaths(expression);
+      const paths = XPathService.extractReferencedFieldPaths(expression);
 
       expect(paths.map((path) => path.pathSegments.map((segment) => segment.name))).toEqual(
         expect.arrayContaining([
@@ -523,7 +527,7 @@ describe('XPathService', () => {
       ['string(/aaa | /bbb + /ccc)'],
       ["concat(if (/aaa = /bbb) then /ccc else '', 'x')"],
     ])('should extract every path of %s', (expression) => {
-      const paths = XPathService.extractFieldPaths(expression);
+      const paths = XPathService.extractReferencedFieldPaths(expression);
 
       expect(paths.map((path) => path.pathSegments.map((segment) => segment.name))).toEqual(
         expect.arrayContaining([['aaa'], ['bbb'], ['ccc']]),
@@ -539,7 +543,7 @@ describe('XPathService', () => {
       ['/ns0:ShipOrder/*:ShipTo', ['ShipOrder', '*']],
       ['/ns0:ShipOrder/*/Name', ['ShipOrder', '*', 'Name']],
     ])('should keep the wildcard of %s as a step', (expression, expected) => {
-      const [path] = XPathService.extractFieldPaths(expression);
+      const [path] = XPathService.extractReferencedFieldPaths(expression);
 
       expect(path.pathSegments.map(({ name, isAttribute }) => (isAttribute ? `@${name}` : name))).toEqual(expected);
       expect(path.pathSegments.map((segment) => segment.isWildcard)).toEqual(
@@ -548,7 +552,7 @@ describe('XPathService', () => {
     });
 
     it('should extract field paths from AST', () => {
-      const paths = XPathService.extractFieldPaths('/aaa/bbb/ccc');
+      const paths = XPathService.extractReferencedFieldPaths('/aaa/bbb/ccc');
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBeFalsy();
       expect(paths[0].documentReferenceName).toBeUndefined();
@@ -559,8 +563,8 @@ describe('XPathService', () => {
     });
 
     it('should resolve the explicit attribute axis to the same segment as the @ shorthand', () => {
-      const abbreviated = XPathService.extractFieldPaths('/aaa/@id');
-      const explicit = XPathService.extractFieldPaths('/aaa/attribute::id');
+      const abbreviated = XPathService.extractReferencedFieldPaths('/aaa/@id');
+      const explicit = XPathService.extractReferencedFieldPaths('/aaa/attribute::id');
 
       expect(explicit).toHaveLength(1);
       expect(explicit[0].pathSegments).toHaveLength(2);
@@ -573,7 +577,7 @@ describe('XPathService', () => {
     });
 
     it('should extract param field from AST', () => {
-      const paths = XPathService.extractFieldPaths('$param1/aaa/bbb/ccc');
+      const paths = XPathService.extractReferencedFieldPaths('$param1/aaa/bbb/ccc');
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBeFalsy();
       expect(paths[0].documentReferenceName).toBe('param1');
@@ -584,7 +588,7 @@ describe('XPathService', () => {
     });
 
     it('should extract fields from function calls', () => {
-      const paths = XPathService.extractFieldPaths('upper-case(/aaa/bbb/ddd)');
+      const paths = XPathService.extractReferencedFieldPaths('upper-case(/aaa/bbb/ddd)');
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBeFalsy();
       expect(paths[0].documentReferenceName).toBeUndefined();
@@ -595,7 +599,7 @@ describe('XPathService', () => {
     });
 
     it('should extract fields from nested function calls', () => {
-      const paths = XPathService.extractFieldPaths(
+      const paths = XPathService.extractReferencedFieldPaths(
         'concatenate(/aaa/bbb/ccc, upper-case(aaa/bbb/ddd), lower-case($param1/eee/fff))',
       );
       expect(paths).toHaveLength(3);
@@ -625,7 +629,7 @@ describe('XPathService', () => {
       const contextPath = new PathExpression();
       contextPath.pathSegments = [new PathSegment('Org', false), new PathSegment('Person'), new PathSegment('Emails')];
 
-      const paths = XPathService.extractFieldPaths('../Name', contextPath);
+      const paths = XPathService.extractReferencedFieldPaths('../Name', contextPath);
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBeTruthy();
       expect(paths[0].pathSegments).toHaveLength(2);
@@ -636,7 +640,7 @@ describe('XPathService', () => {
       { expression: '$param1/Item/../Name', documentReferenceName: 'param1' },
       { expression: './Item/../Name', documentReferenceName: undefined },
     ])('should keep the parent reference in $expression', ({ expression, documentReferenceName }) => {
-      const paths = XPathService.extractFieldPaths(expression);
+      const paths = XPathService.extractReferencedFieldPaths(expression);
 
       expect(paths).toHaveLength(1);
       expect(paths[0].documentReferenceName).toBe(documentReferenceName);
@@ -647,7 +651,7 @@ describe('XPathService', () => {
       const contextPath = new PathExpression();
       contextPath.pathSegments = [new PathSegment('Org', false), new PathSegment('Person'), new PathSegment('Email')];
 
-      const paths = XPathService.extractFieldPaths('.', contextPath);
+      const paths = XPathService.extractReferencedFieldPaths('.', contextPath);
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBeFalsy();
       expect(paths[0].pathSegments).toHaveLength(3);
@@ -655,7 +659,7 @@ describe('XPathService', () => {
     });
 
     it('should extract primitive source body', () => {
-      const paths = XPathService.extractFieldPaths('.');
+      const paths = XPathService.extractReferencedFieldPaths('.');
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBeFalsy();
       expect(paths[0].documentReferenceName).toBeUndefined();
@@ -663,7 +667,7 @@ describe('XPathService', () => {
     });
 
     it('should extract from number formula', () => {
-      const paths = XPathService.extractFieldPaths(
+      const paths = XPathService.extractReferencedFieldPaths(
         'round(100*(PO1/PO1-04 * PO1/PO1-02 * .10 + (PO1/PO1-04 * PO1/PO1-02))) div 100',
       );
       expect(paths).toHaveLength(2);
@@ -681,13 +685,13 @@ describe('XPathService', () => {
     });
 
     it('should extract indexed collection', () => {
-      const paths = XPathService.extractFieldPaths('/ns0:ShipOrder/Item[0]/Title');
+      const paths = XPathService.extractReferencedFieldPaths('/ns0:ShipOrder/Item[0]/Title');
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBeFalsy();
     });
 
     it('should extract field paths from current() function in predicate', () => {
-      const paths = XPathService.extractFieldPaths('Sub[current()/Sub/Typ="5032"]');
+      const paths = XPathService.extractReferencedFieldPaths('Sub[current()/Sub/Typ="5032"]');
       expect(paths.length).toBeGreaterThan(0);
 
       const mainPath = paths.find((p) => p.pathSegments.length === 1 && p.pathSegments[0].name === 'Sub');
@@ -705,12 +709,12 @@ describe('XPathService', () => {
     });
 
     it('should extract field paths from empty parenthesized expression', () => {
-      const paths = XPathService.extractFieldPaths('()');
+      const paths = XPathService.extractReferencedFieldPaths('()');
       expect(paths).toHaveLength(0);
     });
 
     it('should extract field paths from nested parenthesized expression', () => {
-      const paths = XPathService.extractFieldPaths('((/aaa/bbb))');
+      const paths = XPathService.extractReferencedFieldPaths('((/aaa/bbb))');
       expect(paths).toHaveLength(1);
       expect(paths[0].pathSegments).toHaveLength(2);
       expect(paths[0].pathSegments[0].name).toBe('aaa');
@@ -720,7 +724,7 @@ describe('XPathService', () => {
     it('should extract field paths from context item in parentheses', () => {
       const contextPath = new PathExpression();
       contextPath.pathSegments = [new PathSegment('Root'), new PathSegment('Element')];
-      const paths = XPathService.extractFieldPaths('(.)', contextPath);
+      const paths = XPathService.extractReferencedFieldPaths('(.)', contextPath);
       expect(paths).toHaveLength(1);
       expect(paths[0].pathSegments).toHaveLength(2);
       expect(paths[0].pathSegments[0].name).toBe('Root');
@@ -728,14 +732,14 @@ describe('XPathService', () => {
     });
 
     it('should extract field paths with predicates containing PathExpression', () => {
-      const paths = XPathService.extractFieldPaths('/Root/Element[@key=../OtherElement]');
+      const paths = XPathService.extractReferencedFieldPaths('/Root/Element[@key=../OtherElement]');
       expect(paths).toHaveLength(1);
       expect(paths[0].pathSegments).toHaveLength(2);
       expect(paths[0].pathSegments[1].predicates).toHaveLength(1);
     });
 
     it('should extract absolute path without leading slash when relative', () => {
-      const paths = XPathService.extractFieldPaths('aaa');
+      const paths = XPathService.extractReferencedFieldPaths('aaa');
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBeTruthy();
       expect(paths[0].pathSegments).toHaveLength(1);
@@ -743,13 +747,13 @@ describe('XPathService', () => {
     });
 
     it('should extract path with current() without context path i.e. from root', () => {
-      let paths = XPathService.extractFieldPaths('current()/Price');
+      let paths = XPathService.extractReferencedFieldPaths('current()/Price');
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBeTruthy();
       expect(paths[0].pathSegments).toHaveLength(1);
       expect(paths[0].pathSegments[0].name).toBe('Price');
 
-      paths = XPathService.extractFieldPaths('current()/../Price');
+      paths = XPathService.extractReferencedFieldPaths('current()/../Price');
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBeTruthy();
       expect(paths[0].pathSegments).toHaveLength(2);
@@ -759,13 +763,13 @@ describe('XPathService', () => {
     it('should extract path with current() with context path', () => {
       const contextPath = new PathExpression();
       contextPath.pathSegments = [new PathSegment('Root'), new PathSegment('Element')];
-      let paths = XPathService.extractFieldPaths('current()/Price', contextPath);
+      let paths = XPathService.extractReferencedFieldPaths('current()/Price', contextPath);
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBeTruthy();
       expect(paths[0].pathSegments).toHaveLength(1);
       expect(paths[0].pathSegments[0].name).toBe('Price');
 
-      paths = XPathService.extractFieldPaths('current()/../Price', contextPath);
+      paths = XPathService.extractReferencedFieldPaths('current()/../Price', contextPath);
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBeTruthy();
       expect(paths[0].pathSegments).toHaveLength(2);
@@ -774,7 +778,7 @@ describe('XPathService', () => {
 
     describe('should extract field paths with reserved keyword', () => {
       it('to', () => {
-        const paths = XPathService.extractFieldPaths('/note/to');
+        const paths = XPathService.extractReferencedFieldPaths('/note/to');
         expect(paths).toHaveLength(1);
         expect(paths[0].pathSegments).toHaveLength(2);
         expect(paths[0].pathSegments[0].name).toBe('note');
@@ -782,7 +786,7 @@ describe('XPathService', () => {
       });
 
       it('item', () => {
-        const paths = XPathService.extractFieldPaths('/items/item/title');
+        const paths = XPathService.extractReferencedFieldPaths('/items/item/title');
         expect(paths).toHaveLength(1);
         expect(paths[0].pathSegments).toHaveLength(3);
         expect(paths[0].pathSegments[0].name).toBe('items');
@@ -791,7 +795,7 @@ describe('XPathService', () => {
       });
 
       it('to as a variable name', () => {
-        const paths = XPathService.extractFieldPaths('$to/address');
+        const paths = XPathService.extractReferencedFieldPaths('$to/address');
         expect(paths).toHaveLength(1);
         expect(paths[0].documentReferenceName).toBe('to');
         expect(paths[0].pathSegments).toHaveLength(1);
@@ -799,7 +803,7 @@ describe('XPathService', () => {
       });
 
       it('in predicate', () => {
-        let paths = XPathService.extractFieldPaths("/items/item[to='me']");
+        let paths = XPathService.extractReferencedFieldPaths("/items/item[to='me']");
         expect(paths).toHaveLength(1);
         expect(paths[0].pathSegments).toHaveLength(2);
         expect(paths[0].pathSegments[0].name).toBe('items');
@@ -810,7 +814,7 @@ describe('XPathService', () => {
         expect((predicate.left as PathExpression).pathSegments[0].name).toBe('to');
         expect(predicate.right).toBe('me');
 
-        paths = XPathService.extractFieldPaths("/items/item[item='some']");
+        paths = XPathService.extractReferencedFieldPaths("/items/item[item='some']");
         expect(paths).toHaveLength(1);
         expect(paths[0].pathSegments).toHaveLength(2);
         expect(paths[0].pathSegments[0].name).toBe('items');
@@ -821,7 +825,7 @@ describe('XPathService', () => {
         expect((predicate.left as PathExpression).pathSegments[0].name).toBe('item');
         expect(predicate.right).toBe('some');
 
-        paths = XPathService.extractFieldPaths("/items/item[@to='me']");
+        paths = XPathService.extractReferencedFieldPaths("/items/item[@to='me']");
         expect(paths).toHaveLength(1);
         expect(paths[0].pathSegments).toHaveLength(2);
         expect(paths[0].pathSegments[0].name).toBe('items');
@@ -833,7 +837,7 @@ describe('XPathService', () => {
         expect((predicate.left as PathExpression).pathSegments[0].isAttribute).toBeTruthy();
         expect(predicate.right).toBe('me');
 
-        paths = XPathService.extractFieldPaths("/items/item[@item='some']");
+        paths = XPathService.extractReferencedFieldPaths("/items/item[@item='some']");
         expect(paths).toHaveLength(1);
         expect(paths[0].pathSegments).toHaveLength(2);
         expect(paths[0].pathSegments[0].name).toBe('items');
@@ -847,7 +851,7 @@ describe('XPathService', () => {
       });
 
       it('for as an attribute', () => {
-        const paths = XPathService.extractFieldPaths('/items/@for');
+        const paths = XPathService.extractReferencedFieldPaths('/items/@for');
         expect(paths).toHaveLength(1);
         expect(paths[0].pathSegments).toHaveLength(2);
         expect(paths[0].pathSegments[0].name).toBe('items');
@@ -856,7 +860,7 @@ describe('XPathService', () => {
       });
 
       it('multiple', () => {
-        const paths = XPathService.extractFieldPaths('$item/items/item/node');
+        const paths = XPathService.extractReferencedFieldPaths('$item/items/item/node');
         expect(paths).toHaveLength(1);
         expect(paths[0].documentReferenceName).toBe('item');
         expect(paths[0].pathSegments).toHaveLength(3);
@@ -868,7 +872,7 @@ describe('XPathService', () => {
 
     describe('if-else expressions (issue #2917)', () => {
       it('should extract fields from condition and branches', () => {
-        const paths = XPathService.extractFieldPaths(
+        const paths = XPathService.extractReferencedFieldPaths(
           'if ($order/status = "VIP") then $order/totalPrice * 0.8 else $order/totalPrice',
         );
         expect(paths).toHaveLength(2);
@@ -885,7 +889,7 @@ describe('XPathService', () => {
       });
 
       it('should extract fields from nested if-else', () => {
-        const paths = XPathService.extractFieldPaths(
+        const paths = XPathService.extractReferencedFieldPaths(
           'if ($price > 100) then (if ($vip) then $price * 0.8 else $price * 0.9) else $price',
         );
         expect(paths).toHaveLength(2);
@@ -901,12 +905,58 @@ describe('XPathService', () => {
     });
 
     it('should read element and attribute names starting with _ whole', () => {
-      const paths = XPathService.extractFieldPaths('/_a/@_b');
+      const paths = XPathService.extractReferencedFieldPaths('/_a/@_b');
       expect(paths).toHaveLength(1);
       expect(paths[0].pathSegments.map((segment) => [segment.name, segment.isAttribute])).toEqual([
         ['_a', false],
         ['_b', true],
       ]);
+    });
+
+    describe('for-return expressions (issue #4561)', () => {
+      it('should extract both the binding path and the resolved return path', () => {
+        const paths = XPathService.extractReferencedFieldPaths('for $i in /ns0:ShipOrder/Item return $i/Title');
+        expect(paths).toHaveLength(2);
+        expect(paths[0].pathSegments.map((s) => s.name)).toEqual(['ShipOrder', 'Item']);
+        expect(paths[1].pathSegments.map((s) => s.name)).toEqual(['ShipOrder', 'Item', 'Title']);
+      });
+
+      it('should resolve relative bindings within contextPath', () => {
+        const contextPath = new PathExpression();
+        contextPath.pathSegments = [new PathSegment('ShipOrder', false)];
+        const paths = XPathService.extractReferencedFieldPaths('for $i in Item return $i/Title', contextPath);
+        expect(paths).toHaveLength(2);
+        expect(paths[0].isRelative).toBe(true);
+        expect(paths[0].pathSegments.map((s) => s.name)).toEqual(['Item']);
+        expect(paths[1].isRelative).toBe(true);
+        expect(paths[1].pathSegments.map((s) => s.name)).toEqual(['Item', 'Title']);
+      });
+
+      it('should resolve chained bindings', () => {
+        const paths = XPathService.extractReferencedFieldPaths(
+          'for $i in /ns0:ShipOrder/Item, $t in $i/Title return $t/Name',
+        );
+        expect(paths).toHaveLength(3);
+        expect(paths[0].pathSegments.map((s) => s.name)).toEqual(['ShipOrder', 'Item']);
+        expect(paths[1].pathSegments.map((s) => s.name)).toEqual(['ShipOrder', 'Item', 'Title']);
+        expect(paths[2].pathSegments.map((s) => s.name)).toEqual(['ShipOrder', 'Item', 'Title', 'Name']);
+      });
+
+      it('should handle non-path bindings gracefully without adding spurious paths or throwing', () => {
+        const paths = XPathService.extractReferencedFieldPaths('for $i in 1 to 3 return $i/Title');
+        expect(paths).toHaveLength(0);
+      });
+
+      it('should handle self-referencing and shadowed bindings safely', () => {
+        const selfRef = XPathService.extractReferencedFieldPaths('for $i in $i/Item return $i/Title');
+        expect(selfRef).toBeDefined();
+
+        const shadowed = XPathService.extractReferencedFieldPaths('for $i in /A return for $i in /B return $i/C');
+        expect(shadowed).toHaveLength(3);
+        expect(shadowed[0].pathSegments.map((s) => s.name)).toEqual(['A']);
+        expect(shadowed[1].pathSegments.map((s) => s.name)).toEqual(['B']);
+        expect(shadowed[2].pathSegments.map((s) => s.name)).toEqual(['B', 'C']);
+      });
     });
   });
 
@@ -953,13 +1003,13 @@ describe('XPathService', () => {
     it.each(['/ns0:Root/ns0:opt/@xsi:nil', '/Root/opt/@xsi:nil', '/Root/@ns0:code', '$param/ns0:Root/@ns0:code'])(
       'should round trip namespace-qualified attribute path %s',
       (xpath) => {
-        const [path] = XPathService.extractFieldPaths(xpath);
+        const [path] = XPathService.extractReferencedFieldPaths(xpath);
         expect(XPathService.toXPathString(path)).toBe(xpath);
       },
     );
 
     it('should write an attribute:: axis step with namespace prefix as @prefix:name', () => {
-      const [path] = XPathService.extractFieldPaths('/Root/attribute::xsi:nil');
+      const [path] = XPathService.extractReferencedFieldPaths('/Root/attribute::xsi:nil');
       expect(XPathService.toXPathString(path)).toBe('/Root/@xsi:nil');
     });
 
@@ -1056,8 +1106,8 @@ describe('XPathService', () => {
       ['/ns0:Orders/*/ns0:Item', '../../ns0:Header', ['Orders', 'Header']],
       ['/ns0:ShipOrder', 'Item/*/../Title', ['ShipOrder', 'Item', 'Title']],
     ])('should join %s and %s through the wildcard step', (context, expression, expected) => {
-      const [contextPath] = XPathService.extractFieldPaths(context);
-      const [relativePath] = XPathService.extractFieldPaths(expression, contextPath);
+      const [contextPath] = XPathService.extractReferencedFieldPaths(context);
+      const [relativePath] = XPathService.extractReferencedFieldPaths(expression, contextPath);
 
       const absolutePath = XPathService.toAbsolutePath(relativePath);
 
@@ -1175,7 +1225,7 @@ describe('XPathService', () => {
       ['/ShipOrder/*/Name', ['ShipOrder', 'OrderPerson'], '../../OrderPerson'],
       ['/ShipOrder/*/Name', ['ShipOrder', '@OrderId'], '../../@OrderId'],
     ])('should step out of the context %s to reach %j', (context, fieldNames, expected) => {
-      const [contextPath] = XPathService.extractFieldPaths(context);
+      const [contextPath] = XPathService.extractReferencedFieldPaths(context);
       const source = fieldNames
         .slice(1)
         .reduce(
@@ -1310,7 +1360,9 @@ describe('XPathService', () => {
       ['$fooé', ['fooé']],
       ["concat($fooé, 'a')", ['fooé']],
       ['/a[$x = 1]', ['x']],
-      ['for $i in $x return $i', ['i', 'x']],
+      ['for $i in $x return $i', ['x']],
+      ['for $i in $param/Item return $i/Title', ['param']],
+      ['$i, (for $i in /A return $i)', ['i']],
       ['some $i in $x satisfies $i', ['i', 'x']],
       ['every $i in $x satisfies $i', ['i', 'x']],
       ['some $a in $x satisfies (for $b in $a return $b)', ['a', 'b', 'x']],
@@ -1341,7 +1393,7 @@ describe('XPathService', () => {
     });
 
     describe('under a $v/Item context', () => {
-      const contextPath = XPathService.extractFieldPaths('$v/Item')[0];
+      const contextPath = XPathService.extractReferencedFieldPaths('$v/Item')[0];
 
       it.each([
         ['.', ['v']],
@@ -1391,6 +1443,75 @@ describe('XPathService', () => {
       }
 
       expect(mismatches).toEqual([]);
+    });
+  });
+
+  describe('getLoopContextPath()', () => {
+    it('should return return-path for a top-level for expression', () => {
+      const path = XPathService.getLoopContextPath('for $i in /ns0:ShipOrder/Item return $i/Title');
+      expect(path).toBeDefined();
+      expect(path?.pathSegments.map((s) => s.name)).toEqual(['ShipOrder', 'Item', 'Title']);
+    });
+
+    it('should return relative return-path for a relative for expression with contextPath', () => {
+      const contextPath = new PathExpression();
+      contextPath.pathSegments = [new PathSegment('ShipOrder', false)];
+      const path = XPathService.getLoopContextPath('for $i in Item return $i/Title', contextPath);
+      expect(path).toBeDefined();
+      expect(path?.isRelative).toBe(true);
+      expect(path?.pathSegments.map((s) => s.name)).toEqual(['Item', 'Title']);
+    });
+
+    it('should return undefined for non-path for return expression', () => {
+      expect(XPathService.getLoopContextPath('for $i in 1 to 3 return $i/Title')).toBeUndefined();
+      expect(XPathService.getLoopContextPath('for $i in /a return 123')).toBeUndefined();
+    });
+
+    it('should return undefined for distinct-values(for ...)', () => {
+      expect(
+        XPathService.getLoopContextPath('distinct-values(for $i in /ns0:ShipOrder/Item return $i/Title)'),
+      ).toBeUndefined();
+    });
+
+    it('should extract path for reverse() or standard path', () => {
+      const reversePath = XPathService.getLoopContextPath('reverse(/ns0:ShipOrder/Item)');
+      expect(reversePath).toBeDefined();
+      expect(reversePath?.pathSegments.map((s) => s.name)).toEqual(['ShipOrder', 'Item']);
+
+      const plainPath = XPathService.getLoopContextPath('/ns0:ShipOrder/Item');
+      expect(plainPath).toBeDefined();
+      expect(plainPath?.pathSegments.map((s) => s.name)).toEqual(['ShipOrder', 'Item']);
+    });
+
+    it('should return undefined for current-group() or empty expressions', () => {
+      expect(XPathService.getLoopContextPath('current-group()')).toBeUndefined();
+      expect(XPathService.getLoopContextPath('')).toBeUndefined();
+    });
+  });
+
+  describe('extractOutputFieldPaths()', () => {
+    it('should return the return paths of a for expression', () => {
+      const paths = XPathService.extractOutputFieldPaths('for $i in /ns0:ShipOrder/Item return $i/Title');
+      expect(paths).toHaveLength(1);
+      expect(paths[0].pathSegments.map((s) => s.name)).toEqual(['ShipOrder', 'Item', 'Title']);
+    });
+
+    it('should return paths from union and if branches', () => {
+      const unionPaths = XPathService.extractOutputFieldPaths('/A/B | /C/D');
+      expect(unionPaths).toHaveLength(2);
+      expect(unionPaths[0].pathSegments.map((s) => s.name)).toEqual(['A', 'B']);
+      expect(unionPaths[1].pathSegments.map((s) => s.name)).toEqual(['C', 'D']);
+
+      const ifPaths = XPathService.extractOutputFieldPaths('if ($x) then /A/B else /C/D');
+      expect(ifPaths).toHaveLength(2);
+      expect(ifPaths[0].pathSegments.map((s) => s.name)).toEqual(['A', 'B']);
+      expect(ifPaths[1].pathSegments.map((s) => s.name)).toEqual(['C', 'D']);
+    });
+
+    it('should return empty array for atomic or invalid expressions', () => {
+      expect(XPathService.extractOutputFieldPaths('1 + 2')).toEqual([]);
+      expect(XPathService.extractOutputFieldPaths('')).toEqual([]);
+      expect(XPathService.extractOutputFieldPaths('distinct-values(/A/B)')).toEqual([]);
     });
   });
 });
