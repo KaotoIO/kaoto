@@ -47,8 +47,12 @@ const CHILD_WALK: Record<XPathNodeType, { expression: string; children: string[]
   [XPathNodeType.Literal]: { expression: "'x'", children: [] },
   [XPathNodeType.VarRef]: { expression: '$v', children: [] },
   [XPathNodeType.ContextItemExpr]: { expression: '.', children: [] },
-  [XPathNodeType.UnsupportedExpr]: {
+  [XPathNodeType.ForExpr]: {
     expression: 'for $a in $x, $b in $y return $a',
+    children: ['VarRef a', 'PathExpr x', 'VarRef b', 'PathExpr y', 'PathExpr a'],
+  },
+  [XPathNodeType.UnsupportedExpr]: {
+    expression: 'some $a in $x, $b in $y satisfies $a',
     children: ['VarRef a', 'VarRef x', 'VarRef b', 'VarRef y', 'VarRef a'],
   },
 };
@@ -574,6 +578,11 @@ describe('XPathUtil', () => {
       ['the inside of parentheses', '(a | b)', ['a', 'b']],
       ['both branches of if', 'if (c) then a else @b', ['a', '@b']],
       ['a multi-step path with a parenthesized step', '/x/(@a | b)', [`x/${XPathNodeType.ParenthesizedExpr}`]],
+      [
+        'a one-step parenthesized path carrying its own predicate',
+        "($i)[@key='name']",
+        [XPathNodeType.ParenthesizedExpr],
+      ],
       ['a function call as one leaf', 'string(@id)', [XPathNodeType.FunctionCall]],
       ['a variable reference as one leaf', '$v', [XPathNodeType.VarRef]],
       ['a literal as one leaf', "'text'", [XPathNodeType.Literal]],
@@ -586,7 +595,7 @@ describe('XPathUtil', () => {
         'if (c) then some $x in X satisfies $x else @a',
         [XPathNodeType.UnsupportedExpr, '@a'],
       ],
-      ['a for expression as an unsupported leaf', '@a, for $x in X return $x', ['@a', XPathNodeType.UnsupportedExpr]],
+      ['a for expression returning its return expression', '@a, for $x in X return @b', ['@a', '@b']],
     ])('should return %s', (_name, expression, expected) => {
       expect(resultsOf(expression)).toEqual(expected);
     });

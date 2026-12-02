@@ -1054,17 +1054,16 @@ describe('VisualizationService', () => {
       ]);
     });
 
-    it('should draw a copy-of of a single attribute below the attribute rows', () => {
+    it.each([
+      ['a single attribute', '/ns0:ShipOrder/@OrderId'],
+      ['a for-expression attribute copy', 'for $a in /ns0:ShipOrder return $a/@*'],
+      ['a bound-variable for-expression attribute copy', 'for $a in /ns0:ShipOrder/@* return $a'],
+      ['attributes and an element', '/ns0:ShipOrder/@* | /ns0:ShipOrder/ShipTo'],
+    ])('should draw %s copy-of below attribute rows and above element rows', (_name, expression) => {
       const s = shipOrder();
-      appendCopyOf(s.rootItem, '/ns0:ShipOrder/@OrderId');
+      appendCopyOf(s.rootItem, expression);
 
-      expect(rowLabels(s.render())).toEqual([
-        'OrderId',
-        'copy(/ns0:ShipOrder/@OrderId)',
-        'OrderPerson',
-        'ShipTo',
-        'Item',
-      ]);
+      expect(rowLabels(s.render())).toEqual(['OrderId', `copy(${expression})`, 'OrderPerson', 'ShipTo', 'Item']);
     });
 
     it('should draw an attribute copy above an attribute authored after it, which overrides the copy', () => {
@@ -1158,19 +1157,6 @@ describe('VisualizationService', () => {
       appendFieldItem(ifItem, s.field('Item'));
 
       expect(rowLabels(s.render())).toEqual(['OrderId', 'if', 'OrderPerson', 'ShipTo', '+Item']);
-    });
-
-    it('should draw a copy-of of attributes and an element before the element rows, not in front of that element', () => {
-      const s = shipOrder();
-      appendCopyOf(s.rootItem, '/ns0:ShipOrder/@* | /ns0:ShipOrder/ShipTo');
-
-      expect(rowLabels(s.render())).toEqual([
-        'OrderId',
-        'copy(/ns0:ShipOrder/@* | /ns0:ShipOrder/ShipTo)',
-        'OrderPerson',
-        'ShipTo',
-        'Item',
-      ]);
     });
 
     it('should draw items that write both in authored order, after every item that writes only attributes', () => {

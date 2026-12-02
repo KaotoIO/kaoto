@@ -76,9 +76,10 @@ export class CopyOfPlacementService {
    * path among its result expressions ({@link XPathUtil.getResultExpressions}) that resolves to a child. So
    * a comma list, a union (`a | b`), parentheses and both branches of `if (c) then a else b` anchor on every
    * field they name, while `a intersect b` and `a except b` anchor on `a` only, because `b` is not in the
-   * result. Paths that don't resolve (wildcard, `node()`, attribute, variable, function, unknown name)
-   * contribute nothing, so such a copy-of is anchored on the fields it does name, and one that names none has
-   * no anchor.
+   * result. A `for`-bound range variable resolves through its binding ({@link XPathService.extractPathExpression}),
+   * e.g. the `$i` in `for $i in /A/Title return $i` anchors on `Title`. Other paths that don't resolve
+   * (wildcard, `node()`, attribute, an unbound variable, function, unknown name) contribute nothing, so such a
+   * copy-of is anchored on the fields it does name, and one that names none has no anchor.
    * @param expression - the `select` expression
    * @param parentField - the field (or document) whose element holds the copy-of's output
    * @param namespaceMap - the namespace URI of each prefix used in the expression
@@ -206,9 +207,46 @@ export class CopyOfPlacementService {
     if (CopyOfPlacementService.findEnclosingLoop(owner)) return undefined;
 
     const step = path.steps[path.steps.length - 1];
-    if (!CopyOfPlacementService.isChildNameTest(step)) return undefined;
+    if (CopyOfPlacementService.isChildNameTest(step)) {
+      return CopyOfPlacementService.resolveChildField(step.nodeTest!, parentField, namespaceMap);
+    }
 
-    const { prefix, localName } = step.nodeTest!;
+    if (step.filterExpr && XPathService.isVariableReferenceStep(step)) {
+      // Resolved from `step` alone, not the whole `path`: `extractPathExpression` follows a *leading*
+      // range-variable reference through its binding, which would resolve the wrong thing (or nothing) for
+      // a trailing one, e.g. the `$i` in `/A/Item/$i`. A bare `$i` or a predicated `($i)[1]` both reach
+      // here as `step.filterExpr`, the same resolution `extractLeadingVarRef` already applies when such a
+      // variable or parenthesized variable leads a path instead of trailing one. The `isVariableReferenceStep`
+      // guard rejects every other filterExpr-based step (a function call, or a parenthesized non-variable
+      // path): `extractPathExpression` would still resolve those, correctly, as the real path they name, but
+      // that path isn't the copy-of's own result here — e.g. `(/ns0:Order/ShipTo/string(.))` returns a
+      // string, not a `ShipTo` element, however faithfully `ShipTo` is resolved along the way.
+      const trailingStepPath: PathExprNode = {
+        type: XPathNodeType.PathExpr,
+        range: step.range,
+        isAbsolute: false,
+        isDoubleSlash: false,
+        steps: [step],
+      };
+      const resolved = XPathService.extractPathExpression(trailingStepPath);
+      const lastSegment = resolved?.pathSegments[resolved.pathSegments.length - 1];
+      if (!lastSegment || lastSegment.isAttribute || lastSegment.isWildcard) return undefined;
+      return CopyOfPlacementService.resolveChildField(
+        { prefix: lastSegment.prefix, localName: lastSegment.name },
+        parentField,
+        namespaceMap,
+      );
+    }
+
+    return undefined;
+  }
+
+  private static resolveChildField(
+    nodeTest: { prefix?: string; localName: string },
+    parentField: IParentType,
+    namespaceMap: Record<string, string>,
+  ): IField | undefined {
+    const { prefix, localName } = nodeTest;
     let namespaceURI = '';
     if (prefix) {
       const resolved = namespaceMap[prefix];
@@ -309,12 +347,22 @@ export class CopyOfPlacementService {
     return result.kind === 'child' ? result.field : undefined;
   }
 
+  /**
+   * A `for` select such as `for $i in /A/Title return $i` gives its body the same iteration item as a
+   * plain `/A/Title` select would, so it is read as its `return` path here rather than rejected outright:
+   * `classify`'s own {@link resolvePathField} already resolves `$i` through its binding.
+   */
   private static parseSinglePath(expression: string): PathExprNode | undefined {
     const parsed = XPathService.parse(expression);
     if (parsed.parseErrors.length > 0 || parsed.lexErrors.length > 0) return undefined;
     const expressions = parsed.exprNode?.expressions;
-    if (expressions?.length !== 1 || expressions[0].type !== XPathNodeType.PathExpr) return undefined;
-    return expressions[0];
+    if (expressions?.length !== 1) return undefined;
+    const single = expressions[0];
+    if (single.type === XPathNodeType.PathExpr) return single;
+    if (single.type === XPathNodeType.ForExpr && single.returnExpr.type === XPathNodeType.PathExpr) {
+      return single.returnExpr;
+    }
+    return undefined;
   }
 
   private static isContextItem(path: PathExprNode): boolean {

@@ -347,9 +347,9 @@ describe('MappingService', () => {
       expect(paramForEach.children[0].children).toHaveLength(3);
     });
 
-    it('should handle XPath extractFieldPaths throwing in hasStaleSourceDocument', () => {
+    it('should handle XPath extractReferencedFieldPaths throwing in hasStaleSourceDocument', () => {
       const consoleSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
-      const extractSpy = vi.spyOn(XPathService, 'extractFieldPaths').mockImplementation(() => {
+      const extractSpy = vi.spyOn(XPathService, 'extractReferencedFieldPaths').mockImplementation(() => {
         throw new Error('Unexpected XPath error');
       });
 
@@ -800,9 +800,9 @@ describe('MappingService', () => {
       expect(ifConditionItem.expression).toBe('invalid[[xpath]]syntax');
     });
 
-    it('should handle XPath extractFieldPaths throwing in hasStaleSourceField', () => {
+    it('should handle XPath extractReferencedFieldPaths throwing in hasStaleSourceField', () => {
       const consoleSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
-      const extractSpy = vi.spyOn(XPathService, 'extractFieldPaths').mockImplementation(() => {
+      const extractSpy = vi.spyOn(XPathService, 'extractReferencedFieldPaths').mockImplementation(() => {
         throw new Error('Unexpected XPath error');
       });
 
@@ -956,6 +956,14 @@ describe('MappingService', () => {
         select: '$sourceParam1/ns0:ShipOrder/Item/../ns0:OrderPerson',
         context: '$sourceParam1/ns0:ShipOrder/ns0:OrderPerson',
       },
+      {
+        select: 'for $i in /ns0:ShipOrder/Item return $i/SubItem',
+        context: '/ns0:ShipOrder/Item/SubItem',
+      },
+      {
+        select: 'distinct-values(for $i in /ns0:ShipOrder/Item return $i/SubItem)',
+        context: '/ns0:ShipOrder/Item',
+      },
     ])('should normalize .. in the loop select $select', ({ select, context }) => {
       const siblingForEach = new ForEachItem(itemItem);
       siblingForEach.expression = select;
@@ -964,6 +972,17 @@ describe('MappingService', () => {
       const contextPath = siblingForEach.contextPath!;
       expect(contextPath.isRelative).toBe(false);
       expect(XPathService.toXPathString(contextPath)).toBe(context);
+    });
+
+    it('should resolve contextPath for ForEachGroupItem with a for expression', () => {
+      const groupItem = new ForEachGroupItem(shipOrderItem);
+      groupItem.expression = 'for $i in /ns0:ShipOrder/Item return $i/SubItem';
+      groupItem.groupingExpression = 'Title';
+      shipOrderItem.children = [groupItem];
+
+      const contextPath = groupItem.contextPath!;
+      expect(contextPath.isRelative).toBe(false);
+      expect(XPathService.toXPathString(contextPath)).toBe('/ns0:ShipOrder/Item/SubItem');
     });
 
     describe('a relative loop nested in a $variable loop', () => {
