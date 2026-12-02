@@ -36,8 +36,9 @@ import { CanvasNode, LayoutType } from '../../Canvas/canvas.models';
 import { useCanvasToolbarTarget } from '../../Canvas/hooks/use-canvas-toolbar-target';
 import { CanvasNodeOverlays } from '../../Overlay/CanvasElementOverlays';
 import { useCanvasOverlays } from '../../Overlay/use-canvas-overlays';
+import { isContextMenuKey } from '../ContextMenu/context-menu-key';
 import { NodeContextMenuFn } from '../ContextMenu/NodeContextMenu';
-import { withNodeContextMenu } from '../ContextMenu/withNodeContextMenu';
+import { withNodeContextMenu, WithNodeContextMenuProps } from '../ContextMenu/withNodeContextMenu';
 import { getDropTargetContainerClassNames, GROUP_DRAG_TYPE, NODE_DRAG_TYPE } from '../customComponentUtils';
 import { useGraphLayout } from '../hooks/use-graph-layout.hook';
 import { useNodeValidationText } from '../hooks/use-node-validation-text.hook';
@@ -54,7 +55,7 @@ import {
 
 type DefaultNodeProps = Parameters<typeof DefaultNode>[0];
 
-interface CustomNodeProps extends DefaultNodeProps {
+interface CustomNodeProps extends DefaultNodeProps, Pick<WithNodeContextMenuProps, 'openContextMenuAt'> {
   element: GraphElement<ElementModel, CanvasNode['data']>;
   /** Toggle node collapse / expand */
   onCollapseToggle?: () => void;
@@ -65,7 +66,7 @@ interface CustomNodeInnerProps extends CustomNodeProps {
 }
 
 const CustomNodeInner: FunctionComponent<CustomNodeInnerProps> = observer(
-  ({ element, vizNode, onContextMenu, onCollapseToggle, selected, onSelect }) => {
+  ({ element, vizNode, onContextMenu, openContextMenuAt, onCollapseToggle, selected, onSelect }) => {
     if (!isNode(element)) {
       throw new Error('CustomNodeInner must be used only on Node elements');
     }
@@ -104,20 +105,14 @@ const CustomNodeInner: FunctionComponent<CustomNodeInnerProps> = observer(
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           onSelect?.(event as unknown as React.MouseEvent);
-        } else if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
+        } else if (isContextMenuKey(event)) {
           event.preventDefault();
           // Position the context menu at the bottom-left of the node (keyboard convention)
           const rect = event.currentTarget.getBoundingClientRect?.() ?? { left: 0, bottom: 0 };
-          onContextMenu?.({
-            preventDefault: () => {},
-            stopPropagation: () => {},
-            clientX: rect.left,
-            clientY: rect.bottom,
-            currentTarget: event.currentTarget,
-          } as unknown as React.MouseEvent);
+          openContextMenuAt?.(rect.left, rect.bottom);
         }
       },
-      [onContextMenu, onSelect],
+      [openContextMenuAt, onSelect],
     );
 
     const nodeDragSourceSpec: DragSourceSpec<

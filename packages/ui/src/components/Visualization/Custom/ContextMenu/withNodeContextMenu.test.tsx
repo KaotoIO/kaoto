@@ -1,4 +1,4 @@
-import { action, ContextMenuItem, WithContextMenuProps } from '@patternfly/react-topology';
+import { action, ContextMenuItem } from '@patternfly/react-topology';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FunctionComponent } from 'react';
@@ -6,7 +6,7 @@ import type { Mock } from 'vitest';
 
 import { TopologyElementWrapper } from '../../../../stubs/topology-element-wrapper';
 import { ControllerService } from '../../Canvas/controller.service';
-import { withNodeContextMenu } from './withNodeContextMenu';
+import { withNodeContextMenu, WithNodeContextMenuProps } from './withNodeContextMenu';
 
 describe('withNodeContextMenu', () => {
   const createItem = (id: string, label: string) => (
@@ -17,17 +17,20 @@ describe('withNodeContextMenu', () => {
   const itemA = createItem('item-a', 'Item A');
   const itemB = createItem('item-b', 'Item B');
 
-  interface TargetProps extends WithContextMenuProps {
+  interface TargetProps extends WithNodeContextMenuProps {
     count?: number;
   }
 
-  const Target: FunctionComponent<TargetProps> = ({ onContextMenu, contextMenuOpen, count }) => (
+  const Target: FunctionComponent<TargetProps> = ({ onContextMenu, openContextMenuAt, contextMenuOpen, count }) => (
     <g
       data-testid="target"
       tabIndex={0}
       data-menu-open={String(contextMenuOpen)}
       data-count={count !== undefined ? String(count) : undefined}
       onContextMenu={onContextMenu}
+      onKeyDown={() => {
+        openContextMenuAt?.(10, 20);
+      }}
     />
   );
 
@@ -74,6 +77,18 @@ describe('withNodeContextMenu', () => {
     expect(target).toHaveAttribute('data-menu-open', 'false');
 
     fireEvent.contextMenu(target, { clientX: 10, clientY: 20 });
+
+    expect(await screen.findByTestId('item-a')).toBeInTheDocument();
+    expect(target).toHaveAttribute('data-menu-open', 'true');
+    expect(actions).toHaveBeenCalledTimes(1);
+    expect(actions).toHaveBeenCalledWith(element);
+  });
+
+  it('shows the actions when the menu is opened at a position, like the keyboard does', async () => {
+    const actions = vi.fn().mockReturnValue([itemA]);
+    const { element, target } = renderWithMenu(actions);
+
+    fireEvent.keyDown(target, { key: 'ContextMenu' });
 
     expect(await screen.findByTestId('item-a')).toBeInTheDocument();
     expect(target).toHaveAttribute('data-menu-open', 'true');

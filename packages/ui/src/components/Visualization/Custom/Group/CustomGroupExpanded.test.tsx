@@ -358,7 +358,7 @@ describe('CustomGroupExpanded', () => {
 
   describe('keyboard', () => {
     const renderGroup = async (
-      props: Partial<Pick<React.ComponentProps<typeof CustomGroupExpanded>, 'onSelect' | 'onContextMenu'>>,
+      props: Partial<Pick<React.ComponentProps<typeof CustomGroupExpanded>, 'onSelect' | 'openContextMenuAt'>>,
     ) => {
       const vizNode = createChoiceVizNode({ path: 'route' });
       createController({ vizNode });
@@ -393,25 +393,24 @@ describe('CustomGroupExpanded', () => {
     it.each([
       { name: 'Shift+F10', keyEvent: { key: 'F10', shiftKey: true } },
       { name: 'the ContextMenu key', keyEvent: { key: 'ContextMenu' } },
-    ])('calls onContextMenu when $name is pressed', async ({ keyEvent }) => {
-      const onContextMenu = vi.fn();
-      const group = await renderGroup({ onContextMenu });
+    ])('opens the context menu at the bottom-left of the group when $name is pressed', async ({ keyEvent }) => {
+      const openContextMenuAt = vi.fn();
+      const group = await renderGroup({ openContextMenuAt });
       vi.spyOn(group, 'getBoundingClientRect').mockReturnValue({ left: 12, bottom: 34 } as DOMRect);
 
       expect(fireEvent.keyDown(group, keyEvent)).toBe(false);
 
-      expect(onContextMenu).toHaveBeenCalledTimes(1);
-      expect(onContextMenu.mock.calls[0][0]).toEqual(expect.objectContaining({ clientX: 12, clientY: 34 }));
-      expect(onContextMenu.mock.calls[0][0].currentTarget).toBe(group);
+      expect(openContextMenuAt).toHaveBeenCalledTimes(1);
+      expect(openContextMenuAt).toHaveBeenCalledWith(12, 34);
     });
 
-    it('does not call onContextMenu for F10 without Shift', async () => {
-      const onContextMenu = vi.fn();
-      const group = await renderGroup({ onContextMenu });
+    it('does not open the context menu for F10 without Shift', async () => {
+      const openContextMenuAt = vi.fn();
+      const group = await renderGroup({ openContextMenuAt });
 
       expect(fireEvent.keyDown(group, { key: 'F10' })).toBe(true);
 
-      expect(onContextMenu).not.toHaveBeenCalled();
+      expect(openContextMenuAt).not.toHaveBeenCalled();
     });
   });
 });

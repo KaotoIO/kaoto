@@ -1,5 +1,5 @@
 import { fireEvent, renderHook } from '@testing-library/react';
-import { FunctionComponent, MouseEvent, PropsWithChildren } from 'react';
+import { FunctionComponent, PropsWithChildren } from 'react';
 import type { Mock } from 'vitest';
 
 import { CanvasDefaults } from '../../Canvas/canvas.defaults';
@@ -8,7 +8,7 @@ import { useCanvasContextMenuKey } from './canvas-context-menu-key.hook';
 
 describe('useCanvasContextMenuKey', () => {
   let canvas: HTMLDivElement;
-  let onContextMenu: Mock<(event: MouseEvent) => void>;
+  let openContextMenuAt: Mock<(x: number, y: number) => void>;
 
   const createWrapper = (mainCanvas?: { blocked: boolean }): FunctionComponent<PropsWithChildren> => {
     const Wrapper: FunctionComponent<PropsWithChildren> = ({ children }) => (
@@ -23,7 +23,7 @@ describe('useCanvasContextMenuKey', () => {
     canvas.tabIndex = 0;
     canvas.getBoundingClientRect = () => ({ left: 10, top: 20, right: 0, bottom: 0 }) as DOMRect;
     document.body.appendChild(canvas);
-    onContextMenu = vi.fn();
+    openContextMenuAt = vi.fn();
   });
 
   afterEach(() => {
@@ -36,7 +36,7 @@ describe('useCanvasContextMenuKey', () => {
   ])('opens the menu at the top-left of the canvas when $name is pressed on the canvas', ({ keyEvent }) => {
     renderHook(
       () => {
-        useCanvasContextMenuKey(onContextMenu);
+        useCanvasContextMenuKey(openContextMenuAt);
       },
       { wrapper: createWrapper({ blocked: false }) },
     );
@@ -44,16 +44,14 @@ describe('useCanvasContextMenuKey', () => {
     const wasNotPrevented = fireEvent.keyDown(canvas, keyEvent);
 
     expect(wasNotPrevented).toBe(false);
-    expect(onContextMenu).toHaveBeenCalledTimes(1);
-    expect(onContextMenu).toHaveBeenCalledWith(
-      expect.objectContaining({ clientX: 10, clientY: 20, currentTarget: canvas }),
-    );
+    expect(openContextMenuAt).toHaveBeenCalledTimes(1);
+    expect(openContextMenuAt).toHaveBeenCalledWith(10, 20);
   });
 
   it('ignores F10 without Shift', () => {
     renderHook(
       () => {
-        useCanvasContextMenuKey(onContextMenu);
+        useCanvasContextMenuKey(openContextMenuAt);
       },
       { wrapper: createWrapper({ blocked: false }) },
     );
@@ -61,7 +59,7 @@ describe('useCanvasContextMenuKey', () => {
     const wasNotPrevented = fireEvent.keyDown(canvas, { key: 'F10' });
 
     expect(wasNotPrevented).toBe(true);
-    expect(onContextMenu).not.toHaveBeenCalled();
+    expect(openContextMenuAt).not.toHaveBeenCalled();
   });
 
   it('ignores the key when it is pressed on an element inside the canvas', () => {
@@ -69,7 +67,7 @@ describe('useCanvasContextMenuKey', () => {
     canvas.appendChild(node);
     renderHook(
       () => {
-        useCanvasContextMenuKey(onContextMenu);
+        useCanvasContextMenuKey(openContextMenuAt);
       },
       { wrapper: createWrapper({ blocked: false }) },
     );
@@ -77,13 +75,13 @@ describe('useCanvasContextMenuKey', () => {
     const wasNotPrevented = fireEvent.keyDown(node, { key: 'ContextMenu' });
 
     expect(wasNotPrevented).toBe(true);
-    expect(onContextMenu).not.toHaveBeenCalled();
+    expect(openContextMenuAt).not.toHaveBeenCalled();
   });
 
   it('ignores the key while the canvas is blocked', () => {
     renderHook(
       () => {
-        useCanvasContextMenuKey(onContextMenu);
+        useCanvasContextMenuKey(openContextMenuAt);
       },
       { wrapper: createWrapper({ blocked: true }) },
     );
@@ -91,13 +89,13 @@ describe('useCanvasContextMenuKey', () => {
     const wasNotPrevented = fireEvent.keyDown(canvas, { key: 'ContextMenu' });
 
     expect(wasNotPrevented).toBe(true);
-    expect(onContextMenu).not.toHaveBeenCalled();
+    expect(openContextMenuAt).not.toHaveBeenCalled();
   });
 
   it('ignores the key when the graph is not the one of the main canvas', () => {
     renderHook(
       () => {
-        useCanvasContextMenuKey(onContextMenu);
+        useCanvasContextMenuKey(openContextMenuAt);
       },
       { wrapper: createWrapper(undefined) },
     );
@@ -105,7 +103,7 @@ describe('useCanvasContextMenuKey', () => {
     const wasNotPrevented = fireEvent.keyDown(canvas, { key: 'ContextMenu' });
 
     expect(wasNotPrevented).toBe(true);
-    expect(onContextMenu).not.toHaveBeenCalled();
+    expect(openContextMenuAt).not.toHaveBeenCalled();
   });
 
   it('does nothing when there is no canvas in the document', () => {
@@ -114,7 +112,7 @@ describe('useCanvasContextMenuKey', () => {
     expect(() =>
       renderHook(
         () => {
-          useCanvasContextMenuKey(onContextMenu);
+          useCanvasContextMenuKey(openContextMenuAt);
         },
         { wrapper: createWrapper({ blocked: false }) },
       ),
@@ -135,7 +133,7 @@ describe('useCanvasContextMenuKey', () => {
   it('stops listening when it unmounts', () => {
     const { unmount } = renderHook(
       () => {
-        useCanvasContextMenuKey(onContextMenu);
+        useCanvasContextMenuKey(openContextMenuAt);
       },
       {
         wrapper: createWrapper({ blocked: false }),
@@ -146,6 +144,6 @@ describe('useCanvasContextMenuKey', () => {
     const wasNotPrevented = fireEvent.keyDown(canvas, { key: 'ContextMenu' });
 
     expect(wasNotPrevented).toBe(true);
-    expect(onContextMenu).not.toHaveBeenCalled();
+    expect(openContextMenuAt).not.toHaveBeenCalled();
   });
 });

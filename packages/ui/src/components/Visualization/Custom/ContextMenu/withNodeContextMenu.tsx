@@ -16,6 +16,11 @@ import {
 
 import { CanvasDefaults } from '../../Canvas/canvas.defaults';
 
+export interface WithNodeContextMenuProps extends WithContextMenuProps {
+  /** Opens the menu at the given viewport position, for the keyboard, which has no mouse event to take it from */
+  openContextMenuAt?: (x: number, y: number) => void;
+}
+
 interface OpenMenu {
   /** Increases on every right-click, so each open mounts its own `ContextMenu` */
   id: number;
@@ -110,8 +115,9 @@ const NodeContextMenuPopup: FunctionComponent<NodeContextMenuPopupProps> = ({
 /**
  * Adds a context menu to a canvas node or group, in place of PatternFly's `withContextMenu`.
  *
- * It injects the same `onContextMenu` and `contextMenuOpen` props, with two differences that keep the menu's DOM
- * stable while it is open (KaotoIO/kaoto#3529):
+ * It injects the same `onContextMenu` and `contextMenuOpen` props, plus `openContextMenuAt` for opening the menu
+ * from the keyboard, where there is no mouse event to take the position from. There are two differences with
+ * PatternFly's HOC that keep the menu's DOM stable while it is open (KaotoIO/kaoto#3529):
  * - the actions are built synchronously in the render that opens the menu, instead of after a promise, so the menu
  *   never swaps a spinner for the items and PatternFly never remounts it;
  * - every right-click gets its own menu instance, so a right-click while a menu is already open removes the previous
@@ -119,25 +125,32 @@ const NodeContextMenuPopup: FunctionComponent<NodeContextMenuPopupProps> = ({
  */
 export const withNodeContextMenu =
   <E extends GraphElement>(actions: (element: E) => ReactElement[]) =>
-  <P extends WithContextMenuProps>(WrappedComponent: ComponentType<P>) => {
-    const Component: FunctionComponent<Omit<P, keyof WithContextMenuProps>> = (props) => {
+  <P extends WithNodeContextMenuProps>(WrappedComponent: ComponentType<P>) => {
+    const Component: FunctionComponent<Omit<P, keyof WithNodeContextMenuProps>> = (props) => {
       const element = useContext(ElementContext) as E;
       const [menu, setMenu] = useState<OpenMenu | null>(null);
       /** Counts every open, independently of the close that a `mousedown` may queue in the same event batch */
       const openCount = useRef(0);
 
-      const onContextMenu = useCallback(
-        (event: MouseEvent) => {
-          event.preventDefault();
-          event.stopPropagation();
+      const openContextMenuAt = useCallback(
+        (x: number, y: number) => {
           openCount.current += 1;
           setMenu({
             id: openCount.current,
-            reference: { x: event.clientX, y: event.clientY },
+            reference: { x, y },
             data: element.getData(),
           });
         },
         [element],
+      );
+
+      const onContextMenu = useCallback(
+        (event: MouseEvent) => {
+          event.preventDefault();
+          event.stopPropagation();
+          openContextMenuAt(event.clientX, event.clientY);
+        },
+        [openContextMenuAt],
       );
 
       const onRequestClose = useCallback(() => {
@@ -157,7 +170,12 @@ export const withNodeContextMenu =
 
       return (
         <>
-          <WrappedComponent {...(props as P)} onContextMenu={onContextMenu} contextMenuOpen={menu !== null} />
+          <WrappedComponent
+            {...(props as P)}
+            onContextMenu={onContextMenu}
+            openContextMenuAt={openContextMenuAt}
+            contextMenuOpen={menu !== null}
+          />
           {menu !== null && items !== null && (
             <NodeContextMenuPopup key={menu.id} reference={menu.reference} onRequestClose={onRequestClose}>
               {items}

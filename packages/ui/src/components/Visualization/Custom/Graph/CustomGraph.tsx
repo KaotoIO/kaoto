@@ -14,7 +14,7 @@ import {
 import { IDataTestID } from '../../../../models';
 import { CanvasToolbarProvider } from '../../../../providers/canvas-toolbar.provider';
 import { CanvasToolbar } from '../../Canvas/CanvasToolbar/CanvasToolbar';
-import { withNodeContextMenu } from '../ContextMenu/withNodeContextMenu';
+import { withNodeContextMenu, WithNodeContextMenuProps } from '../ContextMenu/withNodeContextMenu';
 import { useCanvasContextMenuKey } from '../hooks/canvas-context-menu-key.hook';
 import { withCustomPanZoom } from './customUsePanZoom';
 import { ItemPasteEntity } from './ItemPasteEntity';
@@ -65,11 +65,13 @@ export const GraphContextMenuFn = ({
 
 const PanZoomGraphComponent = withCustomPanZoom({ enableSpacebarPanning: true })(GraphComponent);
 
-/** Only the wrapped component gets `onContextMenu` from `withNodeContextMenu`, so the hook has to be called here */
-const KeyboardContextMenuGraphComponent: FunctionComponent<ComponentProps<typeof PanZoomGraphComponent>> = (props) => {
-  useCanvasContextMenuKey(props.onContextMenu);
+/** Only the wrapped component gets `openContextMenuAt` from `withNodeContextMenu`, so the hook has to be called here */
+const KeyboardContextMenuGraphComponent: FunctionComponent<
+  ComponentProps<typeof PanZoomGraphComponent> & Pick<WithNodeContextMenuProps, 'openContextMenuAt'>
+> = ({ openContextMenuAt, ...graphProps }) => {
+  useCanvasContextMenuKey(openContextMenuAt);
 
-  return <PanZoomGraphComponent {...props} />;
+  return <PanZoomGraphComponent {...graphProps} />;
 };
 
 const GraphMenuContext = createContext<GraphContextMenuOptions>({ entityContextMenuFn: () => [] });
