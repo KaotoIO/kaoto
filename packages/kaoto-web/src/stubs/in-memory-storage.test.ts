@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { describeFilesStorage } from './files-storage-contract';
+import { describeFilesStorage } from '../test/files-storage-contract';
 import { InMemoryStorage } from './in-memory-storage';
 
 describeFilesStorage('InMemoryStorage', () => new InMemoryStorage());

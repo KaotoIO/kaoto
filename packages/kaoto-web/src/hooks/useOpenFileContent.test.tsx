@@ -8,7 +8,7 @@ import { OpenFile } from '../pages/Project/editors/open-file';
 import { fileUrl } from '../routes/file-url';
 import { FilesUiStoreProvider } from '../store/files/FilesUiStoreProvider';
 import { useFilesUiStoreApi } from '../store/files/use-files-ui-store';
-import { InMemoryStorage } from '../test/in-memory-storage';
+import { InMemoryStorage } from '../stubs/in-memory-storage';
 import { useOpenFile } from './useOpenFile';
 import { useOpenFileContent } from './useOpenFileContent';
 

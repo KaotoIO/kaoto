@@ -127,7 +127,8 @@ packages/kaoto-web/
 │   ├── layouts/           # Page layout components
 │   ├── pages/             # Page components
 │   ├── routes/            # Routing configuration
-│   ├── test/              # Test utilities and setup
+│   ├── stubs/             # Test fixtures and fakes (sample files, in-memory storage, Monaco and canvas stand-ins)
+│   ├── test/              # Other test helpers (IndexedDB reset, Virtuoso viewport, storage contract)
 │   ├── types/             # TypeScript type definitions
 │   ├── utils/             # Utility functions
 │   ├── main.tsx           # Application entry point

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { InMemoryStorage } from '../../test/in-memory-storage';
+import { InMemoryStorage } from '../../stubs/in-memory-storage';
 import { FilesUiStoreProvider } from './FilesUiStoreProvider';
 import { useFilesUiStore, useFilesUiStoreApi } from './use-files-ui-store';
 

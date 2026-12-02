@@ -7,7 +7,7 @@ import { OpenFile } from '../pages/Project/editors/open-file';
 import { TextFileDocument, textFileUri } from '../pages/Project/editors/text-file-document';
 import { FilesUiStoreProvider } from '../store/files/FilesUiStoreProvider';
 import { useFilesUiStoreApi } from '../store/files/use-files-ui-store';
-import { InMemoryStorage } from '../test/in-memory-storage';
+import { InMemoryStorage } from '../stubs/in-memory-storage';
 import { useTextFileDocument } from './useTextFileDocument';
 
 const CONTENTS: Record<string, string> = { 'resources/schema.json': '{}', 'resources/notes.txt': 'notes' };

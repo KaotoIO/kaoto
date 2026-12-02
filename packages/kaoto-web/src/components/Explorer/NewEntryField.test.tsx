@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 
 import { indexedDbFilesStorage } from '../../services/files/indexed-db-files-storage';
-import { storedFiles, storedFolders, storeTestFiles, withFiles } from '../../test/files';
+import { storedFiles, storedFolders, storeTestFiles, withFiles } from '../../stubs/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
 import { NewEntryField, NewEntryKind } from './NewEntryField';
 

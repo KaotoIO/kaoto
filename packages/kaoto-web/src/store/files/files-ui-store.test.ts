@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { InMemoryStorage } from '../../test/in-memory-storage';
+import { InMemoryStorage } from '../../stubs/in-memory-storage';
 import { FileEntry, FilesState } from './files-ui-state';
 import { createFilesUiStore } from './files-ui-store';
 

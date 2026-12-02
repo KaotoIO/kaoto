@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { useRuntimeContext } from '../hooks/useRuntimeContext';
 import { useFilesUiStore } from '../store/files/use-files-ui-store';
-import { storeTestFiles } from '../test/files';
+import { storeTestFiles } from '../stubs/files';
 import { resetTestIndexedDB } from '../test/indexed-db';
 import { ProjectLayout } from './ProjectLayout';
 

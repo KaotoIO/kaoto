@@ -15,7 +15,7 @@ import {
   storeTestFiles,
   TEST_FILES,
   withFiles,
-} from '../../test/files';
+} from '../../stubs/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
 import { VirtuosoTestViewport } from '../../test/virtuoso';
 import { buildTree } from './build-tree';

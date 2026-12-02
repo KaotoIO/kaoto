@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
 import { fileUrl } from '../../routes/file-url';
-import { storedFiles, storeTestFiles, withFiles } from '../../test/files';
+import { storedFiles, storeTestFiles, withFiles } from '../../stubs/files';
 import { resetTestIndexedDB } from '../../test/indexed-db';
 import { CreateFileModal } from './CreateFileModal';
 

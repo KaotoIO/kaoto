@@ -9,9 +9,9 @@ import { IntegrationHeaderContext, ViewMode } from '../../providers/integration-
 import { fileUrl } from '../../routes/file-url';
 import { indexedDbFilesStorage } from '../../services/files/indexed-db-files-storage';
 import { useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
-import { pathOf, storedFiles, storeTestFiles, TEST_FILES, withFiles } from '../../test/files';
+import { pathOf, storedFiles, storeTestFiles, TEST_FILES, withFiles } from '../../stubs/files';
+import { stubRouteVisualization } from '../../stubs/route-visualization-stub';
 import { resetTestIndexedDB } from '../../test/indexed-db';
-import { stubRouteVisualization } from '../../test/route-visualization-stub';
 import IntegrationShell from './IntegrationShell';
 
 let routeVisualization: ReturnType<typeof stubRouteVisualization>;
