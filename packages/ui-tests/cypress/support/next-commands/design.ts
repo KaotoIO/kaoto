@@ -226,10 +226,73 @@ Cypress.Commands.add('checkLightMode', () => {
   cy.get('html').should('not.have.class', 'pf-v6-theme-dark');
 });
 
+/**
+ * Drags from one element to another with mouse events dispatched at the elements themselves.
+ *
+ * `cypress-real-events` synthesises trusted pointer events through the Chrome debugger protocol,
+ * which Firefox has no equivalent of:
+ * https://github.com/dmtrKovalenko/cypress-real-events?tab=readme-ov-file#requirements
+ * The canvas drag is d3-drag, which filters a gesture on `event.button` and never looks at
+ * `isTrusted`, so ordinary `MouseEvent`s drive it just as well. They do have to carry `view`: when a
+ * gesture starts, d3 registers that gesture's `mousemove` and `mouseup` listeners on `event.view`,
+ * and a `MouseEvent` without one leaves them nowhere to go.
+ */
+const dragWithDispatchedMouseEvents = (sourceSelector: string, targetSelector: string) => {
+  cy.get(sourceSelector).should('exist');
+  cy.get(targetSelector).should('exist');
+
+  cy.window().then((win) => {
+    const source = win.document.querySelector(sourceSelector);
+    const target = win.document.querySelector(targetSelector);
+    if (!source || !target) {
+      throw new Error(`Drag needs both "${sourceSelector}" and "${targetSelector}" to be present.`);
+    }
+
+    const centreOf = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    };
+    const from = centreOf(source);
+    const to = centreOf(target);
+
+    const fire = (type: string, onto: EventTarget, x: number, y: number) =>
+      onto.dispatchEvent(
+        new win.MouseEvent(type, {
+          view: win,
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: type === 'mouseup' ? 0 : 1,
+          clientX: x,
+          clientY: y,
+        }),
+      );
+
+    fire('mousedown', source, from.x, from.y);
+
+    // Step across rather than jump, so the drop target sees the pointer arrive as it would from a
+    // real pointer.
+    const steps = 12;
+    for (let step = 1; step <= steps; step++) {
+      fire('mousemove', win, from.x + ((to.x - from.x) * step) / steps, from.y + ((to.y - from.y) * step) / steps);
+    }
+
+    fire('mouseup', win, to.x, to.y);
+  });
+};
+
 Cypress.Commands.add('DnDOnNode', (sourceNodeName: string, targetNodeName: string) => {
   cy.wait(1000); // Wait for graph to load and stabilize before performing DnD
-  const sourceNode = cy.get(`[data-testid="${sourceNodeName}"]`);
-  const targetNode = cy.get(`[data-testid="${targetNodeName}"]`);
+  const sourceSelector = `[data-testid="${sourceNodeName}"]`;
+  const targetSelector = `[data-testid="${targetNodeName}"]`;
+
+  if (Cypress.browser.name === 'firefox') {
+    dragWithDispatchedMouseEvents(sourceSelector, targetSelector);
+    return;
+  }
+
+  const sourceNode = cy.get(sourceSelector);
+  const targetNode = cy.get(targetSelector);
 
   // Rounded group-header corners can hit the parent route instead of the drag handle.
   sourceNode.realMouseDown({ button: 'left', position: 'center' }).realMouseMove(10, 0, { position: 'center' });
@@ -238,8 +301,16 @@ Cypress.Commands.add('DnDOnNode', (sourceNodeName: string, targetNodeName: strin
 
 Cypress.Commands.add('DnDOnEdge', (sourceNodeName: string, targetEdgeName: string) => {
   cy.wait(1000); // Wait for graph to load and stabilize before performing DnD
-  const sourceNode = cy.get(`[data-testid="${sourceNodeName}"]`);
-  const targetEdge = cy.get(`[data-id="${targetEdgeName}"]`);
+  const sourceSelector = `[data-testid="${sourceNodeName}"]`;
+  const targetSelector = `[data-id="${targetEdgeName}"]`;
+
+  if (Cypress.browser.name === 'firefox') {
+    dragWithDispatchedMouseEvents(sourceSelector, targetSelector);
+    return;
+  }
+
+  const sourceNode = cy.get(sourceSelector);
+  const targetEdge = cy.get(targetSelector);
 
   // Rounded group-header corners can hit the parent route instead of the drag handle.
   sourceNode.realMouseDown({ button: 'left', position: 'center' }).realMouseMove(10, 0, { position: 'center' });

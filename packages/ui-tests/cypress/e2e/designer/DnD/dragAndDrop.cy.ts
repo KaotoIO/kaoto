@@ -5,8 +5,7 @@ describe('Canvas nodes Drag and Drop', () => {
     cy.openHomePage();
   });
 
-  // FF not supported - https://github.com/dmtrKovalenko/cypress-real-events?tab=readme-ov-file#requirements
-  it('D&D - basic drag and drop on edge', { browser: '!firefox' }, () => {
+  it('D&D - basic drag and drop on edge', () => {
     cy.uploadFixture('flows/camelRoute/basic.yaml');
     cy.openDesignPage();
     cy.DnDOnEdge('route.from.steps.0.setHeader', 'camel-route|route.from.steps.1.marshal >>> route.from.steps.2.to');
@@ -16,7 +15,7 @@ describe('Canvas nodes Drag and Drop', () => {
     cy.compareFileWithMonacoEditor('flows/camelRoute/basic-updated.yaml');
   });
 
-  it('D&D - basic drag and drop on Node', { browser: '!firefox' }, () => {
+  it('D&D - basic drag and drop on Node', () => {
     cy.uploadFixture('flows/camelRoute/basic.yaml');
     cy.openDesignPage();
     cy.DnDOnNode('route.from.steps.0.setHeader', 'camel-route|route.from.steps.3.placeholder');
@@ -26,7 +25,7 @@ describe('Canvas nodes Drag and Drop', () => {
     cy.compareFileWithMonacoEditor('flows/camelRoute/basic-updated2.yaml');
   });
 
-  it('D&D - drag and drop with node fields configured', { browser: '!firefox' }, () => {
+  it('D&D - drag and drop with node fields configured', () => {
     cy.uploadFixture('flows/camelRoute/basic.yaml');
     cy.openDesignPage();
 
@@ -44,7 +43,7 @@ describe('Canvas nodes Drag and Drop', () => {
     cy.compareFileWithMonacoEditor('flows/camelRoute/basic-configured-updated.yaml');
   });
 
-  it('D&D - drag and drop on Edge between two routes', { browser: '!firefox' }, () => {
+  it('D&D - drag and drop on Edge between two routes', () => {
     cy.uploadFixture('flows/camelRoute/multiflowDnD.yaml');
     cy.openDesignPage();
 
@@ -55,7 +54,7 @@ describe('Canvas nodes Drag and Drop', () => {
     cy.compareFileWithMonacoEditor('flows/camelRoute/multiflowDnD-updated.yaml');
   });
 
-  it('D&D - drag and drop with choice', { browser: '!firefox' }, () => {
+  it('D&D - drag and drop with choice', () => {
     cy.uploadFixture('flows/camelRoute/complex.yaml');
     cy.openDesignPage();
 
@@ -69,7 +68,7 @@ describe('Canvas nodes Drag and Drop', () => {
     cy.compareFileWithMonacoEditor('flows/camelRoute/complex-dnd.yaml');
   });
 
-  it('D&D - drag and drop on placeholder nodes between two routes', { browser: '!firefox' }, () => {
+  it('D&D - drag and drop on placeholder nodes between two routes', () => {
     cy.uploadFixture('flows/camelRoute/multiflowDnD.yaml');
     cy.openDesignPage();
 
@@ -80,7 +79,7 @@ describe('Canvas nodes Drag and Drop', () => {
     cy.compareFileWithMonacoEditor('flows/camelRoute/multiflowDnD-updated2.yaml');
   });
 
-  it('D&D - drag when container onto another when (cross-route)', { browser: '!firefox' }, () => {
+  it('D&D - drag when container onto another when (cross-route)', () => {
     cy.uploadFixture('flows/camelRoute/complexMultiFlow.yaml');
     cy.openDesignPage();
 
@@ -91,7 +90,7 @@ describe('Canvas nodes Drag and Drop', () => {
     cy.compareFileWithMonacoEditor('flows/camelRoute/complexMultiFlow-when-moved.yaml');
   });
 
-  it('D&D - drag doTry container onto edge', { browser: '!firefox' }, () => {
+  it('D&D - drag doTry container onto edge', () => {
     cy.uploadFixture('flows/camelRoute/doTry.yaml');
     cy.openDesignPage();
 
