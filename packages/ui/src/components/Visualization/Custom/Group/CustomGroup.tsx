@@ -3,13 +3,13 @@ import { FunctionComponent } from 'react';
 
 import { CanvasNode } from '../../Canvas/canvas.models';
 import { NodeContextMenuFn } from '../ContextMenu/NodeContextMenu';
-import { withNodeContextMenu } from '../ContextMenu/withNodeContextMenu';
+import { withNodeContextMenu, WithNodeContextMenuProps } from '../ContextMenu/withNodeContextMenu';
 import { useCollapseStep } from '../hooks/collapse-step.hook';
 import { CustomNodeWithSelection } from '../Node/CustomNode';
 import { CustomGroupExpanded } from './CustomGroupExpanded';
 
 type IDefaultGroup = Parameters<typeof DefaultGroup>[0];
-interface ICustomGroup extends IDefaultGroup {
+interface ICustomGroup extends IDefaultGroup, Pick<WithNodeContextMenuProps, 'openContextMenuAt'> {
   element: GraphElement<CanvasNode, CanvasNode['data']>;
 }
 

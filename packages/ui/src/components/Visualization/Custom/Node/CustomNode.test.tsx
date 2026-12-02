@@ -32,7 +32,7 @@ describe('CustomNode', () => {
     selected?: boolean;
     withSelection?: boolean;
     onSelect?: () => void;
-    onContextMenu?: () => void;
+    openContextMenuAt?: () => void;
     description?: string;
   }) => {
     const vizNode = createVisualizationNode('route.from.steps.0.log', {
@@ -61,7 +61,7 @@ describe('CustomNode', () => {
             element={element}
             selected={props?.selected}
             onSelect={props?.onSelect}
-            onContextMenu={props?.onContextMenu}
+            openContextMenuAt={props?.openContextMenuAt}
           />
         </TopologyElementWrapper>
       </Provider>,
@@ -201,12 +201,12 @@ describe('CustomNode', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
-  it('should call onContextMenu when Shift+F10 is pressed', async () => {
-    const onContextMenu = vi.fn();
-    await renderCustomNode({ onContextMenu, description: 'Log step' });
+  it('should call openContextMenuAt when Shift+F10 is pressed', async () => {
+    const openContextMenuAt = vi.fn();
+    await renderCustomNode({ openContextMenuAt, description: 'Log step' });
 
     const nodeG = screen.getByTestId('custom-node__route.from.steps.0.log').closest('g')!;
     fireEvent.keyDown(nodeG, { key: 'F10', shiftKey: true });
-    expect(onContextMenu).toHaveBeenCalledTimes(1);
+    expect(openContextMenuAt).toHaveBeenCalledTimes(1);
   });
 });

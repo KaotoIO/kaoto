@@ -1,7 +1,9 @@
-import { MouseEvent, useContext, useEffect } from 'react';
+import { useContext, useEffect } from 'react';
 
 import { CanvasDefaults } from '../../Canvas/canvas.defaults';
 import { MainCanvasContext } from '../../Canvas/main-canvas.context';
+import { isContextMenuKey } from '../ContextMenu/context-menu-key';
+import { WithNodeContextMenuProps } from '../ContextMenu/withNodeContextMenu';
 
 /**
  * Opens the canvas context menu with Shift+F10 or the ContextMenu key while the canvas itself has the focus,
@@ -9,9 +11,9 @@ import { MainCanvasContext } from '../../Canvas/main-canvas.context';
  *
  * The canvas root is an ancestor of the graph's SVG, so the listener is attached to it directly.
  *
- * @param onContextMenu the handler that opens the menu, as injected by `withNodeContextMenu`
+ * @param openContextMenuAt the function that opens the menu, as injected by `withNodeContextMenu`
  */
-export const useCanvasContextMenuKey = (onContextMenu: ((event: MouseEvent) => void) | undefined) => {
+export const useCanvasContextMenuKey = (openContextMenuAt: WithNodeContextMenuProps['openContextMenuAt']) => {
   const mainCanvas = useContext(MainCanvasContext);
   const isMainCanvas = mainCanvas !== undefined;
   const isBlocked = mainCanvas?.blocked ?? false;
@@ -34,19 +36,12 @@ export const useCanvasContextMenuKey = (onContextMenu: ((event: MouseEvent) => v
       if (!canvas) return;
 
       const handleKeyDown = (event: KeyboardEvent) => {
-        const isContextMenuKey = (event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu';
-        if (!isContextMenuKey || event.target !== canvas) return;
+        if (!isContextMenuKey(event) || event.target !== canvas) return;
 
         event.preventDefault();
         // Position the context menu at the top-left of the canvas
         const rect = canvas.getBoundingClientRect();
-        onContextMenu?.({
-          preventDefault: () => {},
-          stopPropagation: () => {},
-          clientX: rect.left,
-          clientY: rect.top,
-          currentTarget: canvas,
-        } as unknown as MouseEvent);
+        openContextMenuAt?.(rect.left, rect.top);
       };
 
       canvas.addEventListener('keydown', handleKeyDown);
@@ -54,6 +49,6 @@ export const useCanvasContextMenuKey = (onContextMenu: ((event: MouseEvent) => v
         canvas.removeEventListener('keydown', handleKeyDown);
       };
     },
-    [isBlocked, isMainCanvas, onContextMenu],
+    [isBlocked, isMainCanvas, openContextMenuAt],
   );
 };
