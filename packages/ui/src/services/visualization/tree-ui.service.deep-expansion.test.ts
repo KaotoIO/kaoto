@@ -935,4 +935,49 @@ describe('TreeUIService — deep expansion preservation (issue #3811)', () => {
     expect(store.isExpanded(documentId, l3.path)).toBe(true);
     expect(store.isExpanded(documentId, l4.path)).toBe(true);
   });
+
+  /**
+   * Regression test for one cause of #4129. A mapping created on a branch while the document already had a mapping
+   * elsewhere collapsed the new row's subtree up to a parent: the old paths of the created rows were rebuilt from the
+   * schema and so missed the mapping id in the segment of the already mapped root row, and the expansion keys under
+   * them were dropped.
+   */
+  it('should keep the rows of a new mapping expanded when the document already has a mapping elsewhere', () => {
+    const targetDoc = createWideDeepTargetDoc();
+    let mappingTree = new MappingTree(targetDoc.documentType, targetDoc.documentId, DocumentDefinitionType.XML_SCHEMA);
+    // An existing mapping elsewhere in the document makes the root row a FieldItem.
+    const wideDeepItem = MappingService.createFieldItem(mappingTree, findField(targetDoc, 'WideDeep'));
+    const wideItem = MappingService.createFieldItem(wideDeepItem, findField(wideDeepItem.field, 'wide_01'));
+    const wideLeafItem = MappingService.createFieldItem(wideItem, findField(wideItem.field, 'w01_c01'));
+    wideLeafItem.children.push(MappingService.createValueOfSelector(wideLeafItem));
+
+    const tree1 = TreeUIService.createTree(new TargetDocumentNodeData(targetDoc, mappingTree));
+    const documentId = tree1.documentNodeId;
+    const store = useDocumentTreeStore.getState();
+    const collapsedSibling = parseChild(tree1.contentRoots[0], 'wide_02');
+    TreeUIService.toggleNode(documentId, collapsedSibling.path);
+    expect(store.isExpanded(documentId, collapsedSibling.path)).toBe(false);
+    // L2 lies below the parse frontier, so a dropped key is not masked by the default of a parsed row.
+    expect(parseChild(parseChild(tree1.contentRoots[0], 'deep_chain'), 'L2').isParsed).toBe(false);
+    const l4 = expandChain(tree1, ['deep_chain', 'L2', 'L3', 'L4']);
+
+    // Double-clicking the leaf applies a value-of, which creates the field items of the whole branch above it.
+    const l5Leaf = parseChild(l4, 'L5leaf');
+    MappingActionService.applyValueOfSelector(l5Leaf.nodeData as TargetFieldNodeData);
+    mappingTree = refreshTargetMappingTree(mappingTree, targetDoc);
+    const tree2 = TreeUIService.createTree(new TargetDocumentNodeData(targetDoc, mappingTree));
+
+    const deepChain = parseChild(tree2.contentRoots[0], 'deep_chain');
+    const l2Row = parseChild(deepChain, 'L2');
+    const l3Row = parseChild(l2Row, 'L3');
+    const l4Row = parseChild(l3Row, 'L4');
+    const expansion = useDocumentTreeStore.getState().expansionState[documentId];
+    expect(expansion[deepChain.path]).toBe(true);
+    expect(expansion[l2Row.path]).toBe(true);
+    expect(expansion[l3Row.path]).toBe(true);
+    expect(expansion[l4Row.path]).toBe(true);
+    expect(expansion[parseChild(tree2.contentRoots[0], 'wide_02').path]).toBe(false);
+    const visiblePaths = new Set(tree2.flatten(expansion).map(({ path }) => path));
+    expect(visiblePaths.has(parseChild(l4Row, 'L5leaf').path)).toBe(true);
+  });
 });
