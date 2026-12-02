@@ -1,7 +1,7 @@
 import { DocumentDefinition, DocumentDefinitionType, DocumentType } from '../../models/datamapper/document';
 import { FieldItem, MappingTree } from '../../models/datamapper/mapping';
 import { IFieldSubstituteInfo, Types } from '../../models/datamapper/types';
-import { getChoiceWithNamedTypesXsd } from '../../stubs/datamapper/data-mapper';
+import { getChoiceWithNamedTypesXsd, getFieldSubstitutionXsd } from '../../stubs/datamapper/data-mapper';
 import { XmlSchemaCollection } from '../../xml-schema-ts';
 import { QName } from '../../xml-schema-ts/QName';
 import { FieldOverrideService } from '../document/field-override.service';
@@ -376,6 +376,36 @@ describe('FieldCandidateService', () => {
       const inline = detailed.candidates.find((c) => c.label === 'Inline');
       expect(inline?.typeLabel).toBe(Types.Container);
       expect(inline?.children).toEqual([{ name: 'value', typeLabel: 'xs:string' }]);
+    });
+
+    it('should extract abstract substitute details when withDetails is true and skip them in cheap path', () => {
+      const NS_SUBSTITUTION = 'http://www.example.com/SUBSTITUTION';
+      const definition = new DocumentDefinition(
+        DocumentType.TARGET_BODY,
+        DocumentDefinitionType.XML_SCHEMA,
+        'test-doc',
+        { 'FieldSubstitution.xsd': getFieldSubstitutionXsd() },
+        { namespaceUri: NS_SUBSTITUTION, name: 'Zoo' },
+      );
+      const doc = XmlSchemaDocumentService.createXmlSchemaDocument(definition).document!;
+      const zoo = doc.fields[0];
+      const namespaceMap = { sub: NS_SUBSTITUTION, xs: 'http://www.w3.org/2001/XMLSchema' };
+
+      // Cheap path (default withDetails = false)
+      const cheap = FieldCandidateService.computeAddFieldCandidates(zoo.fields, namespaceMap);
+      const cheapDog = cheap.candidates.find((c) => c.label === 'Dog');
+      expect(cheapDog).toBeDefined();
+      expect(cheapDog?.typeLabel).toBeUndefined();
+      expect(cheapDog?.children).toBeUndefined();
+
+      // Modal path (withDetails = true)
+      const detailed = FieldCandidateService.computeAddFieldCandidates(zoo.fields, namespaceMap, [], false, true);
+      const detailedDog = detailed.candidates.find((c) => c.label === 'Dog');
+      expect(detailedDog?.typeLabel).toBe('sub:Dog_t');
+      expect(detailedDog?.children).toEqual([
+        { name: 'name', typeLabel: 'xs:string' },
+        { name: 'breed', typeLabel: 'xs:string' },
+      ]);
     });
   });
 });

@@ -104,7 +104,11 @@ export class ChoiceFieldService extends WrapperBaseService {
       : field.displayName || field.name;
   }
 
-  /** Converts a schema field into an {@link IWrapperCandidate} for inline menus and the selection modal. */
+  /**
+   * Converts a schema field into an {@link IWrapperCandidate} for inline menus and the selection modal.
+   * @param withDetails Also build the details pane data (`typeLabel`, `description`, `children`). Off by default:
+   * only the open selection modal shows it, and building it resolves named-type fragments.
+   */
   static fieldToCandidate(
     field: IField,
     key: string,
@@ -129,6 +133,9 @@ export class ChoiceFieldService extends WrapperBaseService {
    * Abstract-in-choice dissolution ensures users pick a concrete type directly
    * without navigating through the intermediate abstract element. On confirm,
    * both `selectedMemberIndex` and `selectedMemberQName` are set in one action.
+   *
+   * @param withDetails Also build the details pane data for each candidate. Off by default; pass `true` only while
+   * the selection modal is open.
    */
   static dissolveChoiceMembers(
     members: IField[],

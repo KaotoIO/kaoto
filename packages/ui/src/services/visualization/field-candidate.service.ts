@@ -24,6 +24,11 @@ interface CandidateEntry {
  * resolving the selected `memberIndex` back to the schema field.
  */
 export class FieldCandidateService extends WrapperBaseService {
+  /**
+   * @param withDetails Also build the details pane data (`typeLabel`, `description`, `children`) for each
+   * candidate. Off by default: the "Add field" `isDisabled` check only counts candidates, and building the
+   * details resolves named-type fragments. Pass `true` only while the "Add field" modal is open.
+   */
   static computeAddFieldCandidates(
     schemaFields: IField[],
     namespaceMap: Record<string, string>,

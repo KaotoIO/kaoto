@@ -31,10 +31,10 @@ export interface WrapperSelectionModalProps {
 }
 
 /**
- * Unified candidate selector modal for both abstract and choice wrapper fields.
- * Labels adapt via props: abstract uses "Select substitute", choice uses "Select member".
- * Candidates are pre-dissolved by the caller — dissolution logic lives in {@link dissolveChoiceMembers}
- * and {@link buildAbstractCandidates} in `menu-utils.ts`.
+ * Unified candidate selector modal for choice members ("Select member"), abstract substitutions
+ * ("Select substitute"), and instruction "Add field" pickers. Candidates and their details are prepared
+ * by the caller (e.g. {@link ChoiceFieldService.buildChoiceCandidates},
+ * {@link AbstractFieldService.buildAbstractCandidates}, and {@link FieldCandidateService.computeAddFieldCandidates}).
  */
 export const WrapperSelectionModal: FunctionComponent<WrapperSelectionModalProps> = ({
   isOpen,
@@ -181,6 +181,13 @@ const CandidateDetails: FunctionComponent<{ candidate?: IWrapperCandidate }> = (
 
   const children = candidate.children ?? [];
   const hasChildren = children.length > 0;
+  const childKeyCounts = new Map<string, number>();
+  const keyedChildren = children.map((child) => {
+    const base = `${child.name}:${child.typeLabel}`;
+    const count = (childKeyCounts.get(base) ?? 0) + 1;
+    childKeyCounts.set(base, count);
+    return { child, key: count === 1 ? base : `${base}#${count}` };
+  });
 
   return (
     <div className="wrapper-selection-modal__details">
@@ -197,8 +204,8 @@ const CandidateDetails: FunctionComponent<{ candidate?: IWrapperCandidate }> = (
             Fields
           </Title>
           <ul className="wrapper-selection-modal__details-fields" aria-label={`Fields of ${candidate.label}`}>
-            {children.map((child, index) => (
-              <li key={`${index}-${child.name}`} className="wrapper-selection-modal__details-field">
+            {keyedChildren.map(({ child, key }) => (
+              <li key={key} className="wrapper-selection-modal__details-field">
                 <span>{child.name}</span>
                 <Label isCompact>{child.typeLabel}</Label>
               </li>

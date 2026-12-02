@@ -8,6 +8,7 @@ import { FieldOverrideService } from '../document/field-override.service';
 import { MappingService } from '../mapping/mapping.service';
 import { formatQNameWithPrefix } from '../namespace-util';
 import { MappingActionService } from './mapping-action.service';
+import { VisualizationService } from './visualization.service';
 
 /**
  * Shared base for {@link AbstractFieldService}, {@link ChoiceFieldService},
@@ -20,7 +21,8 @@ export class WrapperBaseService {
   protected static readonly INLINE_CHOICE_LIMIT = 10;
 
   /**
-   * Builds the details the selection modal shows for a candidate: qualified type name, description and direct children.
+   * Builds the details the selection modal shows for a candidate: qualified type name, description and children
+   * (see {@link IWrapperCandidate.children}).
    * Members with a named type or a global element ref have no `fields` until their tree node is expanded, so the
    * children behind `namedTypeFragmentRefs` are read through {@link DocumentUtilService.collectTypeFragments}, which
    * does not change the field or the document.
@@ -57,6 +59,7 @@ export class WrapperBaseService {
   }
 
   private static formatChildName(field: IField): string {
+    if (field.wrapperKind === 'choice') return VisualizationService.getChoiceMemberLabel(field);
     const rawName = field.displayName || field.name;
     if (field.isAttribute && !rawName.startsWith('@')) {
       return `@${rawName}`;
@@ -64,16 +67,11 @@ export class WrapperBaseService {
     return rawName;
   }
 
-  private static dissolveCompositorWrappers(fields: IField[]): IField[] {
+  private static dissolveSequenceWrappers(fields: IField[]): IField[] {
     const result: IField[] = [];
     for (const field of fields) {
-      if (field.wrapperKind === 'sequence' || field.wrapperKind === 'choice') {
-        const nestedUnresolved =
-          field.namedTypeFragmentRefs.length > 0
-            ? DocumentUtilService.collectTypeFragments(field).fragments.flatMap((fragment) => fragment.fields)
-            : [];
-        const nestedChildren = [...field.fields, ...nestedUnresolved];
-        result.push(...this.dissolveCompositorWrappers(nestedChildren));
+      if (field.wrapperKind === 'sequence') {
+        result.push(...this.dissolveSequenceWrappers(field.fields));
       } else {
         result.push(field);
       }
@@ -90,11 +88,11 @@ export class WrapperBaseService {
         ? DocumentUtilService.collectTypeFragments(field).fragments.flatMap((fragment) => fragment.fields)
         : [];
     const rawChildren = [...field.fields, ...unresolvedChildren];
-    const dissolvedChildren = this.dissolveCompositorWrappers(rawChildren);
-    if (dissolvedChildren.length === 0) return undefined;
-    return dissolvedChildren.map((c) => ({
+    const children = this.dissolveSequenceWrappers(rawChildren);
+    if (children.length === 0) return undefined;
+    return children.map((c) => ({
       name: this.formatChildName(c),
-      typeLabel: this.formatTypeLabel(c, namespaceMap),
+      typeLabel: c.wrapperKind === 'choice' ? 'choice' : this.formatTypeLabel(c, namespaceMap),
     }));
   }
 
