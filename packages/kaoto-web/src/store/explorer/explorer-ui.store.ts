@@ -14,7 +14,10 @@ export interface ExplorerUiState {
 
   /** Expands or collapses one folder */
   setFolderExpanded(folderPath: string, isExpanded: boolean): void;
-  /** Expands the folder and every folder above it, so that what it holds shows; the root changes nothing */
+  /**
+   * Expands the folder and every folder above it, so that what it holds shows. Changes nothing for the root or when
+   * they are all expanded already, so that subscribers do not render for nothing.
+   */
   expandFolderAndParents(folderPath: string): void;
   /** Keeps the state of a moved folder and of the folders in it under their new paths */
   moveFolderPaths(fromPath: string, toPath: string): void;
@@ -40,7 +43,7 @@ const withoutFolder = (expandedFolders: Record<string, boolean>, folderPath: str
  * The UI store of the Explorer: kaoto-web shows one project at a time, so one store serves the app.
  * At first: nothing expanded, no search.
  */
-export const useExplorerUiStore = create<ExplorerUiState>()((set) => ({
+export const useExplorerUiStore = create<ExplorerUiState>()((set, get) => ({
   expandedFolders: {},
   searchText: '',
 
@@ -49,9 +52,10 @@ export const useExplorerUiStore = create<ExplorerUiState>()((set) => ({
   },
 
   expandFolderAndParents: (folderPath) => {
-    if (!folderPath) return;
-    const expanded = folderAndParentPaths(folderPath).map((path) => [path, true]);
-    set((state) => ({ expandedFolders: { ...state.expandedFolders, ...Object.fromEntries(expanded) } }));
+    const { expandedFolders } = get();
+    const collapsedPaths = folderAndParentPaths(folderPath).filter((path) => !expandedFolders[path]);
+    if (collapsedPaths.length === 0) return;
+    set({ expandedFolders: { ...expandedFolders, ...Object.fromEntries(collapsedPaths.map((path) => [path, true])) } });
   },
 
   moveFolderPaths: (fromPath, toPath) => {

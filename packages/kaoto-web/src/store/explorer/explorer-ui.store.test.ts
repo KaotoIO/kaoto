@@ -37,6 +37,15 @@ describe('useExplorerUiStore', () => {
     expect(useExplorerUiStore.getState().expandedFolders).toBe(before);
   });
 
+  it('keeps the state when the folder and its parents are expanded already', () => {
+    useExplorerUiStore.setState({ expandedFolders: { routes: true, 'routes/orders': true } });
+    const before = useExplorerUiStore.getState().expandedFolders;
+
+    useExplorerUiStore.getState().expandFolderAndParents('routes/orders');
+
+    expect(useExplorerUiStore.getState().expandedFolders).toBe(before);
+  });
+
   it('moves a folder and the folders in it to the new path', () => {
     useExplorerUiStore.setState({ expandedFolders: AROUND_ROUTES });
 
