@@ -84,16 +84,9 @@ export class DocumentUtilService {
   static resolveTypeFragment(field: IField): IField {
     if (field.namedTypeFragmentRefs.length === 0) return field;
     field.originalField ??= DocumentUtilService.captureOriginalFieldState(field);
-    const doc = DocumentUtilService.getOwnerDocument(field);
-    const unresolvedRefs: string[] = [];
-    for (const ref of field.namedTypeFragmentRefs) {
-      const fragment = doc.namedTypeFragments[ref];
-      if (!fragment) {
-        unresolvedRefs.push(ref);
-        continue;
-      }
-      unresolvedRefs.push(...DocumentUtilService.adoptTypeFragment(field, fragment));
-    }
+    const unresolvedRefs = field.adoptTypeFragments
+      ? field.adoptTypeFragments(field.namedTypeFragmentRefs)
+      : DocumentUtilService.adoptTypeFragments(field, field.namedTypeFragmentRefs);
     field.namedTypeFragmentRefs = unresolvedRefs;
     if (
       field.typeOverride === FieldOverrideVariant.NONE &&
@@ -121,12 +114,36 @@ export class DocumentUtilService {
   }
 
   /**
+   * Adopts the type fragments that `refs` point to into the field, each once, for a field without its own
+   * {@link IField.adoptTypeFragments}.
+   * @returns the refs that have no fragment in the owner document
+   */
+  private static adoptTypeFragments(field: IField, refs: string[]): string[] {
+    const doc = DocumentUtilService.getOwnerDocument(field);
+    const unresolvedRefs: string[] = [];
+    const visitedRefs = new Set<string>();
+    for (const ref of refs) {
+      // a fragment adopted before also adopted the fragments it refers to
+      if (visitedRefs.has(ref)) continue;
+      const fragment = doc.namedTypeFragments[ref];
+      if (!fragment) {
+        unresolvedRefs.push(ref);
+        continue;
+      }
+      visitedRefs.add(ref);
+      unresolvedRefs.push(...DocumentUtilService.adoptTypeFragment(field, fragment, visitedRefs));
+    }
+    return unresolvedRefs;
+  }
+
+  /**
    * Merges a {@link ITypeFragment} into a field, adopting its type, occurrence constraints, and child fields.
    * Recursively resolves and adopts any nested type fragment references from the owner document.
    * @param field - The field to adopt the fragment into
    * @param fragment - The type fragment whose properties and children will be merged into the field
+   * @param visitedRefs - The references already adopted into the field, which are skipped to stop at cyclic references
    */
-  static adoptTypeFragment(field: IField, fragment: ITypeFragment): string[] {
+  static adoptTypeFragment(field: IField, fragment: ITypeFragment, visitedRefs: Set<string> = new Set()): string[] {
     const doc = DocumentUtilService.getOwnerDocument(field);
     const unresolved: string[] = [];
     if (fragment.type) field.type = fragment.type;
@@ -134,12 +151,14 @@ export class DocumentUtilService {
     if (fragment.maxOccurs !== undefined) field.maxOccurs = fragment.maxOccurs;
     for (const f of fragment.fields) f.adopt(field);
     for (const childRef of fragment.namedTypeFragmentRefs) {
+      if (visitedRefs.has(childRef)) continue;
+      visitedRefs.add(childRef);
       const childFragment = doc.namedTypeFragments[childRef];
       if (!childFragment) {
         unresolved.push(childRef);
         continue;
       }
-      unresolved.push(...DocumentUtilService.adoptTypeFragment(field, childFragment));
+      unresolved.push(...DocumentUtilService.adoptTypeFragment(field, childFragment, visitedRefs));
     }
     return unresolved;
   }
@@ -454,6 +473,7 @@ export class DocumentUtilService {
     field.typeOverride = variant;
     field.isAbstractType = undefined;
     field.fields = [];
+    field.clearDeclaredTypeState?.();
 
     if (type === Types.Container) {
       field.namedTypeFragmentRefs = [...namedTypeFragmentRefs];
@@ -489,6 +509,7 @@ export class DocumentUtilService {
       field.namespacePrefix = field.originalField.namespacePrefix;
       field.isAbstractType = field.originalField.isAbstractType;
     }
+    field.restoreDeclaredTypeState?.();
     field.typeOverride = FieldOverrideVariant.NONE;
     field.originalField = undefined;
 

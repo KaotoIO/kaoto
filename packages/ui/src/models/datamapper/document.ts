@@ -42,7 +42,7 @@ export type WrapperKind = 'choice' | 'abstract' | 'sequence';
  * ## Snapshot safety
  *
  * The snapshot is always taken in a **pre-adoption** context via `??=` guards in
- * `resolveTypeFragment` (before `adoptTypeFragment` runs) and `applyTypeOverrideToField` (only
+ * `resolveTypeFragment` (before the type fragments are adopted) and `applyTypeOverrideToField` (only
  * fires when `originalField` is still `undefined`, which means `resolveTypeFragment` has not yet
  * expanded the field). Post-adoption children therefore can never appear in `fields`.
  *
@@ -148,6 +148,24 @@ export interface IField {
    * @param parent
    */
   adopt(parent: IField): IField;
+
+  /**
+   * Adopts the type fragments that `refs` point to, and the fragments those refer to, into this field. A format with
+   * its own rules for this implements it; `DocumentUtilService.resolveTypeFragment` adopts the fragments generically
+   * otherwise.
+   * @param refs - the refs to adopt, the field's {@link namedTypeFragmentRefs}
+   * @returns the refs that have no fragment in the owner document
+   */
+  adoptTypeFragments?(refs: string[]): string[];
+
+  /**
+   * Drops the format specific state that comes with the declared type of the field, just before a type override
+   * replaces that type, and keeps it for {@link restoreDeclaredTypeState}.
+   */
+  clearDeclaredTypeState?(): void;
+
+  /** Brings back what {@link clearDeclaredTypeState} dropped, once the type override is removed */
+  restoreDeclaredTypeState?(): void;
 
   /**
    * Gets an expression to represent this field.

@@ -8,6 +8,8 @@ import { JsonSchemaTypesService } from './json-schema-types.service';
 
 const REGEX_JSON_SLASH_ESCAPE = /~1/g;
 const REGEX_JSON_TILDE_ESCAPE = /~0/g;
+const REGEX_JSON_POINTER_TILDE = /~/g;
+const REGEX_JSON_POINTER_SLASH = /\//g;
 
 /** The field types {@link JsonSchemaDocumentUtilService.electFieldType} elects from, highest first */
 const FIELD_TYPE_PRECEDENCE = [Types.Array, Types.Container, Types.String, Types.Integer, Types.Numeric, Types.Boolean];
@@ -80,6 +82,15 @@ export class JsonSchemaDocumentUtilService {
       }
     }
     return undefined;
+  }
+
+  /**
+   * The name as a JSON pointer token (RFC 6901): `~` as `~0` and `/` as `~1`, the reverse of the decoding in
+   * {@link resolveJsonSchemaReference}.
+   * @param name - A property or definition name
+   */
+  static toJsonPointerToken(name: string): string {
+    return name.replace(REGEX_JSON_POINTER_TILDE, '~0').replace(REGEX_JSON_POINTER_SLASH, '~1');
   }
 
   /**
