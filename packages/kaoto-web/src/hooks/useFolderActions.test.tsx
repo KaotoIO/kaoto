@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { useExplorerUiStore } from '../store/explorer/explorer-ui.store';
 import { FilesUiStoreProvider } from '../store/files/FilesUiStoreProvider';
 import { useFilesUiStoreApi } from '../store/files/use-files-ui-store';
-import { InMemoryStorage } from '../test/in-memory-storage';
+import { InMemoryStorage } from '../stubs/in-memory-storage';
 import { useFolderActions } from './useFolderActions';
 
 const renderFolderActions = async () => {
