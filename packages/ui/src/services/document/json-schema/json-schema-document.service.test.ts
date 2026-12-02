@@ -1337,6 +1337,519 @@ describe('JsonSchemaDocumentService', () => {
     ]);
   });
 
+  it('should stop at a $ref cycle between definitions without a type', () => {
+    const schema: JSONSchema7 = {
+      type: 'object',
+      properties: {
+        x: { $ref: '#/definitions/X' },
+      },
+      definitions: {
+        X: { $ref: '#/definitions/Y' },
+        Y: { $ref: '#/definitions/X' },
+      },
+    };
+
+    const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+    const xField = doc.fields[0].fields.find((f) => f.key === 'x')!;
+
+    DocumentUtilService.resolveTypeFragment(xField);
+
+    expect(xField.type).toBe(Types.AnyType);
+    expect(xField.fields).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a property',
+      { type: 'object', definitions: { D: { type: 'string' } } } as JSONSchema7,
+      '#/properties/p/definitions/D',
+      'p',
+    ],
+    [
+      'a property whose name contains a slash and a tilde',
+      { type: 'object', definitions: { D: { type: 'string' } } } as JSONSchema7,
+      '#/properties/a~1b~0c/definitions/D',
+      'a/b~c',
+    ],
+    [
+      'array items',
+      { type: 'array', items: { type: 'object', definitions: { D: { type: 'string' } } } } as JSONSchema7,
+      '#/properties/p/items/definitions/D',
+      'p',
+    ],
+    [
+      'tuple array items',
+      {
+        type: 'array',
+        items: [{ type: 'object' }, { type: 'object', definitions: { D: { type: 'string' } } }],
+      } as JSONSchema7,
+      '#/properties/p/items/1/definitions/D',
+      'p',
+    ],
+  ])('should resolve a $ref to a definition declared inside %s', (_desc, holder, ref, holderName) => {
+    const schema: JSONSchema7 = {
+      type: 'object',
+      properties: {
+        [holderName]: holder,
+        x: { $ref: ref },
+      },
+    };
+
+    const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+
+    const xField = doc.fields[0].fields.find((f) => f.key === 'x');
+    expect(xField!.type).toBe(Types.String);
+  });
+
+  it.each([
+    [
+      'only required',
+      { type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } }, allOf: [{ required: ['a'] }] },
+      { a: 1, b: 0 },
+    ],
+    [
+      'properties and required',
+      {
+        type: 'object',
+        properties: { b: { type: 'string' } },
+        allOf: [{ properties: { a: { type: 'string' } }, required: ['a'] }],
+      },
+      { a: 1, b: 0 },
+    ],
+    [
+      'required after another member with required',
+      {
+        type: 'object',
+        properties: { a: { type: 'string' }, b: { type: 'string' }, c: { type: 'string' } },
+        allOf: [{ required: ['c'] }, { required: ['a'] }],
+      },
+      { a: 1, b: 0, c: 1 },
+    ],
+  ] as [string, JSONSchema7, Record<string, number>][])(
+    'should make a property required by an allOf member with %s',
+    (_desc, schema, minOccursByKey) => {
+      const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+
+      const minOccurs = Object.fromEntries(
+        Object.keys(minOccursByKey).map((key) => [key, doc.fields[0].fields.find((f) => f.key === key)!.minOccurs]),
+      );
+      expect(minOccurs).toEqual(minOccursByKey);
+    },
+  );
+
+  it.each(['anyOf', 'oneOf'] as const)('should not make a property required by a %s member', (composition) => {
+    const schema: JSONSchema7 = {
+      type: 'object',
+      properties: { a: { type: 'string' } },
+      [composition]: [{ required: ['a'] }],
+    };
+
+    const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+
+    expect(doc.fields[0].fields.find((f) => f.key === 'a')!.minOccurs).toBe(0);
+  });
+
+  it.each(['anyOf', 'oneOf'] as const)(
+    'should not make a property required by an allOf inside a member of %s',
+    (composition) => {
+      const schema: JSONSchema7 = {
+        type: 'object',
+        properties: { a: { type: 'string' } },
+        [composition]: [{ allOf: [{ required: ['a'] }] }, {}],
+      };
+
+      const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+
+      expect(doc.fields[0].fields.find((f) => f.key === 'a')!.minOccurs).toBe(0);
+    },
+  );
+
+  it('should make a property required by an allOf member that refers to a definition requiring it', () => {
+    const schema: JSONSchema7 = {
+      type: 'object',
+      properties: { a: { type: 'string' }, b: { type: 'string' } },
+      allOf: [{ $ref: '#/definitions/NeedsA' }],
+      definitions: { NeedsA: { required: ['a'] } },
+    };
+
+    const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+
+    expect(doc.fields[0].fields.find((f) => f.key === 'a')!.minOccurs).toBe(1);
+    expect(doc.fields[0].fields.find((f) => f.key === 'b')!.minOccurs).toBe(0);
+  });
+
+  it('should make a property required by an allOf member of a referenced definition', () => {
+    const schema: JSONSchema7 = {
+      $ref: '#/definitions/R',
+      definitions: {
+        R: { allOf: [{ $ref: '#/definitions/S' }, { required: ['a'] }] },
+        S: { type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } } },
+      },
+    };
+
+    const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+    const root = DocumentUtilService.resolveTypeFragment(doc.fields[0]) as JsonSchemaField;
+
+    expect(root.fields.find((f) => f.key === 'a')!.minOccurs).toBe(1);
+    expect(root.fields.find((f) => f.key === 'b')!.minOccurs).toBe(0);
+  });
+
+  it.each([
+    ['an allOf member', { allOf: [{ $ref: '#/definitions/D', required: ['a'] }] }, {}],
+    ['a definition', { $ref: '#/definitions/E' }, { E: { $ref: '#/definitions/D', required: ['a'] } }],
+    ['a property', { $ref: '#/definitions/D', required: ['a'] }, {}],
+  ] as [string, JSONSchema7, Record<string, JSONSchema7>][])(
+    'should apply a required next to a $ref in %s',
+    (_place, valueSchema, moreDefinitions) => {
+      const schema: JSONSchema7 = {
+        type: 'object',
+        properties: { value: valueSchema },
+        definitions: {
+          D: { type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } } },
+          ...moreDefinitions,
+        },
+      };
+      const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+
+      const value = DocumentUtilService.resolveTypeFragment(
+        doc.fields[0].fields.find((f) => f.key === 'value')!,
+      ) as JsonSchemaField;
+
+      expect(value.fields.find((f) => f.key === 'a')!.minOccurs).toBe(1);
+      expect(value.fields.find((f) => f.key === 'b')!.minOccurs).toBe(0);
+    },
+  );
+
+  it('should not apply a required next to a $ref in a property declared in oneOf members', () => {
+    const schema: JSONSchema7 = {
+      type: 'object',
+      properties: {
+        value: {
+          type: 'object',
+          oneOf: [
+            { properties: { inner: { $ref: '#/definitions/D', required: ['a'] } } },
+            { properties: { inner: { $ref: '#/definitions/D' } } },
+          ],
+        },
+      },
+      definitions: { D: { type: 'object', properties: { a: { type: 'string' } } } },
+    };
+    const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+    const value = DocumentUtilService.resolveTypeFragment(
+      doc.fields[0].fields.find((f) => f.key === 'value')!,
+    ) as JsonSchemaField;
+
+    const inner = DocumentUtilService.resolveTypeFragment(
+      value.fields.find((f) => (f as JsonSchemaField).key === 'inner')!,
+    ) as JsonSchemaField;
+
+    expect(inner.fields.find((f) => f.key === 'a')!.minOccurs).toBe(0);
+  });
+
+  it.each([
+    [
+      'its type comes from a composition',
+      { required: ['a'], anyOf: [{ type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } } }] },
+      (doc: JsonSchemaDocument) => doc.fields[0],
+    ],
+    [
+      'its type comes from a $ref in a composition',
+      {
+        required: ['a'],
+        allOf: [{ $ref: '#/definitions/R' }],
+        definitions: { R: { type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } } } },
+      },
+      (doc: JsonSchemaDocument) => DocumentUtilService.resolveTypeFragment(doc.fields[0]) as JsonSchemaField,
+    ],
+  ] as [string, JSONSchema7, (doc: JsonSchemaDocument) => JsonSchemaField][])(
+    'should keep the required properties of an object when %s',
+    (_desc, schema, getObjectField) => {
+      const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+
+      const objectField = getObjectField(doc);
+
+      expect(objectField.fields.find((f) => f.key === 'a')!.minOccurs).toBe(1);
+      expect(objectField.fields.find((f) => f.key === 'b')!.minOccurs).toBe(0);
+    },
+  );
+
+  it.each([
+    ['declares only its required properties', { required: ['zip'] }, {}],
+    [
+      'declares its properties without required ones',
+      { type: 'object', properties: { zip: { type: 'string' }, street: { type: 'string' } } },
+      { required: ['zip'] },
+    ],
+  ] as [string, JSONSchema7, JSONSchema7][])(
+    'should keep the required properties of a property merged from a definition when the other declaration %s',
+    (_desc, inlineAddr, baseAddrRequired) => {
+      const schema: JSONSchema7 = {
+        type: 'object',
+        properties: {
+          value: { allOf: [{ $ref: '#/definitions/Base' }, { properties: { addr: inlineAddr } }] },
+        },
+        definitions: {
+          Base: {
+            type: 'object',
+            properties: {
+              addr: {
+                type: 'object',
+                properties: { zip: { type: 'string' }, street: { type: 'string' } },
+                ...baseAddrRequired,
+              },
+            },
+          },
+        },
+      };
+      const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+      const value = DocumentUtilService.resolveTypeFragment(
+        doc.fields[0].fields.find((f) => f.key === 'value')!,
+      ) as JsonSchemaField;
+
+      const addr = DocumentUtilService.resolveTypeFragment(
+        value.fields.find((f) => f.key === 'addr')!,
+      ) as JsonSchemaField;
+
+      expect(addr.fields.find((f) => f.key === 'zip')!.minOccurs).toBe(1);
+      expect(addr.fields.find((f) => f.key === 'street')!.minOccurs).toBe(0);
+    },
+  );
+
+  it.each([
+    ['anyOf', ['A', 'B'], 0],
+    ['anyOf', ['B', 'A'], 0],
+    ['oneOf', ['A', 'B'], 0],
+    ['oneOf', ['B', 'A'], 0],
+    ['allOf', ['A', 'B'], 1],
+    ['allOf', ['B', 'A'], 1],
+  ] as ['anyOf' | 'oneOf' | 'allOf', string[], number][])(
+    'should take the required properties of a property merged from %s members %j as binding: minOccurs %i',
+    (keyword, members, expectedMinOccurs) => {
+      const schema: JSONSchema7 = {
+        type: 'object',
+        properties: { root: { [keyword]: members.map((name) => ({ $ref: `#/definitions/${name}` })) } },
+        definitions: {
+          A: { type: 'object', properties: { p: { type: 'object', properties: { x: { type: 'string' } } } } },
+          B: {
+            type: 'object',
+            properties: { p: { type: 'object', properties: { x: { type: 'string' } }, required: ['x'] } },
+          },
+        },
+      };
+      const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+
+      const root = DocumentUtilService.resolveTypeFragment(
+        doc.fields[0].fields.find((f) => f.key === 'root')!,
+      ) as JsonSchemaField;
+
+      const p = root.fields.find((f) => f.key === 'p') as JsonSchemaField;
+      expect(p.fields.find((f) => f.key === 'x')!.minOccurs).toBe(expectedMinOccurs);
+    },
+  );
+
+  it.each([
+    ['anyOf', ['A', 'B'], 0],
+    ['anyOf', ['B', 'A'], 0],
+    ['oneOf', ['A', 'B'], 0],
+    ['oneOf', ['B', 'A'], 0],
+    ['allOf', ['A', 'B'], 1],
+    ['allOf', ['B', 'A'], 1],
+  ] as ['anyOf' | 'oneOf' | 'allOf', string[], number][])(
+    'should take the required properties of a definition a property merged from %s members %j refers to as binding: minOccurs %i',
+    (keyword, members, expectedMinOccurs) => {
+      const schema: JSONSchema7 = {
+        type: 'object',
+        properties: { root: { [keyword]: members.map((name) => ({ $ref: `#/definitions/${name}` })) } },
+        definitions: {
+          A: { type: 'object', properties: { p: { type: 'object', properties: { x: { type: 'string' } } } } },
+          B: { type: 'object', properties: { p: { $ref: '#/definitions/PB' } } },
+          PB: { type: 'object', properties: { x: { type: 'string' } }, required: ['x'] },
+        },
+      };
+      const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+      const root = DocumentUtilService.resolveTypeFragment(
+        doc.fields[0].fields.find((f) => f.key === 'root')!,
+      ) as JsonSchemaField;
+
+      const p = DocumentUtilService.resolveTypeFragment(root.fields.find((f) => f.key === 'p')!) as JsonSchemaField;
+
+      expect(p.fields.find((f) => f.key === 'x')!.minOccurs).toBe(expectedMinOccurs);
+    },
+  );
+
+  describe('a property only one oneOf member declares', () => {
+    const owner: JSONSchema7 = { type: 'object', required: ['name'], properties: { name: { type: 'string' } } };
+    const dog: JSONSchema7 = { type: 'object', properties: { bark: { type: 'string' } } };
+
+    // Dog doesn't restrict `owner`, so a pet with an owner without a name is a valid Dog
+    it.each([
+      ['$ref members', { oneOf: [{ $ref: '#/definitions/Cat' }, { $ref: '#/definitions/Dog' }] }],
+      ['a $ref to a oneOf definition', { $ref: '#/definitions/Pet' }],
+      ['inline members', { oneOf: [{ type: 'object', properties: { owner } }, dog] }],
+    ] as [string, JSONSchema7][])('should keep what it requires optional when written as %s', (_writing, pet) => {
+      const schema: JSONSchema7 = {
+        type: 'object',
+        properties: { pet },
+        definitions: {
+          Cat: { type: 'object', properties: { owner } },
+          Dog: dog,
+          Pet: { oneOf: [{ $ref: '#/definitions/Cat' }, { $ref: '#/definitions/Dog' }] },
+        },
+      };
+      const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+      const petField = DocumentUtilService.resolveTypeFragment(
+        doc.fields[0].fields.find((f) => f.key === 'pet')!,
+      ) as JsonSchemaField;
+
+      const ownerField = DocumentUtilService.resolveTypeFragment(
+        petField.fields.find((f) => (f as JsonSchemaField).key === 'owner')!,
+      ) as JsonSchemaField;
+
+      expect(ownerField.fields.find((f) => f.key === 'name')!.minOccurs).toBe(0);
+    });
+  });
+
+  it('should keep the required properties of a definition reached through an allOf after a oneOf member reached it', () => {
+    const schema: JSONSchema7 = {
+      type: 'object',
+      properties: {
+        payment: {
+          allOf: [{ $ref: '#/definitions/Base' }],
+          oneOf: [{ $ref: '#/definitions/Card' }, { $ref: '#/definitions/Cash' }],
+        },
+      },
+      definitions: {
+        Base: {
+          type: 'object',
+          properties: { meta: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } } },
+        },
+        Card: { allOf: [{ $ref: '#/definitions/Base' }], properties: { num: { type: 'string' } } },
+        Cash: { type: 'object', properties: { amount: { type: 'number' } } },
+      },
+    };
+    const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+    const payment = DocumentUtilService.resolveTypeFragment(
+      doc.fields[0].fields.find((f) => f.key === 'payment')!,
+    ) as JsonSchemaField;
+
+    const meta = DocumentUtilService.resolveTypeFragment(
+      payment.fields.find((f) => (f as JsonSchemaField).key === 'meta')!,
+    ) as JsonSchemaField;
+
+    expect(meta.fields.find((f) => f.key === 'id')!.minOccurs).toBe(1);
+  });
+
+  it.each([
+    [
+      'the $ref member first',
+      [{ $ref: '#/definitions/Base' }, { properties: { addr: { properties: { zip: { type: 'string' } } } } }],
+    ],
+    [
+      'the inline member first',
+      [{ properties: { addr: { properties: { zip: { type: 'string' } } } } }, { $ref: '#/definitions/Base' }],
+    ],
+  ] as [string, JSONSchema7[]][])(
+    'should require a property of a merged field that a definition it refers to requires, with %s',
+    (_order, members) => {
+      const schema: JSONSchema7 = {
+        type: 'object',
+        properties: { root: { type: 'object', allOf: members } },
+        definitions: {
+          Base: { type: 'object', properties: { addr: { $ref: '#/definitions/Address' } } },
+          Address: { type: 'object', required: ['zip'], properties: { zip: { type: 'string' } } },
+        },
+      };
+      const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+      const root = DocumentUtilService.resolveTypeFragment(
+        doc.fields[0].fields.find((f) => f.key === 'root')!,
+      ) as JsonSchemaField;
+
+      const addr = DocumentUtilService.resolveTypeFragment(
+        root.fields.find((f) => (f as JsonSchemaField).key === 'addr')!,
+      ) as JsonSchemaField;
+
+      expect(addr.fields.find((f) => f.key === 'zip')!.minOccurs).toBe(1);
+    },
+  );
+
+  it('should drop the required properties of a field taken from a definition on a field type override', () => {
+    const schema: JSONSchema7 = {
+      type: 'object',
+      properties: { order: { $ref: '#/definitions/Order' } },
+      definitions: {
+        Order: {
+          type: 'object',
+          properties: {
+            customer: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+          },
+        },
+        Lead: { type: 'object', properties: { id: { type: 'string' } } },
+      },
+    };
+    const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+    const order = DocumentUtilService.resolveTypeFragment(
+      doc.fields[0].fields.find((f) => f.key === 'order')!,
+    ) as JsonSchemaField;
+    const customer = order.fields.find((f) => f.key === 'customer') as JsonSchemaField;
+    const lead = FieldOverrideService.getAllOverrideCandidates(doc, {})['#/definitions/Lead'];
+
+    FieldOverrideService.applyFieldTypeOverride(customer, lead, {}, FieldOverrideVariant.FORCE);
+
+    expect(customer.fields.find((f) => f.key === 'id')!.minOccurs).toBe(0);
+  });
+
+  it('should restore the required properties of a field when its field type override is removed', () => {
+    const schema: JSONSchema7 = {
+      type: 'object',
+      properties: {
+        customer: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+      },
+      definitions: { Lead: { type: 'object', properties: { id: { type: 'string' } } } },
+    };
+    const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(schema));
+    const customer = doc.fields[0].fields.find((f) => f.key === 'customer') as JsonSchemaField;
+    const lead = FieldOverrideService.getAllOverrideCandidates(doc, {})['#/definitions/Lead'];
+    FieldOverrideService.applyFieldTypeOverride(customer, lead, {}, FieldOverrideVariant.FORCE);
+
+    DocumentUtilService.restoreOriginalField(customer);
+
+    expect(customer.required).toEqual(['id']);
+  });
+
+  describe('a field type override on a field reached through anyOf', () => {
+    const petSchema: JSONSchema7 = {
+      type: 'object',
+      properties: { pet: { anyOf: [{ $ref: '#/definitions/Cat' }, { $ref: '#/definitions/Dog' }] } },
+      definitions: {
+        Cat: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+        Dog: { type: 'object', properties: { name: { type: 'string' } } },
+      },
+    };
+    const overridePetWithCat = () => {
+      const doc = createTestJsonDocument(DocumentType.PARAM, 'test', JSON.stringify(petSchema));
+      const pet = doc.fields[0].fields.find((f) => f.key === 'pet') as JsonSchemaField;
+      const cat = FieldOverrideService.getAllOverrideCandidates(doc, {})['#/definitions/Cat'];
+      FieldOverrideService.applyFieldTypeOverride(pet, cat, {}, FieldOverrideVariant.FORCE);
+      return pet;
+    };
+    const nameOf = (pet: JsonSchemaField) => pet.fields.find((f) => f.key === 'name')!;
+
+    it('should make the required properties of the overriding definition required', () => {
+      const pet = overridePetWithCat();
+
+      expect(nameOf(pet).minOccurs).toBe(1);
+    });
+
+    it('should make them optional again when the override is removed', () => {
+      const pet = overridePetWithCat();
+
+      DocumentUtilService.restoreOriginalField(pet);
+      DocumentUtilService.resolveTypeFragment(pet);
+
+      expect(nameOf(pet).minOccurs).toBe(0);
+    });
+  });
+
   describe('Cross-schema reference resolution', () => {
     const createMultiSchemaDocument = (
       documentType: DocumentType,
@@ -1473,6 +1986,62 @@ describe('JsonSchemaDocumentService', () => {
       expect(bField.type).toBe(Types.Container);
       expect(aField.type).toBe(Types.Container);
       expect(aField.fields.find((f) => f.key === 'b')).toBeDefined();
+    });
+
+    it('should resolve a local $ref inside an external file against that file', () => {
+      const doc = createMultiSchemaDocument(DocumentType.PARAM, 'localRefInExternal', {
+        'A.json': JSON.stringify({
+          type: 'object',
+          properties: { b: { $ref: './B.json#/definitions/Item' } },
+          definitions: { D: { type: 'string' } },
+        }),
+        'B.json': JSON.stringify({
+          definitions: {
+            Item: { type: 'object', properties: { d: { $ref: '#/definitions/D' } } },
+            D: { type: 'number' },
+          },
+        }),
+      });
+
+      const bField = doc.fields[0].fields.find((f) => f.key === 'b')!;
+      DocumentUtilService.resolveTypeFragment(bField);
+      const dField = bField.fields.find((f) => f.key === 'd')!;
+      expect(dField.type).toBe(Types.Numeric);
+    });
+
+    it.each([
+      [
+        'a definition in it',
+        './B.json#/definitions/Item',
+        { definitions: { Item: { type: 'object', properties: { n: { type: 'number' } } } } },
+      ],
+      ['the whole file', './B.json', { type: 'object', properties: { n: { type: 'number' } } }],
+    ] as [string, string, JSONSchema7][])(
+      'should resolve a definition that only refers to %s of another file',
+      (_desc, ref, bSchema) => {
+        const doc = createMultiSchemaDocument(DocumentType.PARAM, 'refOnlyDefinition', {
+          'A.json': JSON.stringify({
+            type: 'object',
+            properties: { x: { $ref: '#/definitions/Ext' } },
+            definitions: { Ext: { $ref: ref } },
+          }),
+          'B.json': JSON.stringify(bSchema),
+        });
+
+        const xField = doc.fields[0].fields.find((f) => f.key === 'x')!;
+        DocumentUtilService.resolveTypeFragment(xField);
+        expect(xField.type).toBe(Types.Container);
+        expect(xField.fields.find((f) => f.key === 'n')!.type).toBe(Types.Numeric);
+      },
+    );
+
+    it('should create the document for files that only refer to each other', () => {
+      const doc = createMultiSchemaDocument(DocumentType.PARAM, 'refOnlyCircular', {
+        'A.json': JSON.stringify({ $ref: './B.json' }),
+        'B.json': JSON.stringify({ $ref: './A.json' }),
+      });
+
+      expect(doc.fields[0].type).toBe(Types.AnyType);
     });
 
     it('should use first schema as document schema', () => {

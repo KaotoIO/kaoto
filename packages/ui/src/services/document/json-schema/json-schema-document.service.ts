@@ -52,7 +52,7 @@ export class JsonSchemaDocumentService {
    * Secondary, {@link updateFieldTypes} gathers the `type` declaration by walking through the `$ref` and update
    * the `type` of fields and type fragments accordingly. This readahead step of the field type is necessary for
    * JSON support to avoid {@link JsonSchemaField} recreation when a fragment is adopted at
-   * {@link DocumentUtilService.adoptTypeFragment}.
+   * {@link JsonSchemaField.adoptTypeFragments}.
    * After these 2 steps processing, this method returns the generated {@link JsonSchemaDocument} object.
    *
    * @param definition The DocumentDefinition containing schema information
@@ -116,7 +116,7 @@ export class JsonSchemaDocumentService {
       JsonSchemaDocumentService.registerSchemaWithAliases(jsonDocument.schemaCollection, schema);
     }
 
-    const jsonService = new JsonSchemaDocumentService(jsonDocument);
+    const jsonService = new JsonSchemaDocumentService(jsonDocument, primarySchema.identifier);
     jsonService.populateFieldFromSchema(jsonDocument, '', primarySchema);
     jsonService.updateFieldTypes();
 
@@ -275,7 +275,10 @@ export class JsonSchemaDocumentService {
   /** The resolved `$ref` that gave a field its typeQName, see {@link nameElectedType} */
   private readonly typeQNameRefs = new Map<JsonSchemaField, string>();
 
-  constructor(private readonly jsonDocument: JsonSchemaDocument) {}
+  constructor(
+    private readonly jsonDocument: JsonSchemaDocument,
+    private readonly primarySchemaIdentifier: string,
+  ) {}
 
   private populateExternalTypeFragment(ref: JsonSchemaReference): void {
     const fullRef = ref.getFullReference();
@@ -334,6 +337,8 @@ export class JsonSchemaDocumentService {
         this.assignRefTypeQName(field, schema.$ref);
         if (ref) this.typeQNameRefs.set(field, ref);
       }
+      // a `required` next to a `$ref` applies, as since JSON schema 2019-09 and as in an allOf member or a definition
+      if (isRequiredBinding) this.addRequiredFromSchema(field, schema);
     } else {
       this.assignTypeMetadata(field, schema, fieldType, isRequiredBinding);
     }
@@ -382,7 +387,9 @@ export class JsonSchemaDocumentService {
 
     // create a temporary field, get it populated with fragment children
     const field: JsonSchemaField = new JsonSchemaField(parent, '', type);
-    field.namedTypeFragmentRefs = schemaMeta.$ref ? [schemaMeta.$ref] : [];
+    if (schemaMeta.$ref) {
+      this.handleSchemaRef(field, schemaMeta.$ref, schemaMeta);
+    }
     field.required = [...(schemaMeta.required ?? [])];
 
     if (type === Types.Array) {
@@ -411,14 +418,26 @@ export class JsonSchemaDocumentService {
   private populateArrayItems(field: JsonSchemaField, schema: JsonSchemaMetadata, isRequiredBinding = true) {
     if (!schema.items) return;
 
-    const itemsSchema: JsonSchemaMetadata = {
-      ...schema,
-      path: schema.path + '/items',
-    };
-    const arrayItems = Array.isArray(schema.items) ? schema.items : [schema.items];
-    arrayItems.forEach((item) => {
-      this.populateFieldFromJSONSchemaDefinition(field, itemsSchema, '', item, isRequiredBinding);
-    });
+    const itemsPath = schema.path + '/items';
+    if (Array.isArray(schema.items)) {
+      schema.items.forEach((item, index) => {
+        this.populateFieldFromJSONSchemaDefinition(
+          field,
+          { ...schema, path: `${itemsPath}/${index}` },
+          '',
+          item,
+          isRequiredBinding,
+        );
+      });
+    } else {
+      this.populateFieldFromJSONSchemaDefinition(
+        field,
+        { ...schema, path: itemsPath },
+        '',
+        schema.items,
+        isRequiredBinding,
+      );
+    }
 
     field.fields.forEach((field) => {
       // could an array item be required?
@@ -473,12 +492,11 @@ export class JsonSchemaDocumentService {
   private populateObjectProperties(field: JsonSchemaField, schema: JsonSchemaMetadata, isRequiredBinding = true) {
     if (!schema.properties) return;
 
-    const propertiesSchema: JsonSchemaMetadata = {
-      ...schema,
-      path: schema.path + '/properties',
-    };
     Object.entries(schema.properties).forEach(([childName, propSchemaDef]) => {
-      this.populateFieldFromJSONSchemaDefinition(field, propertiesSchema, childName, propSchemaDef, isRequiredBinding);
+      // the property name as a JSON pointer token, so that a $ref to a definition inside it matches the path
+      const pointerToken = JsonSchemaDocumentUtilService.toJsonPointerToken(childName);
+      const propertySchema: JsonSchemaMetadata = { ...schema, path: `${schema.path}/properties/${pointerToken}` };
+      this.populateFieldFromJSONSchemaDefinition(field, propertySchema, childName, propSchemaDef, isRequiredBinding);
     });
 
     field.fields.forEach((subField) => {
@@ -493,8 +511,8 @@ export class JsonSchemaDocumentService {
    * at this moment. If we want to do something with `not` then it would also need some change here.
    * @param field
    * @param schema
-   * @param isRequiredBinding - whether the `required` reached through `schema` applies to the field; false inside an
-   *   `anyOf` or `oneOf` member, as another member may allow the property to be absent
+   * @param isRequiredBinding - whether the `required` of `schema` and its `allOf` members applies to the field; false
+   *   inside an `anyOf` or `oneOf` member, as another member may allow the property to be absent
    */
   private updateFieldFromComposition(
     field: JsonSchemaField,
@@ -516,16 +534,19 @@ export class JsonSchemaDocumentService {
         this.doUpdateWithJSONSchemaDefinition(current, compositionSchemaDef, memberSchema('oneOf', index), false),
       updated ?? field,
     );
-    updated = schema.allOf?.reduce(
-      (current, compositionSchemaDef, index) =>
-        this.doUpdateWithJSONSchemaDefinition(
-          current,
-          compositionSchemaDef,
-          memberSchema('allOf', index),
-          isRequiredBinding,
-        ),
-      updated ?? field,
-    );
+    updated = schema.allOf?.reduce((current, compositionSchemaDef, index) => {
+      const updatedByMember = this.doUpdateWithJSONSchemaDefinition(
+        current,
+        compositionSchemaDef,
+        memberSchema('allOf', index),
+        isRequiredBinding,
+      );
+      // unlike anyOf and oneOf, every allOf member applies, so a property it requires is required
+      if (isRequiredBinding && typeof compositionSchemaDef !== 'boolean' && compositionSchemaDef.required) {
+        updatedByMember.required.push(...compositionSchemaDef.required);
+      }
+      return updatedByMember;
+    }, updated ?? field);
     return updated ?? field;
   }
 
@@ -585,17 +606,22 @@ export class JsonSchemaDocumentService {
     schemaContext: JsonSchemaMetadata,
     isRequiredBinding = true,
   ): string | undefined {
+    // a local ref points into the root of the file it's declared in, not into the subschema it's declared in; every
+    // schema the document is read from is in its collection, so the file is always found
+    const fileSchema = this.jsonDocument.schemaCollection.getJsonSchema(schemaContext.identifier)!;
     const resolved = JsonSchemaDocumentUtilService.createJsonSchemaReference(
       ref,
-      schemaContext,
+      fileSchema,
       this.jsonDocument.schemaCollection,
     );
 
     if (resolved) {
-      const fullRef = resolved.isExternal() ? resolved.getFullReference() : ref;
+      // only the local refs of the primary schema are registered as they are, any other under its full reference
+      const isPrimaryLocal = !resolved.isExternal() && schemaContext.identifier === this.primarySchemaIdentifier;
+      const fullRef = isPrimaryLocal ? ref : resolved.getFullReference();
       field.addFragmentRef(fullRef, isRequiredBinding);
 
-      if (resolved.isExternal() && !this.jsonDocument.namedTypeFragments[fullRef]) {
+      if (!isPrimaryLocal && !this.jsonDocument.namedTypeFragments[fullRef]) {
         this.populateExternalTypeFragment(resolved);
       }
       return fullRef;
@@ -659,12 +685,16 @@ export class JsonSchemaDocumentService {
       field.typeQName = typeQName;
     }
 
-    if (schema.required && isRequiredBinding) {
-      field.required.push(...schema.required);
-    }
+    if (isRequiredBinding) this.addRequiredFromSchema(field, schema);
 
     if (schema.description) {
       field.description = schema.description;
+    }
+  }
+
+  private addRequiredFromSchema(field: JsonSchemaField, schema: JsonSchemaMetadata): void {
+    if (schema.required) {
+      field.required.push(...schema.required);
     }
   }
 

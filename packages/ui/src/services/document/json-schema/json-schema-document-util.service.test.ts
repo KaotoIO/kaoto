@@ -219,6 +219,18 @@ describe('JsonSchemaDocumentUtilService', () => {
     });
   });
 
+  describe('toJsonPointerToken()', () => {
+    it.each([
+      ['Address', 'Address'],
+      ['a/b', 'a~1b'],
+      ['a~b', 'a~0b'],
+      ['~/', '~0~1'],
+      ['~1', '~01'],
+    ])('should escape %j as %j', (name, token) => {
+      expect(JsonSchemaDocumentUtilService.toJsonPointerToken(name)).toBe(token);
+    });
+  });
+
   describe('toXsltTypeName()', () => {
     it('should return "string" for String type', () => {
       expect(JsonSchemaDocumentUtilService.toXsltTypeName(Types.String)).toBe('string');

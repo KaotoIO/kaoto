@@ -474,6 +474,7 @@ export type JsonSchemaParentType = JsonSchemaDocument | JsonSchemaField;
  * Can represent object properties, array items, or primitive values.
  */
 export class JsonSchemaField extends BaseField {
+  declare ownerDocument: JsonSchemaDocument;
   fields: JsonSchemaField[] = [];
   namespaceURI: string = NS_XPATH_FUNCTIONS;
   namespacePrefix: string = 'fn';
@@ -485,6 +486,8 @@ export class JsonSchemaField extends BaseField {
    * doesn't apply to this field, as another member may allow the property to be absent.
    */
   optionalFragmentRefs: string[] = [];
+  /** {@link required} and {@link optionalFragmentRefs} of the declared type while a type override replaces it */
+  private declaredTypeState?: { required: string[]; optionalFragmentRefs: string[] };
 
   constructor(
     public parent: JsonSchemaParentType,
@@ -509,21 +512,27 @@ export class JsonSchemaField extends BaseField {
     }
   }
 
-  private createNew(parent: JsonSchemaField) {
+  private createNew(parent: JsonSchemaField, isRequiredBinding: boolean) {
     const created = new JsonSchemaField(parent, this.key, this.type);
-    this.copyTo(created);
+    this.copyTo(created, isRequiredBinding);
     const parentRequired = bindingRequiredOf(parent, parent.ownerDocument.namedTypeFragments);
     created.minOccurs = parentRequired.includes(this.key) ? 1 : 0;
     created.maxOccurs = parent.type === Types.Array ? Number.MAX_SAFE_INTEGER : 1;
     return created;
   }
 
-  adopt(parent: IField): IField {
+  /**
+   * @param parent
+   * @param isRequiredBinding - false when the field comes from a type fragment that applies to the parent only in some
+   *   cases, as an `anyOf` or `oneOf` member: the field and its children then require nothing, and the fragments they
+   *   refer to apply only in some cases as well
+   */
+  adopt(parent: IField, isRequiredBinding = true): IField {
     if (!(parent instanceof JsonSchemaField)) return super.adopt(parent);
 
     const existing = parent.fields.find((f) => f.isIdentical(this));
     if (!existing) {
-      const adopted = this.createNew(parent);
+      const adopted = this.createNew(parent, isRequiredBinding);
       parent.fields.push(adopted);
       parent.ownerDocument.totalFieldCount++;
       return adopted;
@@ -531,21 +540,86 @@ export class JsonSchemaField extends BaseField {
 
     if (this.type !== Types.AnyType && existing.type === Types.AnyType) {
       const index = parent.fields.indexOf(existing);
-      const adopted = this.createNew(parent);
+      const adopted = this.createNew(parent, isRequiredBinding);
+      adopted.addRequired(existing.required);
       parent.fields[index] = adopted;
       return adopted;
     }
 
     if (this.defaultValue !== null) existing.defaultValue = this.defaultValue;
     for (const ref of this.namedTypeFragmentRefs) {
-      existing.addFragmentRef(ref, !this.optionalFragmentRefs.includes(ref));
+      existing.addFragmentRef(ref, isRequiredBinding && !this.optionalFragmentRefs.includes(ref));
     }
     if (this.wrapperKind !== undefined) existing.wrapperKind = this.wrapperKind;
     if (this.selectedMemberIndex !== undefined) existing.selectedMemberIndex = this.selectedMemberIndex;
     if (this.selectedMemberQName !== undefined) existing.selectedMemberQName = this.selectedMemberQName;
     if (this.description !== undefined) existing.description = this.description;
-    for (const child of this.fields) child.adopt(existing);
+    if (isRequiredBinding) existing.addRequired(this.required);
+    for (const child of this.fields) child.adopt(existing, isRequiredBinding);
     return existing;
+  }
+
+  /**
+   * Adopts the type fragments `refs` point to, and the fragments those refer to. A fragment reached through an `anyOf`
+   * or `oneOf` member, listed in {@link optionalFragmentRefs} of the field or of a fragment on the way, applies only in
+   * some cases, so what it requires doesn't apply. A fragment reached that way first and unconditionally later is
+   * adopted again, so that its `required` applies after all. Once all of them are in, the children the field had
+   * already take the `required` of the fragments that apply unconditionally.
+   * @returns the refs that have no fragment in the owner document
+   */
+  adoptTypeFragments(refs: string[]): string[] {
+    const fragments = this.ownerDocument.namedTypeFragments;
+    const unresolvedRefs: string[] = [];
+    // whether a ref was adopted unconditionally: a ref adopted only in some cases is adopted again unconditionally
+    const adoptedRefs = new Map<string, boolean>();
+    const adoptFragments = (fragmentRefs: string[], optionalRefs: string[] | undefined, isRequiredBinding: boolean) => {
+      for (const ref of fragmentRefs) {
+        const isRefRequiredBinding = isRequiredBinding && !optionalRefs?.includes(ref);
+        const adoptedAsRequiredBinding = adoptedRefs.get(ref);
+        if (adoptedAsRequiredBinding === true || (adoptedAsRequiredBinding === false && !isRefRequiredBinding))
+          continue;
+        const fragment = fragments[ref];
+        if (!fragment) {
+          unresolvedRefs.push(ref);
+          continue;
+        }
+        adoptedRefs.set(ref, isRefRequiredBinding);
+        if (fragment.type) this.type = fragment.type;
+        for (const child of fragment.fields) child.adopt(this, isRefRequiredBinding);
+        adoptFragments(fragment.namedTypeFragmentRefs, fragment.optionalFragmentRefs, isRefRequiredBinding);
+      }
+    };
+    adoptFragments(refs, this.optionalFragmentRefs, true);
+
+    if (this.type !== Types.Array) {
+      const required = bindingRequiredOf(this, fragments);
+      for (const child of this.fields) {
+        if (required.includes(child.key)) child.minOccurs = 1;
+      }
+    }
+    return unresolvedRefs;
+  }
+
+  clearDeclaredTypeState(): void {
+    this.declaredTypeState ??= { required: this.required, optionalFragmentRefs: this.optionalFragmentRefs };
+    this.required = [];
+    this.optionalFragmentRefs = [];
+  }
+
+  restoreDeclaredTypeState(): void {
+    if (!this.declaredTypeState) return;
+    this.required = this.declaredTypeState.required;
+    this.optionalFragmentRefs = this.declaredTypeState.optionalFragmentRefs;
+    this.declaredTypeState = undefined;
+  }
+
+  /** Adds required properties to the field and applies them to the children it has already */
+  private addRequired(required: string[]): void {
+    const added = required.filter((name) => !this.required.includes(name));
+    this.required.push(...added);
+    for (const child of this.fields) {
+      if (added.includes(child.key)) child.minOccurs = 1;
+    }
   }
 
   /**
@@ -566,7 +640,11 @@ export class JsonSchemaField extends BaseField {
     }
   }
 
-  copyTo(to: JsonSchemaField) {
+  /**
+   * Copies the field into `to`.
+   * @param isRequiredBinding - false for a copy that applies to its parent only in some cases, see {@link adopt}
+   */
+  copyTo(to: JsonSchemaField, isRequiredBinding = true) {
     to.minOccurs = this.minOccurs;
     to.maxOccurs = this.maxOccurs;
     to.defaultValue = this.defaultValue;
@@ -575,13 +653,15 @@ export class JsonSchemaField extends BaseField {
     to.typeQName = this.typeQName;
     to.typeOverride = this.typeOverride;
     to.originalField = this.originalField;
+    to.declaredTypeState = this.declaredTypeState;
     to.namedTypeFragmentRefs = [...this.namedTypeFragmentRefs];
-    to.optionalFragmentRefs = [...this.optionalFragmentRefs];
+    to.optionalFragmentRefs = isRequiredBinding ? [...this.optionalFragmentRefs] : [...this.namedTypeFragmentRefs];
     to.wrapperKind = this.wrapperKind;
     to.selectedMemberIndex = this.selectedMemberIndex;
     to.selectedMemberQName = this.selectedMemberQName;
     to.description = this.description;
-    to.fields = this.fields.map((child) => child.adopt(to) as JsonSchemaField);
+    to.required = isRequiredBinding ? [...this.required] : [];
+    to.fields = this.fields.map((child) => child.adopt(to, isRequiredBinding) as JsonSchemaField);
     return to;
   }
 
