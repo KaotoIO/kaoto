@@ -40,7 +40,7 @@ const NEW_ENTRY_ROW: ExplorerRow = {
 /** Stand-ins for the handlers the Explorer passes */
 const actions: ExplorerActions = {
   openFile: vi.fn(),
-  toggleFolder: vi.fn(),
+  setFolderExpanded: vi.fn(),
   requestRename: vi.fn(),
   requestDelete: vi.fn(),
   finishRename: vi.fn(),
@@ -49,7 +49,7 @@ const actions: ExplorerActions = {
 
 const renderEntry = (
   row: ExplorerRow,
-  { isOpenFile = false, isTabStop = false, query = '', renaming = undefined as FileEntry | undefined } = {},
+  { isOpenFile = false, isTabStop = false, searchText = '', renaming = undefined as FileEntry | undefined } = {},
 ) =>
   render(
     withFiles(
@@ -57,7 +57,7 @@ const renderEntry = (
         row={row}
         isOpenFile={isOpenFile}
         isTabStop={isTabStop}
-        query={query}
+        searchText={searchText}
         renaming={renaming}
         actions={actions}
       />,
@@ -120,7 +120,7 @@ describe('ExplorerEntry', () => {
 
     await userEvent.click(screen.getByTestId('explorer-toggle-routes'));
 
-    expect(actions.toggleFolder).toHaveBeenCalledWith('k-folder', isExpanded);
+    expect(actions.setFolderExpanded).toHaveBeenCalledWith('routes', isExpanded);
     expect(actions.openFile).not.toHaveBeenCalled();
   });
 
@@ -138,7 +138,7 @@ describe('ExplorerEntry', () => {
     await userEvent.click(screen.getByText('routes'));
 
     expect(screen.getByRole('treeitem')).toHaveFocus();
-    expect(actions.toggleFolder).not.toHaveBeenCalled();
+    expect(actions.setFolderExpanded).not.toHaveBeenCalled();
     expect(actions.openFile).not.toHaveBeenCalled();
   });
 
@@ -189,7 +189,7 @@ describe('ExplorerEntry', () => {
   });
 
   it('highlights the part of the name that matches the search', () => {
-    renderEntry(FILE_ROW, { query: 'ord' });
+    renderEntry(FILE_ROW, { searchText: 'ORD' });
 
     expect(screen.getByText('ord').tagName).toBe('MARK');
   });

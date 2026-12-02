@@ -1,4 +1,11 @@
-import { buildChildPath, buildFilePath, buildRenamedPath, parentFolderOf } from './file-path';
+import {
+  buildChildPath,
+  buildFilePath,
+  buildRenamedPath,
+  folderAndParentPaths,
+  isInFolder,
+  parentFolderOf,
+} from './file-path';
 
 describe('buildFilePath', () => {
   it.each([
@@ -81,5 +88,27 @@ describe('parentFolderOf', () => {
     ['routes/async/orders.camel.yaml', 'routes/async'],
   ])('takes the folder of %j as %j', (path, folder) => {
     expect(parentFolderOf(path)).toBe(folder);
+  });
+});
+
+describe('isInFolder', () => {
+  it.each([
+    ['the folder itself', 'routes', true],
+    ['a file in it', 'routes/a.yaml', true],
+    ['a file in a folder below it', 'routes/orders/a.yaml', true],
+    ['a folder that only starts with the same name', 'routes-old', false],
+    ['a file elsewhere', 'other/a.yaml', false],
+  ])('takes %s as in the folder: %s', (_, path, expected) => {
+    expect(isInFolder(path, 'routes')).toBe(expected);
+  });
+});
+
+describe('folderAndParentPaths', () => {
+  it('lists the folders from the outermost down to the folder', () => {
+    expect(folderAndParentPaths('routes/orders/v1')).toEqual(['routes', 'routes/orders', 'routes/orders/v1']);
+  });
+
+  it('lists none for the root', () => {
+    expect(folderAndParentPaths('')).toEqual([]);
   });
 });

@@ -4,7 +4,7 @@ import { ExplorerRow } from './visible-rows';
 /** What a key on a row of the Explorer tree does */
 export type KeyboardMove =
   | { kind: 'focus'; index: number }
-  | { kind: 'toggle'; folderId: string; isExpanded: boolean }
+  | { kind: 'toggle'; folderPath: string; isExpanded: boolean }
   | { kind: 'open'; node: ExplorerFile }
   /** The key belongs to the tree, but changes nothing here, e.g. ArrowDown on the last row */
   | { kind: 'none' };
@@ -27,7 +27,7 @@ type EntryRow = Exclude<ExplorerRow, { kind: 'new-entry' }>;
 /** ArrowRight: expands a collapsed folder, moves into an expanded one, does nothing on a file or an empty folder */
 const getExpandMove = (rows: ExplorerRow[], index: number, row: EntryRow): KeyboardMove => {
   if (row.kind !== 'folder') return NO_MOVE;
-  if (!row.isExpanded) return { kind: 'toggle', folderId: row.node.id, isExpanded: true };
+  if (!row.isExpanded) return { kind: 'toggle', folderPath: row.node.path, isExpanded: true };
   const firstChild = rows.at(index + 1);
   return firstChild && firstChild.depth > row.depth ? { kind: 'focus', index: index + 1 } : NO_MOVE;
 };
@@ -35,7 +35,7 @@ const getExpandMove = (rows: ExplorerRow[], index: number, row: EntryRow): Keybo
 /** ArrowLeft: collapses an expanded folder, else moves to the folder the row is in */
 const getCollapseMove = (rows: ExplorerRow[], index: number, row: EntryRow): KeyboardMove =>
   row.kind === 'folder' && row.isExpanded
-    ? { kind: 'toggle', folderId: row.node.id, isExpanded: false }
+    ? { kind: 'toggle', folderPath: row.node.path, isExpanded: false }
     : getFocusMove(getParentRowIndex(rows, index), rows);
 
 /** Enter, Space and the arrows that expand and collapse: what they do on a folder or a file */
@@ -48,7 +48,7 @@ const getEntryMove = (rows: ExplorerRow[], index: number, row: EntryRow, key: st
       return getCollapseMove(rows, index, row);
     case 'Enter':
       return isFolder
-        ? { kind: 'toggle', folderId: row.node.id, isExpanded: !row.isExpanded }
+        ? { kind: 'toggle', folderPath: row.node.path, isExpanded: !row.isExpanded }
         : { kind: 'open', node: row.node };
     case ' ':
       return isFolder ? NO_MOVE : { kind: 'open', node: row.node };

@@ -20,8 +20,10 @@ describe('EntryLabel', () => {
     requestRename.mockReset();
   });
 
-  const renderLabel = (node: ExplorerFile, query = '') =>
-    render(<EntryLabel node={node} query={query} requestDelete={requestDelete} requestRename={requestRename} />);
+  const renderLabel = (node: ExplorerFile, searchText = '') =>
+    render(
+      <EntryLabel node={node} searchText={searchText} requestDelete={requestDelete} requestRename={requestRename} />,
+    );
 
   it('shows the name with its full text as the tooltip', () => {
     renderLabel(FILE);
@@ -31,7 +33,7 @@ describe('EntryLabel', () => {
   });
 
   it('marks the part of the name that matches the search, ignoring case', () => {
-    renderLabel(FILE, 'flow');
+    renderLabel(FILE, 'FLOW');
 
     expect(screen.getByTitle('Main-Flow.camel.yaml')).toHaveTextContent('Main-Flow.camel.yaml');
     expect(document.querySelector('mark')).toHaveTextContent(/^Flow$/);

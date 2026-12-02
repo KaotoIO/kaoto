@@ -56,6 +56,14 @@ export const buildChildPath = (
   return { path: folderPath ? `${folderPath}/${checked.trimmedName}` : checked.trimmedName };
 };
 
+/** Whether the path is the folder itself or lies anywhere below it */
+export const isInFolder = (path: string, folderPath: string): boolean =>
+  path === folderPath || path.startsWith(`${folderPath}/`);
+
+/** The folder and every folder above it, outermost first; `''` for the root gives none */
+export const folderAndParentPaths = (folderPath: string): string[] =>
+  folderPath ? folderPath.split('/').map((_, index, segments) => segments.slice(0, index + 1).join('/')) : [];
+
 /** The folder that holds the path, `''` for the root */
 export const parentFolderOf = (path: string): string => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
 
