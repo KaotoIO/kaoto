@@ -1,8 +1,9 @@
 import { FunctionComponent } from 'react';
 
+import { useFolderActions } from '../../hooks/useFolderActions';
 import { buildChildPath } from '../../services/files/file-path';
 import { FileEntry } from '../../store/files/files-ui-state';
-import { useFilesUiStore, useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
+import { useFilesUiStore } from '../../store/files/use-files-ui-store';
 import { NameField, NameResult } from './NameField';
 import { TAKEN, takenPaths } from './taken-paths';
 
@@ -19,7 +20,7 @@ interface RenameFolderFieldProps {
 /** Renames a folder in place of its name in the Explorer; everything in it moves along and keeps its key */
 export const RenameFolderField: FunctionComponent<RenameFolderFieldProps> = ({ folder, onDone }) => {
   const entries = useFilesUiStore((state) => state.entries);
-  const store = useFilesUiStoreApi();
+  const { moveFolder } = useFolderActions();
   const slash = folder.path.lastIndexOf('/');
   const parentPath = slash === -1 ? '' : folder.path.slice(0, slash);
 
@@ -38,7 +39,7 @@ export const RenameFolderField: FunctionComponent<RenameFolderFieldProps> = ({ f
       initialName={folder.name}
       data-testid="explorer-rename-input"
       validate={validate}
-      commit={(path) => store.getState().moveFolder(folder.key, path)}
+      commit={(path) => moveFolder(folder.key, folder.path, path)}
       onDone={onDone}
     />
   );

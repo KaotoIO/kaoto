@@ -13,7 +13,7 @@ import { ExplorerRow } from './visible-rows';
 export interface ExplorerActions {
   /** Opens a file in the editor of its type */
   openFile: (node: Pick<ExplorerFile, 'path'>) => void;
-  toggleFolder: (folderId: string, isExpanded: boolean) => void;
+  setFolderExpanded: (folderPath: string, isExpanded: boolean) => void;
   /** Starts renaming the file or folder with the tree node id */
   requestRename: (nodeId: string) => void;
   requestDelete: (node: ExplorerFile) => void;
@@ -29,8 +29,8 @@ interface ExplorerEntryProps {
   isOpenFile: boolean;
   /** Whether the row is the one tree item that Tab reaches */
   isTabStop: boolean;
-  /** The lowercase search query, highlighted in the name */
-  query: string;
+  /** The text in the search field, highlighted in the name */
+  searchText: string;
   /** The file or folder being renamed */
   renaming: FileEntry | undefined;
   actions: ExplorerActions;
@@ -67,7 +67,7 @@ export const ExplorerEntry: FunctionComponent<ExplorerEntryProps> = ({
   row,
   isOpenFile,
   isTabStop,
-  query,
+  searchText,
   renaming,
   actions,
 }) => {
@@ -109,7 +109,7 @@ export const ExplorerEntry: FunctionComponent<ExplorerEntryProps> = ({
 
   const handleToggleClick = (event: React.MouseEvent) => {
     event.stopPropagation();
-    actions.toggleFolder(node.id, !isExpanded);
+    actions.setFolderExpanded(node.path, !isExpanded);
   };
 
   /** Delete or Backspace asks to delete the entry, F2 renames it */
@@ -139,7 +139,7 @@ export const ExplorerEntry: FunctionComponent<ExplorerEntryProps> = ({
     label = (
       <EntryLabel
         node={node}
-        query={query}
+        searchText={searchText}
         requestDelete={actions.requestDelete}
         requestRename={actions.requestRename}
       />

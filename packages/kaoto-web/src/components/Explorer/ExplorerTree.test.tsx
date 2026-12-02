@@ -31,7 +31,7 @@ const ROWS: ExplorerRow[] = [
 /** Stand-ins for the handlers the Explorer passes */
 const actions: ExplorerActions = {
   openFile: vi.fn(),
-  toggleFolder: vi.fn(),
+  setFolderExpanded: vi.fn(),
   requestRename: vi.fn(),
   requestDelete: vi.fn(),
   finishRename: vi.fn(),
@@ -51,7 +51,7 @@ const treeElement = (
       openFileKey={openFileKey}
       focusedRowId={focusedRowId}
       onRowFocus={onRowFocus}
-      query=""
+      searchText=""
       renaming={undefined}
       actions={actions}
     />,
@@ -106,7 +106,7 @@ describe('ExplorerTree', () => {
 
     await user.keyboard('{Enter}');
 
-    expect(actions.toggleFolder).toHaveBeenCalledWith('A', false);
+    expect(actions.setFolderExpanded).toHaveBeenCalledWith('A', false);
   });
 
   it('opens a file with Enter', async () => {
@@ -138,7 +138,7 @@ describe('ExplorerTree', () => {
     await userEvent.type(field, 'x{ArrowDown}{Home}{ArrowUp} ');
 
     expect(field).toHaveFocus();
-    expect(actions.toggleFolder).not.toHaveBeenCalled();
+    expect(actions.setFolderExpanded).not.toHaveBeenCalled();
     expect(actions.openFile).not.toHaveBeenCalled();
   });
 
@@ -204,7 +204,7 @@ describe('ExplorerTree', () => {
       await user.keyboard(key);
 
       expect(actions.openFile).not.toHaveBeenCalled();
-      expect(actions.toggleFolder).not.toHaveBeenCalled();
+      expect(actions.setFolderExpanded).not.toHaveBeenCalled();
       expect(freeSpace).toHaveFocus();
     },
   );
@@ -252,7 +252,7 @@ describe('ExplorerTree', () => {
     await user.keyboard('{ArrowDown}');
 
     expect(screen.queryAllByRole('treeitem')).toEqual([]);
-    expect(actions.toggleFolder).not.toHaveBeenCalled();
+    expect(actions.setFolderExpanded).not.toHaveBeenCalled();
   });
 
   describe('with more rows than fit in view', () => {
@@ -275,7 +275,7 @@ describe('ExplorerTree', () => {
             openFileKey={openFileKey}
             focusedRowId={undefined}
             onRowFocus={onRowFocus}
-            query=""
+            searchText=""
             renaming={undefined}
             actions={actions}
           />,
@@ -354,7 +354,7 @@ describe('ExplorerTree', () => {
             openFileKey={undefined}
             focusedRowId={undefined}
             onRowFocus={onRowFocus}
-            query=""
+            searchText=""
             renaming={undefined}
             actions={actions}
           />,

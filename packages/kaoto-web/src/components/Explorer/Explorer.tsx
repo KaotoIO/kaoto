@@ -5,25 +5,25 @@ import './Explorer.scss';
 
 import { Add, DocumentAdd, FolderAdd } from '@carbon/icons-react';
 import { IconButton, Link, Search, SkeletonText } from '@carbon/react';
-import { ChangeEvent, FunctionComponent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FunctionComponent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { useActiveFile } from '../../hooks/useActiveFile';
+import { useFolderActions } from '../../hooks/useFolderActions';
+import { useVisibleRows } from '../../hooks/useVisibleRows';
 import { fileUrl } from '../../routes/file-url';
 import { parentFolderOf } from '../../services/files/file-path';
+import { useExplorerUiStore } from '../../store/explorer/explorer-ui.store';
 import { FileEntry } from '../../store/files/files-ui-state';
 import { useFilesUiStore, useFilesUiStoreApi } from '../../store/files/use-files-ui-store';
 import { CreateFileModal } from '../CreateFileModal/CreateFileModal';
 import { DeleteConfirmModal } from '../DeleteConfirmModal/DeleteConfirmModal';
 import { ErrorState } from '../ErrorState/ErrorState';
-import { buildTree } from './build-tree';
 import { ExplorerFile } from './explorer-file';
 import { ExplorerActions, NEW_ENTRY_ROW_ID } from './ExplorerEntry';
 import { ExplorerTree, ExplorerTreeHandle } from './ExplorerTree';
-import { getFolderKeysOnPath } from './folder-keys-on-path';
 import { getFolderPathForNewEntry, ROOT_TARGET } from './folder-path-for-new-entry';
 import { CreatedEntry, NewEntryKind } from './NewEntryField';
-import { getVisibleRows } from './visible-rows';
 
 interface NewEntry {
   kind: NewEntryKind;
@@ -47,10 +47,10 @@ interface ExplorerProps {
 }
 
 export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown }) => {
-  const selectedId = useActiveFile().entry?.key;
+  const openEntry = useActiveFile().entry;
+  const selectedId = openEntry?.key;
   const navigate = useNavigate();
-  const [searchText, setSearchText] = useState('');
-  const query = searchText.toLowerCase();
+  const searchText = useExplorerUiStore((state) => state.searchText);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   /** The entry the delete confirmation asks about, with its path taken when it was asked for */
   const [toDelete, setToDelete] = useState<{ node: ExplorerFile; path: string }>();
@@ -59,32 +59,25 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
   const addButtonRef = useRef<HTMLButtonElement>(null);
   /** The button that opened the Create New File modal */
   const createOpenerRef = useRef<HTMLElement | null>(null);
-  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
-  /** Expands the folders, leaving the others as they are */
-  const expandFolders = (folderKeys: string[]) => {
-    setExpandedFolders((previous) => ({ ...previous, ...Object.fromEntries(folderKeys.map((key) => [key, true])) }));
-  };
-
-  const handleSearch = useCallback((e: ChangeEvent<HTMLInputElement>) => {
-    setSearchText(e.target.value);
-  }, []);
-
   const store = useFilesUiStoreApi();
+  const { removeFolder } = useFolderActions();
   const entries = useFilesUiStore((state) => state.entries);
   const loading = useFilesUiStore((state) => state.status === 'loading');
   const error = useFilesUiStore((state) => state.error);
-  const tree = useMemo(() => buildTree(entries), [entries]);
 
-  /**
-   * Unfolds the folders down to a file whenever another file opens, also from outside the tree: the Create new file
-   * dialog, the URL or a reload. Only then, so that a folder of the open file the user collapses stays collapsed.
-   */
-  const [revealedId, setRevealedId] = useState(selectedId);
-  if (revealedId !== selectedId) {
-    setRevealedId(selectedId);
-    const openPath = entries.find(({ key }) => key === selectedId)?.path;
-    if (openPath) expandFolders(getFolderKeysOnPath(entries, parentFolderOf(openPath)));
-  }
+  const openPath = openEntry?.path;
+  useLayoutEffect(
+    /**
+     * Unfolds the folders down to the open file whenever its path changes: another file opens, also from outside the
+     * tree (the Create new file dialog, the URL or a reload), or the open file moves, which the URL follows. Only then,
+     * so that a folder of the open file the user collapses stays collapsed. It runs before the paint, so that no frame
+     * shows the folder collapsed.
+     */
+    function revealOpenFile() {
+      if (openPath) useExplorerUiStore.getState().expandFolderAndParents(parentFolderOf(openPath));
+    },
+    [openPath],
+  );
 
   const [newEntry, setNewEntry] = useState<NewEntry>();
   /**
@@ -100,10 +93,7 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
   );
   const renaming = renamingId ? entries.find((entry) => entry.key === renamingId) : undefined;
   const renamingPath = renaming?.path;
-  const rows = useMemo(
-    () => getVisibleRows(tree, { expandedFolders, query, newEntry, renamingPath }),
-    [tree, expandedFolders, query, newEntry, renamingPath],
-  );
+  const rows = useVisibleRows({ newEntry, renamingPath });
   /**
    * The row focused last, kept here for both its uses, each with its own rule:
    * - the tab stop of the tree, `focusedRowId`: Tab comes back to that row while it is shown;
@@ -120,10 +110,6 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
   const rememberFocusedRow = useCallback((rowId: string) => {
     setFocusedRowId(rowId);
     lastFocusedNodeRef.current = rowId;
-  }, []);
-
-  const toggleFolder = useCallback((folderId: string, isExpanded: boolean) => {
-    setExpandedFolders((previous) => ({ ...previous, [folderId]: isExpanded }));
   }, []);
 
   const openFile = useCallback(
@@ -157,7 +143,10 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
     [newEntry, renamingId],
   );
 
-  /** A renamed entry keeps its key, so it stays expanded and is focused again by the same id */
+  /**
+   * A renamed entry keeps its key, so it is focused again by the same id; a renamed folder stays expanded, as
+   * `useFolderActions` moves its path in the Explorer UI store
+   */
   const finishRename = (entryKey: string, byKeyboard: boolean) => {
     if (openFieldsRef.current.renamingId !== entryKey) return;
     if (byKeyboard) setFocusNode({ nodeId: entryKey });
@@ -175,8 +164,8 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
     const opener = event.currentTarget;
     const folderPath = getFolderPathForNewEntry(entries, lastFocusedNodeRef.current, selectedId);
     // The search would hide the new entry
-    setSearchText('');
-    expandFolders(getFolderKeysOnPath(entries, folderPath));
+    useExplorerUiStore.getState().setSearchText('');
+    useExplorerUiStore.getState().expandFolderAndParents(folderPath);
     newEntryKeyRef.current += 1;
     setNewEntry({ kind, folderPath, key: newEntryKeyRef.current, opener });
   };
@@ -214,10 +203,10 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
       setFocusAfterCreate({ opener: createOpenerRef.current });
       return;
     }
-    setSearchText('');
-    // Unfolded here and not left to `revealedId`: the router opens the file in a transition, which renders after the
-    // focus moves. The entries come from the store, as the folders of the file may be newer than this render's.
-    expandFolders(getFolderKeysOnPath(store.getState().entries, parentFolderOf(created.path)));
+    useExplorerUiStore.getState().setSearchText('');
+    // Unfolded here and not left to `revealOpenFile`: the router opens the file in a transition, which renders after
+    // the focus moves
+    useExplorerUiStore.getState().expandFolderAndParents(parentFolderOf(created.path));
     setFocusNode({ nodeId: created.key });
   };
 
@@ -231,11 +220,11 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
 
   /** The open file leads to the workspace on its own once it is gone, see `useOpenFile` */
   const deleteNode = (node: ExplorerFile) =>
-    node.children ? store.getState().removeFolder(node.id) : store.getState().removeFile(node.id);
+    node.children ? removeFolder(node.id, node.path) : store.getState().removeFile(node.id);
 
   const actions: ExplorerActions = {
     openFile,
-    toggleFolder,
+    setFolderExpanded: useExplorerUiStore.getState().setFolderExpanded,
     requestRename: setRenamingId,
     requestDelete,
     finishRename,
@@ -293,7 +282,9 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
           labelText="Search files"
           placeholder="Search files…"
           value={searchText}
-          onChange={handleSearch}
+          onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+            useExplorerUiStore.getState().setSearchText(event.target.value);
+          }}
           data-testid="explorer-search"
         />
       </div>
@@ -327,7 +318,7 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
             }}
           />
         )}
-        {!loading && !error && tree.length === 0 && !newEntry && (
+        {!loading && !error && entries.length === 0 && !newEntry && (
           <div className="cs--explorer__empty" data-testid="explorer-empty">
             {/* A link to the eye, but it opens the Create new file modal rather than going anywhere */}
             <Link as="button" type="button" className="cs--explorer__create-first" onClick={openCreateModal}>
@@ -335,14 +326,14 @@ export const Explorer: FunctionComponent<ExplorerProps> = ({ onResizerMouseDown 
             </Link>
           </div>
         )}
-        {!loading && !error && (tree.length > 0 || newEntry) && (
+        {!loading && !error && (entries.length > 0 || newEntry) && (
           <ExplorerTree
             ref={treeHandleRef}
             rows={rows}
             openFileKey={selectedId}
             focusedRowId={focusedRowId}
             onRowFocus={rememberFocusedRow}
-            query={query}
+            searchText={searchText}
             renaming={renaming}
             actions={actions}
           />

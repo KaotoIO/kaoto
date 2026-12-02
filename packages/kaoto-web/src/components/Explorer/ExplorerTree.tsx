@@ -34,8 +34,8 @@ interface ExplorerTreeProps {
   focusedRowId: string | undefined;
   /** Reports a row that got the focus, the name field of a new entry left out */
   onRowFocus: (rowId: string) => void;
-  /** The lowercase search query, highlighted in the names */
-  query: string;
+  /** The text in the search field, highlighted in the names */
+  searchText: string;
   /** The file or folder being renamed */
   renaming: FileEntry | undefined;
   actions: ExplorerActions;
@@ -101,7 +101,7 @@ export const ExplorerTree: FunctionComponent<ExplorerTreeProps> = ({
   openFileKey,
   focusedRowId,
   onRowFocus,
-  query,
+  searchText,
   renaming,
   actions,
   ref,
@@ -205,7 +205,7 @@ export const ExplorerTree: FunctionComponent<ExplorerTreeProps> = ({
 
     if (!keepsBrowserDefault(event.key)) event.preventDefault();
     if (move.kind === 'focus') focusRowAt(move.index);
-    else if (move.kind === 'toggle') actions.toggleFolder(move.folderId, move.isExpanded);
+    else if (move.kind === 'toggle') actions.setFolderExpanded(move.folderPath, move.isExpanded);
     else if (move.kind === 'open') actions.openFile(move.node);
   };
 
@@ -216,7 +216,7 @@ export const ExplorerTree: FunctionComponent<ExplorerTreeProps> = ({
         row={row}
         isOpenFile={row.kind !== 'new-entry' && row.node.id === openFileKey}
         isTabStop={rowId(row) === tabStopId}
-        query={query}
+        searchText={searchText}
         renaming={renaming}
         actions={actions}
       />

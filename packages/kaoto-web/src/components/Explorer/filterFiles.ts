@@ -15,27 +15,16 @@ export function findPath(files: ExplorerFile[], targetId: string): ExplorerFile[
   return null;
 }
 
-/**
- * Recursively filter a file tree by a lowercase query string.
- *
- * Rules:
- *  - A leaf node is included when its name matches the query.
- *  - A folder is included when its name matches OR at least one descendant matches.
- *  - When a folder name matches, it is shown with ALL its original children so the
- *    user can browse the folder contents after finding it by name.
- *  - When only children match (folder name does not), only the matching subtree is
- *    kept so the tree stays focused on the search results.
- */
-export function filterFiles(files: ExplorerFile[], query: string): ExplorerFile[] {
-  if (!query) return files;
+/** The nodes whose name contains the lowercase text, with the folders that lead to them; see {@link filterFiles} */
+function filterByLowercase(files: ExplorerFile[], lowercaseText: string): ExplorerFile[] {
   return files.reduce<ExplorerFile[]>((acc, node) => {
-    const nameMatches = node.name.toLowerCase().includes(query);
+    const nameMatches = node.name.toLowerCase().includes(lowercaseText);
     if (node.children) {
       if (nameMatches) {
         // Folder name matched — show it with all original children.
         acc.push(node);
       } else {
-        const filteredChildren = filterFiles(node.children, query);
+        const filteredChildren = filterByLowercase(node.children, lowercaseText);
         if (filteredChildren.length > 0) {
           // Only children matched — show folder with the matching subtree only.
           acc.push({ ...node, children: filteredChildren });
@@ -46,4 +35,19 @@ export function filterFiles(files: ExplorerFile[], query: string): ExplorerFile[
     }
     return acc;
   }, []);
+}
+
+/**
+ * Recursively filter a file tree by the search text, without regard to case.
+ *
+ * Rules:
+ *  - A leaf node is included when its name contains the search text.
+ *  - A folder is included when its name matches OR at least one descendant matches.
+ *  - When a folder name matches, it is shown with ALL its original children so the
+ *    user can browse the folder contents after finding it by name.
+ *  - When only children match (folder name does not), only the matching subtree is
+ *    kept so the tree stays focused on the search results.
+ */
+export function filterFiles(files: ExplorerFile[], searchText: string): ExplorerFile[] {
+  return searchText ? filterByLowercase(files, searchText.toLowerCase()) : files;
 }

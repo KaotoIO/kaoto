@@ -101,12 +101,12 @@ const renderWithNavigation = (children?: React.ReactNode, initialPath = '/worksp
   );
 
 describe('filterFiles', () => {
-  it('returns the original array when query is empty', () => {
+  it('returns the original array when the search text is empty', () => {
     expect(filterFiles(TREE, '')).toBe(TREE);
   });
 
-  it('returns only nodes whose name contains the query', () => {
-    const result = filterFiles(TREE, 'main');
+  it('returns only nodes whose name contains the search text, without regard to case', () => {
+    const result = filterFiles(TREE, 'MAIN');
     expect(result).toHaveLength(1);
     expect(result[0].path).toBe('integrations');
     expect(result[0].children?.map((c) => c.id)).toEqual(['main-flow']);
@@ -517,6 +517,20 @@ describe('Explorer', () => {
 
       expect(routes).toHaveAttribute('aria-expanded', 'false');
     });
+
+    it('keeps a folder of the open file collapsed after a search is cleared', async () => {
+      const user = userEvent.setup();
+      renderWithNavigation(undefined, fileUrl(pathOf('rest-api')));
+      const routes = await screen.findByTestId('explorer-folder-integrations/routes');
+      await waitFor(() => expect(routes).toHaveAttribute('aria-expanded', 'true'));
+      await user.click(routes.querySelector('[data-testid^="explorer-toggle-"]')!);
+
+      const search = screen.getByRole('searchbox', { name: 'Search files' });
+      await user.type(search, 'x');
+      await user.clear(search);
+
+      expect(screen.getByTestId('explorer-folder-integrations/routes')).toHaveAttribute('aria-expanded', 'false');
+    });
   });
 
   describe('resizing', () => {
@@ -610,6 +624,27 @@ describe('Explorer', () => {
       expect(paths.filter((path) => path.startsWith('integrations/routes/'))).toEqual([]);
       expect(paths).toHaveLength(TEST_FILES.length - 3);
       expect(screen.getByTestId(`explorer-file-${pathOf('main-flow')}`)).toBeInTheDocument();
+    });
+
+    it('starts a new folder collapsed that has the name of a deleted expanded folder', async () => {
+      const user = userEvent.setup();
+      renderComponent();
+      await expandFolder(user, 'integrations');
+      await expandFolder(user, 'integrations/routes');
+      await user.click(screen.getByTestId(`explorer-delete-integrations/routes`));
+      await user.click(screen.getByRole('button', { name: 'Delete' }));
+      await waitFor(() => {
+        expect(screen.queryByTestId('explorer-folder-integrations/routes')).not.toBeInTheDocument();
+      });
+
+      screen.getByTestId('explorer-folder-integrations').focus();
+      await user.click(screen.getByRole('button', { name: 'New folder' }));
+      await user.keyboard('routes{Enter}');
+
+      expect(await screen.findByTestId('explorer-folder-integrations/routes')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
     });
 
     it('deletes every subfolder and file of a folder and nothing outside it', async () => {

@@ -1,5 +1,6 @@
 import { createStore } from 'zustand/vanilla';
 
+import { isInFolder } from '../../services/files/file-path';
 import { EntryKind, FilesStorage } from '../../services/files/files-storage';
 import { generateId } from '../../services/generate-id';
 import { FileEntry, FilesState } from './files-ui-state';
@@ -10,9 +11,6 @@ export type FilesUiStoreApi = ReturnType<typeof createFilesUiStore>;
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
 const toError = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)));
-
-/** Whether the path is the folder or lies under it */
-const isInFolder = (path: string, folderPath: string) => path === folderPath || path.startsWith(`${folderPath}/`);
 
 /** The folder paths above a path, outermost first: `a/b/c.yaml` → `a`, `a/b` */
 const parentsOf = (path: string): string[] =>

@@ -1,4 +1,4 @@
-import { parentFolderOf } from '../../services/files/file-path';
+import { folderAndParentPaths, parentFolderOf } from '../../services/files/file-path';
 import { ExplorerFile } from './explorer-file';
 import { filterFiles } from './filterFiles';
 import { NewEntryKind } from './NewEntryField';
@@ -28,18 +28,14 @@ export interface NewEntryPlacement {
 }
 
 interface VisibleRowsOptions {
-  /** The folders the user expanded, by node id */
+  /** The folders the user expanded or collapsed, by folder path */
   expandedFolders: Record<string, boolean>;
-  /** The lowercase search query; while there is one, every folder with matches is expanded */
-  query: string;
+  /** The text in the search field; while there is one, every folder with matches is expanded */
+  searchText: string;
   newEntry?: NewEntryPlacement;
   /** The path of the file or folder being renamed */
   renamingPath?: string;
 }
-
-/** The folder and every folder above it, `''` for the root giving none */
-const folderAndParentPaths = (folderPath: string): string[] =>
-  folderPath ? folderPath.split('/').map((_, index, segments) => segments.slice(0, index + 1).join('/')) : [];
 
 /** The index among the siblings where a new entry goes: a folder first, a file before the first file */
 const newEntryIndex = (siblings: ExplorerFile[], kind: NewEntryKind): number => {
@@ -59,7 +55,7 @@ const newEntryIndex = (siblings: ExplorerFile[], kind: NewEntryKind): number => 
  */
 export function getVisibleRows(
   tree: ExplorerFile[],
-  { expandedFolders, query, newEntry, renamingPath }: VisibleRowsOptions,
+  { expandedFolders, searchText, newEntry, renamingPath }: VisibleRowsOptions,
 ): ExplorerRow[] {
   const rows: ExplorerRow[] = [];
   const foldersKeptExpanded = new Set([
@@ -80,7 +76,7 @@ export function getVisibleRows(
         rows.push({ kind: 'file', node, ...placeOfNextRow() });
         return;
       }
-      const isExpanded = query !== '' || !!expandedFolders[node.id] || foldersKeptExpanded.has(node.path);
+      const isExpanded = searchText !== '' || !!expandedFolders[node.path] || foldersKeptExpanded.has(node.path);
       rows.push({ kind: 'folder', node, isExpanded, ...placeOfNextRow() });
       if (isExpanded) addRows(node.children, node.path, depth + 1);
     });
@@ -98,6 +94,6 @@ export function getVisibleRows(
     });
   };
 
-  addRows(filterFiles(tree, query), '', 0);
+  addRows(filterFiles(tree, searchText), '', 0);
   return rows;
 }

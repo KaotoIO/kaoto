@@ -6,21 +6,22 @@ import { ExplorerFile } from './explorer-file';
 
 interface EntryLabelProps {
   node: ExplorerFile;
-  query: string;
+  searchText: string;
   requestDelete: (node: ExplorerFile) => void;
   requestRename: (nodeId: string) => void;
 }
 
 /** Wrap the matching substring in a <mark> for visual highlighting. */
-function highlightMatch(name: string, query: string): ReactNode {
-  if (!query) return <span title={name}>{name}</span>;
-  const idx = name.toLowerCase().indexOf(query);
+function highlightMatch(name: string, searchText: string): ReactNode {
+  const lowercaseText = searchText.toLowerCase();
+  if (!lowercaseText) return <span title={name}>{name}</span>;
+  const idx = name.toLowerCase().indexOf(lowercaseText);
   if (idx === -1) return <span title={name}>{name}</span>;
   return (
     <span title={name}>
       {name.slice(0, idx)}
-      <mark className="cs--explorer__highlight">{name.slice(idx, idx + query.length)}</mark>
-      {name.slice(idx + query.length)}
+      <mark className="cs--explorer__highlight">{name.slice(idx, idx + lowercaseText.length)}</mark>
+      {name.slice(idx + lowercaseText.length)}
     </span>
   );
 }
@@ -34,9 +35,9 @@ function highlightMatch(name: string, query: string): ReactNode {
  * add their names to the item's name and tab stops to every item. Keyboard and screen reader users press F2 or Delete
  * on the item.
  */
-export const EntryLabel: FunctionComponent<EntryLabelProps> = ({ node, query, requestDelete, requestRename }) => (
+export const EntryLabel: FunctionComponent<EntryLabelProps> = ({ node, searchText, requestDelete, requestRename }) => (
   <>
-    {highlightMatch(node.name, query)}
+    {highlightMatch(node.name, searchText)}
     <span className="cs--explorer__node-actions" aria-hidden="true">
       <EntryActionButton
         label={node.children ? 'Rename folder' : 'Rename file'}
