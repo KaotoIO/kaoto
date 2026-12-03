@@ -1,4 +1,4 @@
-import { EntryKind } from '../../services/files/files-storage';
+import { EntryKind } from '../../models/files/files-storage';
 
 /** A file or folder of the project */
 export interface FileEntry {

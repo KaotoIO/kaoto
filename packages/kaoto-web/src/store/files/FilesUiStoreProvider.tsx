@@ -1,6 +1,6 @@
 import { FunctionComponent, PropsWithChildren, useEffect, useState } from 'react';
 
-import { FilesStorage } from '../../services/files/files-storage';
+import { FilesStorage } from '../../models/files/files-storage';
 import { createFilesUiStore } from './files-ui-store';
 import { FilesUiStoreContext } from './files-ui-store-context';
 

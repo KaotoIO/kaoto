@@ -1,7 +1,7 @@
 import { createStore } from 'zustand/vanilla';
 
+import { EntryKind, FilesStorage } from '../../models/files/files-storage';
 import { isInFolder } from '../../services/files/file-path';
-import { EntryKind, FilesStorage } from '../../services/files/files-storage';
 import { generateId } from '../../services/generate-id';
 import { FileEntry, FilesState } from './files-ui-state';
 

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
+import { EntryKind } from '../../models/files/files-storage';
 import { folderAndParentPaths, isInFolder } from '../../services/files/file-path';
-import { EntryKind } from '../../services/files/files-storage';
 
 /**
  * What the Explorer is doing; these exclude each other, so that starting one ends the other. A field that is still

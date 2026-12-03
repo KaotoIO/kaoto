@@ -1,3 +1,4 @@
+import { FilesStorage, StorageEntry } from '../../models/files/files-storage';
 import { generateId } from '../generate-id';
 import {
   BY_PATH_INDEX,
@@ -9,7 +10,6 @@ import {
   StoredProject,
   WriteTx,
 } from '../indexed-db';
-import { FilesStorage, StorageEntry } from './files-storage';
 import { StoredFile } from './stored-file';
 
 interface StoredFolder {
