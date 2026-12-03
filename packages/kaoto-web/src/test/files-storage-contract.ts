@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { FilesStorage, StorageEntry } from '../services/files/files-storage';
+import { FilesStorage, StorageEntry } from '../models/files/files-storage';
 
 const byPath = (a: StorageEntry, b: StorageEntry) => a.path.localeCompare(b.path);
 

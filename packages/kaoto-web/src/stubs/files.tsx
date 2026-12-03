@@ -1,6 +1,6 @@
 import { ReactElement } from 'react';
 
-import { FilesStorage } from '../services/files/files-storage';
+import { FilesStorage } from '../models/files/files-storage';
 import { indexedDbFilesStorage } from '../services/files/indexed-db-files-storage';
 import { FilesUiStoreProvider } from '../store/files/FilesUiStoreProvider';
 

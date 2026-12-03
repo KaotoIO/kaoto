@@ -1,4 +1,4 @@
-import { FilesStorage, StorageEntry } from '../services/files/files-storage';
+import { FilesStorage, StorageEntry } from '../models/files/files-storage';
 
 type InitialEntry = { kind: 'file'; path: string; content: string } | { kind: 'folder'; path: string };
 
