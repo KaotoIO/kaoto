@@ -24,6 +24,7 @@ import {
   getChoiceRepeatingMemberXsd,
   getExtensionSimpleXsd,
   getMultipleElementsXsd,
+  getOptionalWrapperMembersXsd,
   getTestDocumentXsd,
   TestUtil,
 } from '../../stubs/datamapper/data-mapper';
@@ -1102,58 +1103,105 @@ describe('DocumentService', () => {
   describe('getCardinality()', () => {
     const abstractDoc = () =>
       parseXsdDocument(DocumentType.TARGET_BODY, 'ChoiceRepeatingAbstract.xsd', getChoiceRepeatingAbstractXsd());
-    const cardinality = (ownMin: number, ownMax: MaxOccursType, effMin: number, effMax: MaxOccursType) =>
-      new FieldCardinality(new Occurrence(ownMin, ownMax), new Occurrence(effMin, effMax));
+    const optionalWrapperDoc = () =>
+      parseXsdDocument(DocumentType.TARGET_BODY, 'OptionalWrapperMembers.xsd', getOptionalWrapperMembersXsd());
+    const cardinality = (
+      ownMin: number,
+      ownMax: MaxOccursType,
+      effMin: number,
+      effMax: MaxOccursType,
+      targetMin: number,
+    ) => new FieldCardinality(new Occurrence(ownMin, ownMax), new Occurrence(effMin, effMax), targetMin);
 
     it.each<[string, string[], FieldCardinality]>([
-      ['a repeating choice', ['BoundedChoice', '__choice__'], cardinality(1, 3, 1, 3)],
-      ['a bounded member of a repeating choice', ['BoundedChoice', 'Bounded'], cardinality(1, 5, 0, 15)],
-      ['a member of a sequence in a repeating choice', ['NestedRepeat', 'A'], cardinality(1, 1, 0, 'unbounded')],
+      ['a repeating choice', ['BoundedChoice', '__choice__'], cardinality(1, 3, 1, 3, 1)],
+      ['a bounded member of a repeating choice', ['BoundedChoice', 'Bounded'], cardinality(1, 5, 0, 15, 1)],
+      ['a member of a sequence in a repeating choice', ['NestedRepeat', 'A'], cardinality(1, 1, 0, 'unbounded', 1)],
       [
         'an optional member of a required choice',
         ['OptionalMemberInRequiredChoice', 'Optional'],
-        cardinality(0, 1, 0, 'unbounded'),
+        cardinality(0, 1, 0, 'unbounded', 0),
       ],
       [
         'a required member of an optional choice',
         ['RequiredMemberInOptionalChoice', 'Required'],
-        cardinality(1, 1, 0, 'unbounded'),
+        cardinality(1, 1, 0, 'unbounded', 0),
       ],
       [
         'a sequence child in a repeating choice',
         ['SequenceInRepeatingChoice', 'Key'],
-        cardinality(1, 1, 0, 'unbounded'),
+        cardinality(1, 1, 0, 'unbounded', 1),
       ],
-      ['a sequence child in a single choice', ['SequenceInSingleChoice', 'Key'], cardinality(1, 1, 0, 1)],
-      ['the only alternative of a choice', ['AbstractInChoice', 'Animal'], cardinality(1, 'unbounded', 1, 'unbounded')],
+      ['a sequence child in a single choice', ['SequenceInSingleChoice', 'Key'], cardinality(1, 1, 0, 1, 1)],
+      [
+        'the only alternative of a choice',
+        ['AbstractInChoice', 'Animal'],
+        cardinality(1, 'unbounded', 1, 'unbounded', 1),
+      ],
       [
         'a member of a repeating abstract wrapper',
         ['AbstractInChoice', 'Cat'],
-        cardinality(1, 'unbounded', 0, 'unbounded'),
+        cardinality(1, 'unbounded', 0, 'unbounded', 1),
       ],
       [
         'a member of an abstract wrapper in a repeating sequence',
         ['AbstractInSequenceInChoice', 'Dog'],
-        cardinality(1, 1, 0, 'unbounded'),
+        cardinality(1, 1, 0, 'unbounded', 1),
       ],
-      ['a member under a bounded reference to the head', ['BoundedAbstract', 'Dog'], cardinality(1, 3, 0, 3)],
-      ['the single member of a substitution group', ['SingleMemberAbstract', 'Tree'], cardinality(1, 1, 1, 2)],
+      ['a member under a bounded reference to the head', ['BoundedAbstract', 'Dog'], cardinality(1, 3, 0, 3, 1)],
+      ['the single member of a substitution group', ['SingleMemberAbstract', 'Tree'], cardinality(1, 1, 1, 2, 1)],
       [
         'a bounded child of a bounded sequence in a bounded choice',
         ['RequiredSingleChoice', 'Twice'],
-        cardinality(2, 2, 4, 12),
+        cardinality(2, 2, 4, 12, 4),
       ],
-      ['the only alternative of a repeating choice', ['RepeatingSingleChoice', 'Once'], cardinality(1, 1, 1, 3)],
-      ['a member under an optional reference to the head', ['OptionalAbstract', 'Dog'], cardinality(0, 1, 0, 1)],
+      ['the only alternative of a repeating choice', ['RepeatingSingleChoice', 'Once'], cardinality(1, 1, 1, 3, 1)],
+      ['a member under an optional reference to the head', ['OptionalAbstract', 'Dog'], cardinality(0, 1, 0, 1, 0)],
       [
         'the only alternative of an optional choice',
         ['OptionalSingleChoice', 'Lone'],
-        cardinality(1, 'unbounded', 0, 'unbounded'),
+        cardinality(1, 'unbounded', 0, 'unbounded', 0),
       ],
     ])('should resolve %s', (_description, [containerName, fieldName], expected) => {
       const field = findField(findField(abstractDoc(), containerName), fieldName);
       expect(DocumentService.getCardinality(field)).toEqual(expected);
     });
+
+    it.each<[string, string[], FieldCardinality]>([
+      [
+        'a required member of a non-repeating optional choice with two alternatives',
+        ['OptionalChoice', 'Required'],
+        cardinality(1, 1, 0, 1, 0),
+      ],
+      ['the other member of a non-repeating optional choice', ['OptionalChoice', 'Other'], cardinality(1, 1, 0, 1, 0)],
+      [
+        'a required member of a sequence alternative with its own minOccurs of 0',
+        ['OptionalSequence', 'A'],
+        cardinality(1, 1, 0, 1, 0),
+      ],
+      [
+        'the only alternative of an optional choice, whose bound is on the wrapper',
+        ['OptionalOnlyChoice', 'Only'],
+        cardinality(1, 1, 0, 1, 0),
+      ],
+      ['the only alternative of a required choice', ['SingleAlternativeChoice', 'Only'], cardinality(1, 1, 1, 1, 1)],
+      [
+        'a member of a required substitution group with two members, counted against a required reference',
+        ['RequiredAbstract', 'Apple'],
+        cardinality(1, 1, 0, 1, 1),
+      ],
+      [
+        'the single member of a substitution group under an optional reference',
+        ['OptionalOneMemberAbstract', 'Carrot'],
+        cardinality(0, 1, 0, 1, 0),
+      ],
+    ])(
+      'should resolve %s of the optional wrapper members stub',
+      (_description, [containerName, fieldName], expected) => {
+        const field = findField(findField(optionalWrapperDoc(), containerName), fieldName);
+        expect(DocumentService.getCardinality(field)).toEqual(expected);
+      },
+    );
 
     it('should resolve a repeating member of a non-repeating choice with two alternatives', () => {
       const doc = parseXsdDocument(
@@ -1162,7 +1210,7 @@ describe('DocumentService', () => {
         getChoiceRepeatingMemberXsd(),
       );
       expect(DocumentService.getCardinality(findField(doc, 'Item'))).toEqual(
-        cardinality(1, 'unbounded', 0, 'unbounded'),
+        cardinality(1, 'unbounded', 0, 'unbounded', 1),
       );
     });
 
@@ -1189,7 +1237,7 @@ describe('DocumentService', () => {
       const item = findField(shipOrder, 'Item');
       const title = findField(item, 'Title');
       expect(item.maxOccurs).toBe('unbounded');
-      expect(DocumentService.getCardinality(title)).toEqual(cardinality(1, 1, 1, 1));
+      expect(DocumentService.getCardinality(title)).toEqual(cardinality(1, 1, 1, 1, 1));
     });
 
     it('should use the own occurrence for both values when there is no wrapper parent', () => {
@@ -1201,7 +1249,7 @@ describe('DocumentService', () => {
 
     it('should end the walk at a field without a parent', () => {
       const orphan = { minOccurs: 0, maxOccurs: 1 } as IField;
-      expect(DocumentService.getCardinality(orphan)).toEqual(cardinality(0, 1, 0, 1));
+      expect(DocumentService.getCardinality(orphan)).toEqual(cardinality(0, 1, 0, 1, 0));
     });
 
     it('should end the walk at a primitive document, which is its own parent', () => {

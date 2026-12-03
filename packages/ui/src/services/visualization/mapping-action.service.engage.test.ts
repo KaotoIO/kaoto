@@ -27,18 +27,32 @@ import {
   NodeData,
   SourceNodeDataType,
   SourceVariableNodeData,
+  TargetChoiceFieldNodeData,
   TargetDocumentNodeData,
   TargetFieldNodeData,
   TargetNodeData,
   TargetRenderIndex,
 } from '../../models/datamapper/visualization';
 import {
+  createTargetTree,
+  descendantRow,
+  documentRows,
+  NS_POC,
+  parseXsdDocument,
+  rowNamed,
+  rowWhere,
+  selectChoiceMember,
+} from '../../stubs/datamapper/cardinality-test-helpers';
+import {
   getAdtInXsd,
+  getChoiceRepeatingAbstractXsd,
   getContactsXsd,
   getEnvelopeXsd,
   getExtensionSimpleXsd,
+  getOptionalWrapperMembersXsd,
   getOrderInfoXsd,
   getOrgXsd,
+  getShipOrderSingleItemXsd,
   getShipOrderToShipOrderInvalidForEachXslt,
   TestUtil,
 } from '../../stubs/datamapper/data-mapper';
@@ -1229,6 +1243,137 @@ describe('MappingActionService — mapping engagement', () => {
             (c) => c instanceof IfItem && (c.children[0] as FieldItem)?.field.name === 'Title',
           ),
         ).toBe(false);
+      });
+    });
+
+    describe('auto-optional-if (wrappers that carry the bound)', () => {
+      const sourceKey = (document: XmlSchemaDocument) =>
+        descendantRow(
+          rowNamed(documentRows(document)[0], 'SequenceInSingleChoice'),
+          (row) => row instanceof FieldNodeData && row.field.name === 'Key',
+          'for Key',
+        ) as FieldNodeData;
+      const collectIfs = (item: MappingTree | MappingItem): IfItem[] => [
+        ...(item instanceof IfItem ? [item] : []),
+        ...item.children.flatMap(collectIfs),
+      ];
+      const renderIndexOf = (mappingTree: MappingTree, sourceBody: IDocument) =>
+        TargetRenderService.buildIndex(mappingTree, { sourceParameterMap: new Map(), sourceBody });
+
+      function singleItemTarget() {
+        const document = parseXsdDocument(
+          DocumentType.TARGET_BODY,
+          'ShipOrderSingleItem.xsd',
+          getShipOrderSingleItemXsd(),
+        );
+        const mappingTree = createTargetTree(document, { ns0: NS_POC });
+        const noteRow = () =>
+          rowNamed(rowNamed(documentRows(document, mappingTree)[0], 'Item'), 'Note') as TargetFieldNodeData;
+        return { document, mappingTree, noteRow };
+      }
+
+      it('should guard a field of a source sequence in a choice with an if the render index absorbs', () => {
+        const source = parseXsdDocument(
+          DocumentType.SOURCE_BODY,
+          'ChoiceRepeatingAbstract.xsd',
+          getChoiceRepeatingAbstractXsd(),
+        );
+        const { document, mappingTree, noteRow } = singleItemTarget();
+
+        MappingActionService.engageMapping(mappingTree, sourceKey(source), noteRow());
+
+        const [ifItem] = collectIfs(mappingTree);
+        expect(ifItem.expression).toBe('/ns0:Root/ns0:SequenceInSingleChoice/ns0:Key');
+        expect((ifItem.children[0] as FieldItem).field.name).toBe('Note');
+        const renderIndex = renderIndexOf(mappingTree, source);
+        expect(renderIndex.isAbsorbed(ifItem)).toBe(true);
+
+        const xslt = MappingSerializerService.serialize(mappingTree, new Map());
+        expect(xslt).toContain('<xsl:if test="/ns0:Root/ns0:SequenceInSingleChoice/ns0:Key">');
+        const reloaded = new MappingTree(DocumentType.TARGET_BODY, BODY_DOCUMENT_ID, DocumentDefinitionType.XML_SCHEMA);
+        MappingSerializerService.deserialize(xslt, document, reloaded, new Map());
+        const [reloadedIf] = collectIfs(reloaded);
+        expect(renderIndexOf(reloaded, source).isAbsorbed(reloadedIf)).toBe(true);
+        expect(MappingSerializerService.serialize(reloaded, new Map())).toEqual(xslt);
+      });
+
+      it('should still guard a field of a plain optional source, the same way it did before', () => {
+        const source = TestUtil.createSingleItemSourceOrderDoc();
+        const { mappingTree, noteRow } = singleItemTarget();
+        const sourceNote = descendantRow(
+          documentRows(source)[0],
+          (row) => row instanceof FieldNodeData && row.field.name === 'Note',
+          'for Note',
+        ) as FieldNodeData;
+
+        MappingActionService.engageMapping(mappingTree, sourceNote, noteRow());
+
+        const [ifItem] = collectIfs(mappingTree);
+        expect(ifItem.expression).toBe('/ns0:ShipOrder/Item/Note');
+        expect(renderIndexOf(mappingTree, source).isAbsorbed(ifItem)).toBe(true);
+      });
+
+      it('should guard a drop onto the selected member of a repeating optional choice', () => {
+        const source = TestUtil.createSingleItemSourceOrderDoc();
+        const target = parseXsdDocument(
+          DocumentType.TARGET_BODY,
+          'ChoiceRepeatingAbstract.xsd',
+          getChoiceRepeatingAbstractXsd(),
+        );
+        const mappingTree = createTargetTree(target, { ns0: NS_POC });
+        const choiceRow = rowWhere(
+          rowNamed(documentRows(target, mappingTree)[0], 'RequiredMemberInOptionalChoice'),
+          (row) => row instanceof TargetChoiceFieldNodeData,
+          'for the choice',
+        );
+        selectChoiceMember(choiceRow, 'Required', mappingTree.namespaceMap);
+        const requiredRow = descendantRow(
+          rowNamed(documentRows(target, mappingTree)[0], 'RequiredMemberInOptionalChoice'),
+          (row) => row instanceof FieldItemNodeData && row.field.name === 'Required',
+          'for Required',
+        ) as FieldItemNodeData;
+        const sourceNote = descendantRow(
+          documentRows(source)[0],
+          (row) => row instanceof FieldNodeData && row.field.name === 'Note',
+          'for Note',
+        ) as FieldNodeData;
+
+        MappingActionService.engageMapping(mappingTree, sourceNote, requiredRow);
+
+        const [ifItem] = collectIfs(mappingTree);
+        expect(ifItem.expression).toBe('/ns0:ShipOrder/Item/Note');
+        expect((ifItem.children[0] as FieldItem).field.name).toBe('Required');
+        expect(renderIndexOf(mappingTree, source).isAbsorbed(ifItem)).toBe(true);
+      });
+
+      it('should guard a drop onto a selected choice member whose choice is optional', () => {
+        const source = TestUtil.createSingleItemSourceOrderDoc();
+        const target = parseXsdDocument(
+          DocumentType.TARGET_BODY,
+          'OptionalWrapperMembers.xsd',
+          getOptionalWrapperMembersXsd(),
+        );
+        const mappingTree = createTargetTree(target, { ns0: NS_POC });
+        const optionalChoice = rowNamed(documentRows(target, mappingTree)[0], 'OptionalChoice');
+        const choiceRow = rowWhere(optionalChoice, (row) => row instanceof TargetChoiceFieldNodeData, 'for the choice');
+        selectChoiceMember(choiceRow, 'Required', mappingTree.namespaceMap);
+        const requiredRow = descendantRow(
+          rowNamed(documentRows(target, mappingTree)[0], 'OptionalChoice'),
+          (row) => row instanceof TargetFieldNodeData && row.field.name === 'Required',
+          'for Required',
+        ) as TargetFieldNodeData;
+        const sourceNote = descendantRow(
+          documentRows(source)[0],
+          (row) => row instanceof FieldNodeData && row.field.name === 'Note',
+          'for Note',
+        ) as FieldNodeData;
+
+        MappingActionService.engageMapping(mappingTree, sourceNote, requiredRow);
+
+        const [ifItem] = collectIfs(mappingTree);
+        expect(ifItem.expression).toBe('/ns0:ShipOrder/Item/Note');
+        expect((ifItem.children[0] as FieldItem).field.name).toBe('Required');
+        expect(renderIndexOf(mappingTree, source).isAbsorbed(ifItem)).toBe(true);
       });
     });
 

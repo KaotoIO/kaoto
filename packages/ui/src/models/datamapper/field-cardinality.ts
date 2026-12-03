@@ -36,21 +36,30 @@ export class Occurrence {
 }
 
 /**
- * The cardinality of one field as two separate occurrences, so every reader names which one it means.
+ * The cardinality of one field as two separate occurrences and a target minimum, so every reader names which one
+ * it means.
  *
  * - `own` is the field's own bounds. For a substitution group member these are the bounds of the particle that
  *   references the head, since every member is counted against that particle.
  * - `effective` is how often the field can occur in its nearest real ancestor element: the bounds multiplied
  *   along the choice, sequence and abstract wrappers in between, with a minimum of 0 through a choice or
  *   substitution group with two or more alternatives.
+ * - `targetMinOccurs` is the minimum number of occurrences when the field is written, whichever document side
+ *   the field is on: the product of the own `minOccurs` of the field and of its wrapper ancestors up to the
+ *   nearest real element or the document. An abstract wrapper is counted once, and a choice with two or more
+ *   alternatives does not force 0, because the alternative that is selected is the one the XSLT writes. Each
+ *   member of a `minOccurs="0"` sequence alternative gets 0 on its own, so the members can be guarded
+ *   separately.
  *
- * Keeping both values apart lets the popover show both, while the collection icon and the collection-gated
- * mapping actions read only the effective one. Instances are built by `DocumentService.getCardinality`.
+ * Keeping the values apart lets the popover show `own` and `effective`, while the collection icon and the
+ * collection-gated mapping actions read only the effective one. The target side of the optional guard reads
+ * `targetMinOccurs`, and its source side reads `effective`. Instances are built by `DocumentService.getCardinality`.
  */
 export class FieldCardinality {
   constructor(
     readonly own: Occurrence,
     readonly effective: Occurrence,
+    readonly targetMinOccurs: number,
   ) {}
 
   /**

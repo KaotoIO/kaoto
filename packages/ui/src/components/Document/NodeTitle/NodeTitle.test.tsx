@@ -383,6 +383,64 @@ describe('NodeTitle', () => {
       await user.hover(badge);
       await expect(screen.findByRole('tooltip', undefined, { timeout: 600 })).rejects.toThrow();
     });
+
+    describe('a declared minimum of 1 on a guarded row', () => {
+      // The guard comes from a bound on a wrapper above the field, so the field itself declares minOccurs 1.
+      // FieldNodeTitle reads the field at render time, so the minimum is set after the row is built.
+
+      it('should show the guarded Opt badge on a field item row', async () => {
+        const user = userEvent.setup();
+        const row = createGuardedCsvRows().guardedOptional;
+        row.field.minOccurs = 1;
+        render(<NodeTitle nodeData={row} isDocument={false} rank={0} />);
+
+        const badge = screen.getByRole('img', { name: 'Optional, written only when its source exists' });
+        expect(badge).toHaveClass('datamapper-marker-field--active-guard');
+        await user.hover(badge);
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Optional guard');
+      });
+
+      it('should show the guarded 0+ badge on a field item row whose maximum is unbounded', () => {
+        const row = createGuardedCsvRows().guardedOptional;
+        row.field.minOccurs = 1;
+        row.field.maxOccurs = 'unbounded';
+        render(<NodeTitle nodeData={row} isDocument={false} rank={0} />);
+
+        expect(
+          screen.getByRole('img', { name: 'Repeating, optional, written only when its source exists' }),
+        ).toHaveClass('datamapper-marker-field--active-guard');
+        expect(screen.queryByRole('img', { name: 'Repeat1' })).not.toBeInTheDocument();
+      });
+
+      it('should show the guarded 0+ badge, not Repeat1, on a copy-of row', () => {
+        const row = createGuardedCsvCopyOfRow();
+        row.field.minOccurs = 1;
+        render(<NodeTitle nodeData={row} isDocument={false} rank={0} />);
+
+        expect(
+          screen.getByRole('img', { name: 'Repeating, optional, written only when its source exists' }),
+        ).toHaveClass('datamapper-marker-field--active-guard');
+        expect(screen.queryByRole('img', { name: 'Repeat1' })).not.toBeInTheDocument();
+      });
+
+      it('should not add an Opt badge to a row without a guard', () => {
+        const row = createGuardedCsvRows().unguardedOptional;
+        row.field.minOccurs = 1;
+        render(<NodeTitle nodeData={row} isDocument={false} rank={0} />);
+
+        expect(screen.queryByRole('img', { name: 'Optional' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('img', { name: /written only when its source exists/ })).not.toBeInTheDocument();
+      });
+
+      it('should keep the Repeat1 badge on a row without a guard', () => {
+        const row = createGuardedCsvRows().unguardedOptional;
+        row.field.minOccurs = 1;
+        row.field.maxOccurs = 'unbounded';
+        render(<NodeTitle nodeData={row} isDocument={false} rank={0} />);
+
+        expect(screen.getByRole('img', { name: 'Repeat1' })).toBeInTheDocument();
+      });
+    });
   });
 
   describe('copy-of label on FieldNodeTitle', () => {

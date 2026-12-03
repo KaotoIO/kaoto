@@ -20,11 +20,14 @@ import {
 import { NS_XSL } from '../../models/datamapper/standard-namespaces';
 import { FieldOverrideVariant } from '../../models/datamapper/types';
 import { PathExpression } from '../../models/datamapper/xpath';
+import { findField, parseXsdDocument } from '../../stubs/datamapper/cardinality-test-helpers';
 import {
   getCartJsonSchema,
+  getChoiceRepeatingAbstractXsd,
   getChoiceWithAbstractXsd,
   getFieldSubstitutionXsd,
   getNonAbstractSubstitutionXsd,
+  getOptionalWrapperMembersXsd,
   getSchemaTestXsd,
   getTestDocumentXsd,
   TestUtil,
@@ -32,8 +35,10 @@ import {
 import { DocumentUtilService } from '../document/document-util.service';
 import { FieldOverrideService } from '../document/field-override.service';
 import { JsonSchemaField } from '../document/json-schema/json-schema-document.model';
+import { WrapperSelectionService } from '../document/wrapper-selection.service';
 import { XmlSchemaDocumentService } from '../document/xml-schema/xml-schema-document.service';
 import { XPathService } from '../xpath/xpath.service';
+import { CopyOfPlacementService } from './copy-of-placement.service';
 import { MappingSerializerService } from './mapping-serializer.service';
 import { WrapperAutoDetectionService } from './wrapper-auto-detection.service';
 
@@ -1257,6 +1262,276 @@ describe('WrapperAutoDetectionService', () => {
         expect(WrapperAutoDetectionService.matchSimpleOptionalGuard(ifItem)).toBeUndefined();
         expect(WrapperAutoDetectionService.matchSimpleOptionalGuard(ifItem, NOTE_PATH)).toBe(ifItem.children[0]);
         expect(ifItem.expression).toBe('/ns0:ShipOrder/Item/Title');
+      });
+    });
+
+    describe('fields under wrappers that carry the bound', () => {
+      const POC_NAMESPACE_MAP = { ns0: 'io.kaoto.datamapper.poc.test' };
+      const wrapperDoc = (documentType: DocumentType, fileName: string, xsd: string) =>
+        parseXsdDocument(documentType, fileName, xsd);
+      const abstractDoc = (documentType: DocumentType) =>
+        wrapperDoc(documentType, 'ChoiceRepeatingAbstract.xsd', getChoiceRepeatingAbstractXsd());
+      const optionalDoc = (documentType: DocumentType) =>
+        wrapperDoc(documentType, 'OptionalWrapperMembers.xsd', getOptionalWrapperMembersXsd());
+      const absolutePath = (field: IField): PathExpression => XPathService.toPathExpression(POC_NAMESPACE_MAP, field);
+
+      describe('isOptionalSourcePath()', () => {
+        type DocKey = 'abstract' | 'optional';
+        const sourceOf = (docKey: DocKey) =>
+          docKey === 'abstract' ? abstractDoc(DocumentType.SOURCE_BODY) : optionalDoc(DocumentType.SOURCE_BODY);
+
+        it.each<[string, DocKey, string, string]>([
+          ['a required member of a choice with two or more alternatives', 'abstract', 'SequenceInSingleChoice', 'Key'],
+          ['a member of a non-repeating optional choice', 'optional', 'OptionalChoice', 'Required'],
+          ['a member of a non-repeating optional sequence alternative', 'optional', 'OptionalSequence', 'A'],
+          ['the only alternative of a non-repeating optional choice', 'optional', 'OptionalOnlyChoice', 'Only'],
+          ['a member of a substitution group with two members', 'optional', 'RequiredAbstract', 'Apple'],
+          [
+            'the single member of a substitution group under an optional reference',
+            'optional',
+            'OptionalOneMemberAbstract',
+            'Carrot',
+          ],
+          ['a member of a substitution group under an optional reference', 'abstract', 'OptionalAbstract', 'Dog'],
+        ])('should treat %s as optional', (_description, docKey, containerName, memberName) => {
+          const member = findField(findField(sourceOf(docKey), containerName), memberName);
+
+          expect(WrapperAutoDetectionService.isOptionalSourcePath(member, absolutePath(member))).toBe(true);
+        });
+
+        it.each<[string, DocKey, string, string]>([
+          ['the only alternative of a required choice', 'optional', 'SingleAlternativeChoice', 'Only'],
+          [
+            'a member of a repeating optional choice, which is a collection',
+            'abstract',
+            'RequiredMemberInOptionalChoice',
+            'Required',
+          ],
+          [
+            'a member of a repeating abstract wrapper with a single required member',
+            'abstract',
+            'SingleMemberAbstract',
+            'Tree',
+          ],
+          ['a member of a repeating abstract wrapper under a choice', 'abstract', 'AbstractInChoice', 'Cat'],
+          ['a member of an abstract wrapper that repeats', 'abstract', 'BoundedAbstract', 'Dog'],
+        ])('should not treat %s as optional', (_description, docKey, containerName, memberName) => {
+          const member = findField(findField(sourceOf(docKey), containerName), memberName);
+
+          expect(WrapperAutoDetectionService.isOptionalSourcePath(member, absolutePath(member))).toBe(false);
+        });
+
+        it('should not treat the element that holds a choice as optional', () => {
+          const container = findField(abstractDoc(DocumentType.SOURCE_BODY), 'SequenceInSingleChoice');
+
+          expect(WrapperAutoDetectionService.isOptionalSourcePath(container, absolutePath(container))).toBe(false);
+        });
+
+        it('should give the same answer whichever alternative of the choice is selected', () => {
+          const doc = abstractDoc(DocumentType.SOURCE_BODY);
+          const container = findField(doc, 'SequenceInSingleChoice');
+          const choice = findField(container, '__choice__');
+          const key = findField(container, 'Key');
+          const answers: boolean[] = [];
+
+          answers.push(WrapperAutoDetectionService.isOptionalSourcePath(key, absolutePath(key)));
+          WrapperSelectionService.setChoiceSelection(doc, choice, 1, POC_NAMESPACE_MAP);
+          answers.push(WrapperAutoDetectionService.isOptionalSourcePath(key, absolutePath(key)));
+          WrapperSelectionService.setChoiceSelection(doc, choice, 0, POC_NAMESPACE_MAP);
+          answers.push(WrapperAutoDetectionService.isOptionalSourcePath(key, absolutePath(key)));
+
+          expect(answers).toEqual([true, true, true]);
+        });
+      });
+
+      describe('target predicates', () => {
+        function targetsOf(documentType: DocumentType) {
+          return {
+            abstract: abstractDoc(documentType),
+            optional: optionalDoc(documentType),
+          };
+        }
+
+        function mapField(field: IField, expression: string): FieldItem {
+          const fieldItem = new FieldItem(tree, field);
+          const selector = new ValueOfSelector(fieldItem);
+          selector.expression = expression;
+          fieldItem.children.push(selector);
+          return fieldItem;
+        }
+
+        const accepted: [string, 'abstract' | 'optional', string, string][] = [
+          ['a member of a non-repeating optional choice', 'optional', 'OptionalChoice', 'Required'],
+          ['a member of a sequence alternative with a minOccurs of 0', 'optional', 'OptionalSequence', 'A'],
+          ['the only alternative of an optional choice', 'optional', 'OptionalOnlyChoice', 'Only'],
+          [
+            'the single member of a substitution group under an optional reference',
+            'optional',
+            'OptionalOneMemberAbstract',
+            'Carrot',
+          ],
+          ['a member of a repeating optional choice', 'abstract', 'RequiredMemberInOptionalChoice', 'Required'],
+          ['an optional member of a required choice', 'abstract', 'OptionalMemberInRequiredChoice', 'Optional'],
+          ['a member under an optional reference to an abstract head', 'abstract', 'OptionalAbstract', 'Dog'],
+        ];
+        const rejected: [string, 'abstract' | 'optional', string, string][] = [
+          ['a required member of a choice with two alternatives', 'abstract', 'SequenceInSingleChoice', 'Key'],
+          ['the only alternative of a required choice', 'optional', 'SingleAlternativeChoice', 'Only'],
+          ['a member of a required substitution group', 'optional', 'RequiredAbstract', 'Apple'],
+        ];
+
+        it.each(accepted)(
+          'getHiddenGuardSelector should accept %s',
+          (_description, docKey, containerName, memberName) => {
+            const field = findField(findField(targetsOf(DocumentType.TARGET_BODY)[docKey], containerName), memberName);
+            const fieldItem = mapField(field, NOTE_PATH);
+
+            expect(WrapperAutoDetectionService.getHiddenGuardSelector(fieldItem)).toBe(fieldItem.children[0]);
+          },
+        );
+
+        it.each(rejected)(
+          'getHiddenGuardSelector should reject %s',
+          (_description, docKey, containerName, memberName) => {
+            const field = findField(findField(targetsOf(DocumentType.TARGET_BODY)[docKey], containerName), memberName);
+
+            expect(WrapperAutoDetectionService.getHiddenGuardSelector(mapField(field, NOTE_PATH))).toBeUndefined();
+          },
+        );
+
+        it.each(accepted)(
+          'matchSimpleOptionalGuard should accept %s',
+          (_description, docKey, containerName, memberName) => {
+            const field = findField(findField(targetsOf(DocumentType.TARGET_BODY)[docKey], containerName), memberName);
+            const ifItem = buildSimpleGuard(NOTE_PATH, field);
+
+            expect(WrapperAutoDetectionService.matchSimpleOptionalGuard(ifItem)).toBe(ifItem.children[0]);
+          },
+        );
+
+        it.each(rejected)(
+          'matchSimpleOptionalGuard should reject %s',
+          (_description, docKey, containerName, memberName) => {
+            const field = findField(findField(targetsOf(DocumentType.TARGET_BODY)[docKey], containerName), memberName);
+
+            expect(
+              WrapperAutoDetectionService.matchSimpleOptionalGuard(buildSimpleGuard(NOTE_PATH, field)),
+            ).toBeUndefined();
+          },
+        );
+
+        describe('a bare copy-of', () => {
+          const MEMBER_PATH = '/ns0:Root/ns0:OptionalChoice/ns0:Required';
+          const UNRESOLVED_PATH = '/ns0:Root/ns0:OptionalChoice/ns0:Missing';
+
+          function copyOfUnderOptionalChoice(expression: string): CopyOfSelector {
+            tree.namespaceMap = POC_NAMESPACE_MAP;
+            const document = optionalDoc(DocumentType.TARGET_BODY);
+            const rootItem = new FieldItem(tree, document.fields[0]);
+            tree.children.push(rootItem);
+            const choiceItem = new FieldItem(rootItem, findField(document, 'OptionalChoice'));
+            rootItem.children.push(choiceItem);
+            const copyOf = new CopyOfSelector(choiceItem);
+            copyOf.expression = expression;
+            choiceItem.children.push(copyOf);
+            return copyOf;
+          }
+
+          function guardAround(copyOf: CopyOfSelector): IfItem {
+            const ifItem = new IfItem(copyOf.parent);
+            ifItem.expression = copyOf.expression;
+            ifItem.children.push(copyOf);
+            copyOf.parent = ifItem;
+            return ifItem;
+          }
+
+          it('should be guarded when it is 1-to-1 with a member of an optional choice', () => {
+            const copyOf = copyOfUnderOptionalChoice(MEMBER_PATH);
+            expect(CopyOfPlacementService.getInlineField(copyOf)?.name).toBe('Required');
+
+            expect(WrapperAutoDetectionService.getHiddenGuardSelector(copyOf)).toBe(copyOf);
+            expect(WrapperAutoDetectionService.matchSimpleOptionalGuard(guardAround(copyOf))).toBe(copyOf);
+          });
+
+          it('should not match a guard whose test is not the path the copy-of selects', () => {
+            const copyOf = copyOfUnderOptionalChoice(MEMBER_PATH);
+            const ifItem = guardAround(copyOf);
+            ifItem.expression = '/ns0:Root/ns0:OptionalSequence/ns0:A';
+
+            expect(WrapperAutoDetectionService.matchSimpleOptionalGuard(ifItem)).toBeUndefined();
+          });
+
+          it('should not match a guard whose test is not a simple path', () => {
+            const path = `${MEMBER_PATH}[. != '']`;
+            const copyOf = copyOfUnderOptionalChoice(path);
+
+            expect(WrapperAutoDetectionService.matchSimpleOptionalGuard(guardAround(copyOf))).toBeUndefined();
+          });
+
+          it('should not be guarded when it names no field, as before', () => {
+            const copyOf = copyOfUnderOptionalChoice(UNRESOLVED_PATH);
+            expect(CopyOfPlacementService.getInlineField(copyOf)).toBeUndefined();
+
+            expect(WrapperAutoDetectionService.getHiddenGuardSelector(copyOf)).toBeUndefined();
+            expect(WrapperAutoDetectionService.matchSimpleOptionalGuard(guardAround(copyOf))).toBeUndefined();
+          });
+        });
+
+        describe('shouldWrapWithOptionalGuard()', () => {
+          let sourceField: IField;
+          let forEach: ForEachItem;
+
+          beforeEach(() => {
+            sourceField = TestUtil.createSourceOrderDoc().fields[0].fields[3].fields[1]; // Item/Note, optional
+            forEach = new ForEachItem(tree);
+            forEach.expression = '/ns0:ShipOrder/Item';
+            tree.children.push(forEach);
+          });
+
+          function mapInLoop(field: IField): FieldItem {
+            const fieldItem = new FieldItem(forEach, field);
+            forEach.children.push(fieldItem);
+            const selector = new ValueOfSelector(fieldItem);
+            selector.expression = 'Note';
+            fieldItem.children.push(selector);
+            return fieldItem;
+          }
+
+          it('should wrap a required member of a non-repeating optional choice', () => {
+            const field = findField(findField(optionalDoc(DocumentType.TARGET_BODY), 'OptionalChoice'), 'Required');
+
+            expect(WrapperAutoDetectionService.shouldWrapWithOptionalGuard(mapInLoop(field), sourceField, false)).toBe(
+              true,
+            );
+          });
+
+          it('should wrap a member of a sequence alternative with a minOccurs of 0', () => {
+            const field = findField(findField(optionalDoc(DocumentType.TARGET_BODY), 'OptionalSequence'), 'A');
+
+            expect(WrapperAutoDetectionService.shouldWrapWithOptionalGuard(mapInLoop(field), sourceField, false)).toBe(
+              true,
+            );
+          });
+
+          it('should not wrap a required member of a choice with two or more alternatives', () => {
+            const field = findField(findField(abstractDoc(DocumentType.TARGET_BODY), 'SequenceInSingleChoice'), 'Key');
+
+            expect(WrapperAutoDetectionService.shouldWrapWithOptionalGuard(mapInLoop(field), sourceField, false)).toBe(
+              false,
+            );
+          });
+
+          it('should not wrap the only alternative of a required choice', () => {
+            const field = findField(
+              findField(optionalDoc(DocumentType.TARGET_BODY), 'SingleAlternativeChoice'),
+              'Only',
+            );
+
+            expect(WrapperAutoDetectionService.shouldWrapWithOptionalGuard(mapInLoop(field), sourceField, false)).toBe(
+              false,
+            );
+          });
+        });
       });
     });
   });

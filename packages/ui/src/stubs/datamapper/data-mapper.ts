@@ -68,6 +68,9 @@ export function getCopyOfSequenceOrderXsd(): string {
 export function getChoiceRepeatingAbstractXsd(): string {
   return readStubFile('./xml/ChoiceRepeatingAbstract.xsd');
 }
+export function getOptionalWrapperMembersXsd(): string {
+  return readStubFile('./xml/OptionalWrapperMembers.xsd');
+}
 export function getChoiceRepeatingAbstractCatXslt(): string {
   return readStubFile('./xml/ChoiceRepeatingAbstractCat.xsl');
 }

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="io.kaoto.datamapper.poc.test"
+           targetNamespace="io.kaoto.datamapper.poc.test" elementFormDefault="qualified">
+  <xs:element name="Root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="OptionalChoice">
+          <xs:complexType>
+            <xs:choice minOccurs="0">
+              <xs:element name="Required" type="xs:string" />
+              <xs:element name="Other" type="xs:string" />
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="OptionalSequence">
+          <xs:complexType>
+            <xs:choice>
+              <xs:sequence minOccurs="0">
+                <xs:element name="A" type="xs:string" />
+                <xs:element name="B" type="xs:string" />
+              </xs:sequence>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="OptionalOnlyChoice">
+          <xs:complexType>
+            <xs:choice minOccurs="0">
+              <xs:element name="Only" type="xs:string" />
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="SingleAlternativeChoice">
+          <xs:complexType>
+            <xs:choice>
+              <xs:element name="Only" type="xs:string" />
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="RequiredAbstract">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element ref="Fruit" />
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="OptionalOneMemberAbstract">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element ref="Vegetable" minOccurs="0" />
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Fruit" type="xs:string" abstract="true" />
+  <xs:element name="Apple" type="xs:string" substitutionGroup="Fruit" />
+  <xs:element name="Pear" type="xs:string" substitutionGroup="Fruit" />
+  <xs:element name="Vegetable" type="xs:string" abstract="true" />
+  <xs:element name="Carrot" type="xs:string" substitutionGroup="Vegetable" />
+</xs:schema>

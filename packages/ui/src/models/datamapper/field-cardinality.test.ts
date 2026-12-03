@@ -52,21 +52,30 @@ describe('FieldCardinality', () => {
   it('should keep the own and effective occurrence it is given', () => {
     const own = new Occurrence(1, 5);
     const effective = new Occurrence(0, 15);
-    const cardinality = new FieldCardinality(own, effective);
+    const cardinality = new FieldCardinality(own, effective, 1);
 
     expect(cardinality.own).toBe(own);
     expect(cardinality.effective).toBe(effective);
   });
 
+  it('should keep the target minimum independently of the own and effective occurrence', () => {
+    const own = new Occurrence(1, 5);
+    const effective = new Occurrence(0, 15);
+
+    expect(new FieldCardinality(own, effective, 1).targetMinOccurs).toBe(1);
+    expect(new FieldCardinality(own, effective, 0).targetMinOccurs).toBe(0);
+    expect(new FieldCardinality(own, effective, 4).targetMinOccurs).toBe(4);
+  });
+
   describe('isRepeating', () => {
     it('should read the effective occurrence, not the own one', () => {
-      expect(new FieldCardinality(new Occurrence(1, 1), new Occurrence(0, 'unbounded')).isRepeating).toBe(true);
-      expect(new FieldCardinality(new Occurrence(2, 2), new Occurrence(4, 12)).isRepeating).toBe(true);
+      expect(new FieldCardinality(new Occurrence(1, 1), new Occurrence(0, 'unbounded'), 1).isRepeating).toBe(true);
+      expect(new FieldCardinality(new Occurrence(2, 2), new Occurrence(4, 12), 4).isRepeating).toBe(true);
     });
 
     it('should be false for a single field', () => {
       const single = new Occurrence(1, 1);
-      expect(new FieldCardinality(single, single).isRepeating).toBe(false);
+      expect(new FieldCardinality(single, single, 1).isRepeating).toBe(false);
     });
   });
 });
