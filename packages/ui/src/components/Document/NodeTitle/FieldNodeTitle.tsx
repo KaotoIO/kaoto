@@ -55,13 +55,17 @@ export const FieldNodeTitle: FunctionComponent<FieldNodeTitleProps> = ({ classNa
   const isAbstractWrapper = VisualizationUtilService.isUnselectedAbstractField(nodeData);
   const isSequenceWrapper = VisualizationUtilService.isSequenceNode(nodeData);
   const hasNoCandidates = isAbstractWrapper && (nodeData.field.fields ?? []).length === 0;
-  const optionalField = nodeData.field.minOccurs === 0;
-  const repeatingField0 = nodeData.field.minOccurs >= 0 && nodeData.field.maxOccurs === 'unbounded';
-  const repeatingField1 = nodeData.field.minOccurs >= 1 && nodeData.field.maxOccurs === 'unbounded';
   const optionalGuard =
     nodeData instanceof FieldItemNodeData || nodeData instanceof CopyOfFieldNodeData
       ? nodeData.autoOptionalIfItem
       : undefined;
+  // A guarded row is written only when its source exists, so its minimum is 0 whatever the field declares: the
+  // guard is only created where the field may be left out, which includes a bound on a wrapper above it. This is
+  // a local override until #4547 draws every marker from the field cardinality.
+  const minOccursForMarker = optionalGuard ? 0 : nodeData.field.minOccurs;
+  const optionalField = minOccursForMarker === 0;
+  const repeatingField0 = minOccursForMarker >= 0 && nodeData.field.maxOccurs === 'unbounded';
+  const repeatingField1 = minOccursForMarker >= 1 && nodeData.field.maxOccurs === 'unbounded';
   const occurrenceMarkerClassName = clsx('node__spacer datamapper-marker-field', {
     'datamapper-marker-field--active-guard': optionalGuard !== undefined,
   });

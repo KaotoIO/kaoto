@@ -21,27 +21,45 @@ import {
 } from '../../models/datamapper/mapping';
 import { NS_XPATH_FUNCTIONS } from '../../models/datamapper/standard-namespaces';
 import {
+  CopyOfFieldNodeData,
   FieldItemNodeData,
   ISourceDocumentContext,
   MappingNodeData,
   NodeData,
+  TargetChoiceFieldNodeData,
   TargetDocumentNodeData,
+  TargetNodeData,
   TargetRenderIndex,
 } from '../../models/datamapper/visualization';
 import { XPathOutputKind } from '../../models/datamapper/xpath';
+import {
+  createTargetTree,
+  descendantRow,
+  documentRows,
+  findField as findDeepField,
+  parseXsdDocument,
+  rowNamed,
+  rowWhere,
+  selectChoiceMember,
+} from '../../stubs/datamapper/cardinality-test-helpers';
 import {
   getAccountJsonSchema,
   getAccountNameRequiredJsonSchema,
   getCartToShipOrderOptionalGuardsXslt,
   getCartXsd,
+  getOptionalWrapperMembersXsd,
   TestUtil,
 } from '../../stubs/datamapper/data-mapper';
+import { createGuardedCsvRows } from '../../stubs/datamapper/target-render-test-helpers';
 import { appendCopyOf, appendIf } from '../../stubs/datamapper/target-row-test-helpers';
+import { DocumentService } from '../document/document.service';
 import { JsonSchemaField } from '../document/json-schema/json-schema-document.model';
+import { XmlSchemaDocument } from '../document/xml-schema/xml-schema-document.model';
 import { MappingService } from '../mapping/mapping.service';
 import { MappingSerializerService } from '../mapping/mapping-serializer.service';
 import { TargetRenderService } from './target-render.service';
 import { VisualizationService } from './visualization.service';
+import { VisualizationUtilService } from './visualization-util.service';
 
 const SHIP_ORDER_NS = 'io.kaoto.datamapper.poc.test';
 const CART_NS = 'kaoto.datamapper.test';
@@ -371,6 +389,101 @@ describe('TargetRenderService', () => {
       expect(row.renderIndex.sourceContext).toBeUndefined();
 
       expect(TargetRenderService.canAddOptionalGuard(row)).toBe(false);
+    });
+  });
+
+  describe('wrapper members that carry the bound', () => {
+    const OPTIONAL_SOURCE = '/ns0:ShipOrder/Item/Note';
+    const REQUIRED_SOURCE = '/ns0:ShipOrder/Item/Title';
+    let optionalMembers: XmlSchemaDocument;
+    let membersTree: MappingTree;
+    let membersContext: ISourceDocumentContext;
+    let optionalChoiceItem: FieldItem;
+    let requiredMember: IField;
+
+    const membersIndex = () => TargetRenderService.buildIndex(membersTree, membersContext);
+    const getMemberRow = (fieldItem: FieldItem): FieldItemNodeData => {
+      const root = VisualizationService.generateStructuredDocumentChildren(
+        new TargetDocumentNodeData(optionalMembers, membersTree, membersIndex()),
+      )[0];
+      const choiceItemRow = rowNamed(root, 'OptionalChoice') as TargetNodeData;
+      return new FieldItemNodeData(choiceItemRow, fieldItem, requiredMember.parent as IField);
+    };
+
+    beforeEach(() => {
+      optionalMembers = parseXsdDocument(
+        DocumentType.TARGET_BODY,
+        'OptionalWrapperMembers.xsd',
+        getOptionalWrapperMembersXsd(),
+      );
+      membersTree = createTargetTree(optionalMembers, { ns0: SHIP_ORDER_NS });
+      membersContext = {
+        sourceParameterMap: new Map<string, IDocument>(),
+        sourceBody: TestUtil.createSingleItemSourceOrderDoc(),
+      };
+      const rootItem = MappingService.createFieldItem(membersTree, optionalMembers.fields[0]);
+      optionalChoiceItem = MappingService.createFieldItem(rootItem, findDeepField(rootItem.field, 'OptionalChoice'));
+      const choiceRow = rowWhere(
+        rowNamed(documentRows(optionalMembers, membersTree)[0], 'OptionalChoice'),
+        (row) => row instanceof TargetChoiceFieldNodeData,
+        'for the choice',
+      );
+      selectChoiceMember(choiceRow, 'Required', membersTree.namespaceMap);
+      requiredMember = findDeepField(optionalChoiceItem.field, 'Required');
+      // Selecting the member already added a field item for it; each test maps the member itself.
+      optionalChoiceItem.children.length = 0;
+    });
+
+    it('should allow a guard on a member of an optional choice whose own bound is 1', () => {
+      expect(requiredMember.minOccurs).toBe(1);
+      const { fieldItem } = mapField(optionalChoiceItem, requiredMember, OPTIONAL_SOURCE);
+
+      expect(TargetRenderService.canAddOptionalGuard(getMemberRow(fieldItem))).toBe(true);
+    });
+
+    it('should reject a guard on that member when the source is required', () => {
+      const { fieldItem } = mapField(optionalChoiceItem, requiredMember, REQUIRED_SOURCE);
+
+      expect(TargetRenderService.canAddOptionalGuard(getMemberRow(fieldItem))).toBe(false);
+    });
+
+    it('should absorb a guard around that member into its row, and keep it absorbed through serialization', () => {
+      const { guard } = addGuard(optionalChoiceItem, requiredMember, OPTIONAL_SOURCE);
+      expect(membersIndex().isAbsorbed(guard)).toBe(true);
+
+      const xslt = MappingSerializerService.serialize(membersTree, membersContext.sourceParameterMap);
+      const reloaded = new MappingTree(DocumentType.TARGET_BODY, BODY_DOCUMENT_ID, DocumentDefinitionType.XML_SCHEMA);
+      MappingSerializerService.deserialize(xslt, optionalMembers, reloaded, membersContext.sourceParameterMap);
+      const [reloadedGuard] = collectIfItems(reloaded);
+
+      expect(TargetRenderService.buildIndex(reloaded, membersContext).isAbsorbed(reloadedGuard)).toBe(true);
+      expect(MappingSerializerService.serialize(reloaded, membersContext.sourceParameterMap)).toEqual(xslt);
+    });
+
+    it('should keep a guard around that member visible when the source is required', () => {
+      const { guard } = addGuard(optionalChoiceItem, requiredMember, REQUIRED_SOURCE);
+
+      expect(membersIndex().isAbsorbed(guard)).toBe(false);
+    });
+
+    it('should draw every guarded row, including a wrapper member, on a field whose target minimum is 0', () => {
+      const { guardedOptional, guardedRepeating } = createGuardedCsvRows();
+      const { guard } = addGuard(optionalChoiceItem, requiredMember, OPTIONAL_SOURCE);
+      expect(membersIndex().isAbsorbed(guard)).toBe(true);
+      const root = VisualizationService.generateStructuredDocumentChildren(
+        new TargetDocumentNodeData(optionalMembers, membersTree, membersIndex()),
+      )[0];
+      const memberRow = descendantRow(
+        root,
+        (row) => row instanceof FieldItemNodeData && row.autoOptionalIfItem === guard,
+        'for the guarded member',
+      );
+
+      for (const row of [guardedOptional, guardedRepeating, memberRow]) {
+        const field = VisualizationUtilService.getField(row);
+        expect((row as FieldItemNodeData | CopyOfFieldNodeData).autoOptionalIfItem).toBeDefined();
+        expect(field && DocumentService.getCardinality(field).targetMinOccurs).toBe(0);
+      }
     });
   });
 

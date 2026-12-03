@@ -247,8 +247,13 @@ describe('VisualizationUtilService', () => {
   describe('getCardinality on parsed schemas', () => {
     const abstractDoc = (documentType: DocumentType) =>
       parseXsdDocument(documentType, 'ChoiceRepeatingAbstract.xsd', getChoiceRepeatingAbstractXsd());
-    const cardinality = (ownMin: number, ownMax: MaxOccursType, effMin: number, effMax: MaxOccursType) =>
-      new FieldCardinality(new Occurrence(ownMin, ownMax), new Occurrence(effMin, effMax));
+    const cardinality = (
+      ownMin: number,
+      ownMax: MaxOccursType,
+      effMin: number,
+      effMax: MaxOccursType,
+      targetMin: number,
+    ) => new FieldCardinality(new Occurrence(ownMin, ownMax), new Occurrence(effMin, effMax), targetMin);
 
     describe('a repeating member of a non-repeating choice', () => {
       it('should read the selected member as a collection', () => {
@@ -256,7 +261,9 @@ describe('VisualizationUtilService', () => {
         const itemRow = rowNamed(documentRows(doc, tree)[0], 'Item');
 
         expect(VisualizationUtilService.isCollectionField(itemRow)).toBe(true);
-        expect(VisualizationUtilService.getCardinality(itemRow)).toEqual(cardinality(1, 'unbounded', 0, 'unbounded'));
+        expect(VisualizationUtilService.getCardinality(itemRow)).toEqual(
+          cardinality(1, 'unbounded', 0, 'unbounded', 1),
+        );
       });
 
       it('should still read the member as a collection after "Wrap with for-each"', () => {
@@ -419,7 +426,7 @@ describe('VisualizationUtilService', () => {
       const aField = findField(choice, 'A');
       const aRow = new FieldNodeData(containerRow, aField);
 
-      expect(VisualizationUtilService.getCardinality(aRow)).toEqual(cardinality(1, 1, 0, 'unbounded'));
+      expect(VisualizationUtilService.getCardinality(aRow)).toEqual(cardinality(1, 1, 0, 'unbounded', 1));
     });
 
     it('should multiply a member bound with the repeating choice', () => {
@@ -427,19 +434,22 @@ describe('VisualizationUtilService', () => {
       const bounded = findField(findField(doc, 'BoundedChoice'), 'Bounded');
       const boundedRow = new FieldNodeData(rowNamed(documentRows(doc)[0], 'BoundedChoice'), bounded);
 
-      expect(VisualizationUtilService.getCardinality(boundedRow)).toEqual(cardinality(1, 5, 0, 15));
+      expect(VisualizationUtilService.getCardinality(boundedRow)).toEqual(cardinality(1, 5, 0, 15, 1));
     });
 
     it.each([
-      ['OptionalMemberInRequiredChoice', 'Optional', cardinality(0, 1, 0, 'unbounded')],
-      ['RequiredMemberInOptionalChoice', 'Required', cardinality(1, 1, 0, 'unbounded')],
-    ])('should give the own and the effective occurrence of %s/%s', (containerName, memberName, expected) => {
-      const doc = abstractDoc(DocumentType.SOURCE_BODY);
-      const member = findField(findField(doc, containerName), memberName);
-      const memberRow = new FieldNodeData(rowNamed(documentRows(doc)[0], containerName), member);
+      ['OptionalMemberInRequiredChoice', 'Optional', cardinality(0, 1, 0, 'unbounded', 0)],
+      ['RequiredMemberInOptionalChoice', 'Required', cardinality(1, 1, 0, 'unbounded', 0)],
+    ])(
+      'should give the own, the effective and the target occurrence of %s/%s',
+      (containerName, memberName, expected) => {
+        const doc = abstractDoc(DocumentType.SOURCE_BODY);
+        const member = findField(findField(doc, containerName), memberName);
+        const memberRow = new FieldNodeData(rowNamed(documentRows(doc)[0], containerName), member);
 
-      expect(VisualizationUtilService.getCardinality(memberRow)).toEqual(expected);
-    });
+        expect(VisualizationUtilService.getCardinality(memberRow)).toEqual(expected);
+      },
+    );
 
     describe('copy-of rows', () => {
       it('should read a bare copy-of row on a repeating field as a collection', () => {

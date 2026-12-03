@@ -308,7 +308,9 @@ export class WrapperAutoDetectionService {
         WrapperAutoDetectionService.isOptionalSourcePath(sourceField, sourcePath)
       );
     }
-    if (fieldItem.parent instanceof IfItem || fieldItem.field.minOccurs !== 0) return false;
+    if (fieldItem.parent instanceof IfItem || !WrapperAutoDetectionService.isOptionalTarget(fieldItem.field)) {
+      return false;
+    }
     const sourcePath = XPathService.toPathExpression(
       fieldItem.mappingTree.namespaceMap,
       sourceField,
@@ -338,9 +340,10 @@ export class WrapperAutoDetectionService {
     if (item.parent instanceof IfItem) return undefined;
     if (item instanceof CopyOfSelector) {
       const field = CopyOfPlacementService.getInlineField(item);
-      return field?.minOccurs === 0 && XPathService.isSimplePath(item.sourcePath) ? item : undefined;
+      const isOptional = field !== undefined && WrapperAutoDetectionService.isOptionalTarget(field);
+      return isOptional && XPathService.isSimplePath(item.sourcePath) ? item : undefined;
     }
-    if (item.field.minOccurs !== 0) return undefined;
+    if (!WrapperAutoDetectionService.isOptionalTarget(item.field)) return undefined;
     const selector = item.soleSelector;
     return selector && XPathService.isSimplePath(selector.sourcePath) ? selector : undefined;
   }
@@ -352,7 +355,9 @@ export class WrapperAutoDetectionService {
    * counts as an optional source.
    *
    * A source is optional when its path selects at most one node in its context and that node may be
-   * absent: the field the path ends on has `minOccurs` 0, and no step the path evaluates repeats
+   * absent from its parent element: the field the path ends on has an `effective.minOccurs` of 0 (its own
+   * `minOccurs`, or that of a wrapper above it, or a choice or substitution group with two or more
+   * alternatives; see {@link DocumentService.getCardinality}), and no step the path evaluates repeats
    * ({@link DocumentService.isCollectionField}). A relative path evaluates only its own steps, from
    * the context node; leading `..` steps climb to ancestors, which are single. An absolute path
    * evaluates every step from the document root. So inside a `for-each` over `Item`, `Note` selects
@@ -367,7 +372,8 @@ export class WrapperAutoDetectionService {
    * @param path - the source path; a relative one is relative to the context it is evaluated in
    */
   static isOptionalSourcePath(sourceField: PrimitiveDocument | IField, path: PathExpression): boolean {
-    if (sourceField instanceof PrimitiveDocument || sourceField.minOccurs !== 0) return false;
+    if (sourceField instanceof PrimitiveDocument) return false;
+    if (DocumentService.getCardinality(sourceField).effective.minOccurs !== 0) return false;
     if (XPathService.toAbsolutePath(path).pathSegments.some((segment) => segment.isWildcard)) return false;
     const evaluatedStepCount = WrapperAutoDetectionService.countEvaluatedSteps(path);
     return !!evaluatedStepCount && !WrapperAutoDetectionService.hasRepeatingStep(sourceField, evaluatedStepCount);
@@ -395,9 +401,18 @@ export class WrapperAutoDetectionService {
   }
 
   /**
+   * Whether the target field may be left out of its parent element: its
+   * `FieldCardinality.targetMinOccurs` is 0, which includes an own `minOccurs` of 0 and a
+   * `minOccurs` of 0 on a wrapper above it.
+   */
+  private static isOptionalTarget(field: IField): boolean {
+    return DocumentService.getCardinality(field).targetMinOccurs === 0;
+  }
+
+  /**
    * Pure predicate (no mutation). Checks whether `ifItem` and its content form the "simple
    * optional guard" shape:
-   * - exactly one `FieldItem` child, with `minOccurs === 0` (target is optional)
+   * - exactly one `FieldItem` child, whose target field is optional (`targetMinOccurs` 0)
    * - `test` is a simple path (no operators, functions, or predicates)
    * - that `FieldItem` has exactly one `ValueOfSelector`/`CopyOfSelector` child (not
    *   recursive `FieldItem` children)
@@ -420,12 +435,13 @@ export class WrapperAutoDetectionService {
     const guarded = ifItem.children[0];
     if (guarded instanceof CopyOfSelector) {
       const field = CopyOfPlacementService.getInlineField(guarded);
-      if (field?.minOccurs !== 0 || guarded.sourcePath !== test) return undefined;
+      if (field === undefined || !WrapperAutoDetectionService.isOptionalTarget(field)) return undefined;
+      if (guarded.sourcePath !== test) return undefined;
       return XPathService.isSimplePath(test) ? guarded : undefined;
     }
     if (!(guarded instanceof FieldItem)) return undefined;
     const fieldItem = guarded;
-    if (fieldItem.field.minOccurs !== 0) return undefined;
+    if (!WrapperAutoDetectionService.isOptionalTarget(fieldItem.field)) return undefined;
 
     const selector = fieldItem.soleSelector;
     if (!selector) return undefined;

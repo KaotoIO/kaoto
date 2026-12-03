@@ -613,42 +613,51 @@ export class DocumentService {
   }
 
   /**
-   * Resolves the own and the effective occurrence of a field from the field and its wrapper ancestors
-   * (xs:choice, xs:sequence and abstract element) up to the first real element or document. It never reads a
-   * node's wrapper back-reference or the parent row, so every node class that shows the field gets the same
-   * answer.
+   * Resolves the own and the effective occurrence, and the target minimum, of a field from the field and its
+   * wrapper ancestors (xs:choice, xs:sequence and abstract element) up to the first real element or document.
+   * It never reads a node's wrapper back-reference or the parent row, so every node class that shows the field
+   * gets the same answer.
    *
-   * - A field without a wrapper parent: `own` and `effective` are its own bounds.
+   * - A field without a wrapper parent: `own` and `effective` are its own bounds, and `targetMinOccurs` is its
+   *   own `minOccurs`.
    * - A member of an abstract wrapper (substitution group member): `own` is the wrapper's own bounds, those of
    *   the particle that references the head. `effective` is the wrapper's effective occurrence, with a minimum
-   *   of 0 when the wrapper has two or more members. The wrapper is not counted a second time.
+   *   of 0 when the wrapper has two or more members. `targetMinOccurs` is the wrapper's. The wrapper is not
+   *   counted a second time.
    * - A child of a choice or sequence wrapper: `own` is its own bounds. The effective maximum is the own maximum
    *   times the wrapper's effective maximum, `unbounded` if either is. The effective minimum is 0 when the
    *   wrapper is a choice with two or more alternatives, otherwise the product of the minimums.
+   *   `targetMinOccurs` is the own `minOccurs` times the wrapper's `targetMinOccurs`, whatever the number of
+   *   alternatives, because the selected alternative is the one that is written.
    *
    * The values are computed over the wrapper fields the document model keeps, so bounds the model does not
    * keep are not part of them.
    * @param field - The field to resolve
-   * @returns the field's own and effective occurrence
+   * @returns the field's own and effective occurrence, and its target minimum
    */
   static getCardinality(field: IField): FieldCardinality {
     const parent = field.parent;
     if (!DocumentService.isWrapperParent(parent)) {
       const own = new Occurrence(field.minOccurs, field.maxOccurs);
-      return new FieldCardinality(own, own);
+      return new FieldCardinality(own, own, field.minOccurs);
     }
     const parentCardinality = DocumentService.getCardinality(parent);
     if (parent.wrapperKind === 'abstract') {
       if (!DocumentService.hasAlternatives(parent)) return parentCardinality;
-      return new FieldCardinality(parentCardinality.own, new Occurrence(0, parentCardinality.effective.maxOccurs));
+      return new FieldCardinality(
+        parentCardinality.own,
+        new Occurrence(0, parentCardinality.effective.maxOccurs),
+        parentCardinality.targetMinOccurs,
+      );
     }
     const own = new Occurrence(field.minOccurs, field.maxOccurs);
+    const targetMinOccurs = own.minOccurs * parentCardinality.targetMinOccurs;
     const maxOccurs = DocumentService.multiplyMaxOccurs(own.maxOccurs, parentCardinality.effective.maxOccurs);
     if (parent.wrapperKind === 'choice' && DocumentService.hasAlternatives(parent)) {
-      return new FieldCardinality(own, new Occurrence(0, maxOccurs));
+      return new FieldCardinality(own, new Occurrence(0, maxOccurs), targetMinOccurs);
     }
     const minOccurs = own.minOccurs * parentCardinality.effective.minOccurs;
-    return new FieldCardinality(own, new Occurrence(minOccurs, maxOccurs));
+    return new FieldCardinality(own, new Occurrence(minOccurs, maxOccurs), targetMinOccurs);
   }
 
   private static isWrapperParent(parent: IParentType | undefined): parent is IField {
