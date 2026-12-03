@@ -307,6 +307,30 @@ describe('CitrusTestVisualEntity', () => {
         },
       });
     });
+
+    it('should handle multi-level test action group definitions', async () => {
+      const action = {
+        camel: {
+          camelContext: 'ctx1',
+          jbang: {
+            camelVersion: '4.0',
+            run: { integration: { file: 'route.yaml' } },
+          },
+        },
+      } as unknown as TestActions;
+      citrusTestEntity.test.actions.push(action);
+      const name = await CitrusTestSchemaService.getTestActionName(action);
+
+      const result = await citrusTestEntity.fetchNodeDefinition(`actions.1.${name}`, {
+        primaryNodeId: { name, catalogKind: CatalogKind.TestAction },
+      });
+
+      expect(result).toEqual({
+        camelContext: 'ctx1',
+        camelVersion: '4.0',
+        integration: { file: 'route.yaml' },
+      });
+    });
   });
 
   describe('getOmitFormFields', () => {
@@ -350,8 +374,8 @@ describe('CitrusTestVisualEntity', () => {
       });
     });
 
-    it('should normalise multi-level group properties to sibling keys (camel-jbang-run)', async () => {
-      // flat canvas model: camelContext (camel group) and camelVersion (camel-jbang group)
+    it('should normalise multi-level group properties to their group paths (camel jbang run)', async () => {
+      // flat canvas model: camelContext (camel group) and camelVersion (camel jbang group)
       // are both nested inside run — normalisation must lift them to their respective group keys
       citrusTestEntity.test.actions.push({
         camel: {
@@ -369,10 +393,11 @@ describe('CitrusTestVisualEntity', () => {
       const camelGroup = action['camel'] as Record<string, unknown>;
       expect(camelGroup['camelContext']).toBe('ctx1');
       expect((camelGroup['jbang'] as Record<string, unknown>)['run']).not.toHaveProperty('camelContext');
-      // camelVersion belongs to the 'camel-jbang' group → must be lifted to camel-jbang inside camel
-      const camelJbangGroup = camelGroup['camel-jbang'] as Record<string, unknown>;
-      expect(camelJbangGroup['camelVersion']).toBe('4.0');
-      expect((camelGroup['jbang'] as Record<string, unknown>)['run']).not.toHaveProperty('camelVersion');
+      // camelVersion belongs to the camel jbang group → must be lifted to a sibling of 'run' inside jbang, as in the YAML schema
+      const jbangGroup = camelGroup['jbang'] as Record<string, unknown>;
+      expect(jbangGroup['camelVersion']).toBe('4.0');
+      expect(jbangGroup['run']).not.toHaveProperty('camelVersion');
+      expect(Object.keys(camelGroup).sort()).toEqual(['camelContext', 'jbang']);
     });
 
     it.each([
