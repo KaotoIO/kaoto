@@ -1,4 +1,4 @@
-describe('Tests for Design page', { browser: '!firefox' }, () => {
+describe('Tests for Design page', () => {
   beforeEach(() => {
     cy.openHomePage();
     cy.allowClipboardAccess();

@@ -5,10 +5,11 @@ import { FunctionComponent, PropsWithChildren } from 'react';
 import { CatalogModalContext } from '../../../../dynamic-catalog/catalog-modal.provider';
 import { CatalogKind } from '../../../../models';
 import { CamelRouteResource } from '../../../../models/camel/camel-route-resource';
-import { AddStepMode } from '../../../../models/visualization/base-visual-entity';
+import { AddStepMode, IVisualizationNode } from '../../../../models/visualization/base-visual-entity';
 import { IClipboardContent } from '../../../../models/visualization/clipboard';
 import { ProcessorStepsService } from '../../../../models/visualization/flows/support/processor-steps.service';
 import { createVisualizationNode } from '../../../../models/visualization/visualization-node';
+import { ActionConfirmationModalContext } from '../../../../providers/action-confirmation-modal.provider';
 import { EntitiesContext, EntitiesContextResult } from '../../../../providers/entities.provider';
 import { ClipboardService } from '../../../../services/visualization/clipboard.service';
 import { createMockEntitiesContext } from '../../../../stubs';
@@ -70,10 +71,18 @@ describe('usePasteStep', () => {
     return vizNode;
   };
 
+  const mockPasteModalContext = {
+    actionConfirmation: vi.fn(),
+  };
+
   const wrapper: FunctionComponent<PropsWithChildren> = ({ children }) => (
     <VisualizationProvider controller={controller}>
       <EntitiesContext.Provider value={mockEntitiesContext}>
-        <CatalogModalContext.Provider value={mockCatalogModalContext}>{children}</CatalogModalContext.Provider>
+        <CatalogModalContext.Provider value={mockCatalogModalContext}>
+          <ActionConfirmationModalContext.Provider value={mockPasteModalContext}>
+            {children}
+          </ActionConfirmationModalContext.Provider>
+        </CatalogModalContext.Provider>
       </EntitiesContext.Provider>
     </VisualizationProvider>
   );
@@ -169,17 +178,80 @@ describe('usePasteStep', () => {
 
     const { result } = renderHook(() => usePasteStep(mockVizNode, AddStepMode.AppendStep), { wrapper });
     await waitFor(() => {
-      // ClipboardService.paste() call skipped as the permission query failed; cache set to null
+      // The permission query failed, so the effect could not read the clipboard ahead of the click
       expect(pasteSpy).toHaveBeenCalledTimes(0);
-      // Compatibility set to true intentionally (fallback)
+      // Paste is offered anyway: whether the content fits is only knowable once it has been read
       expect(result.current.isCompatible).toBe(true);
     });
 
     await result.current.onPasteStep();
-    // Cache is null (permission failed) → onPasteStep exits early, no paste() call
-    expect(pasteSpy).toHaveBeenCalledTimes(0);
+    // The read the effect could not do happens inside the click instead
+    expect(pasteSpy).toHaveBeenCalledTimes(1);
+    // ...and the content turns out not to fit here, so nothing is pasted
     expect(mockVizNode.pasteBaseEntityStep).toHaveBeenCalledTimes(0);
     expect(mockEntitiesContext.updateEntitiesFromCamelResource).toHaveBeenCalledTimes(0);
+  });
+
+  it('should paste on click when the clipboard could not be read ahead of it', async () => {
+    // Firefox and Safari do not recognise the `clipboard-read` permission name, so the query
+    // throws and the effect cannot prefetch. The paste must still work. Regression guard for
+    // https://github.com/KaotoIO/kaoto/issues/5167
+    vi.spyOn(navigator.permissions, 'query').mockRejectedValueOnce(new Error('Permission error'));
+    const mockVizNode = createStepNode();
+
+    const pasteSpy = vi
+      .spyOn(ClipboardService, 'paste')
+      .mockImplementation(async () => copiedContent as IClipboardContent);
+    vi.spyOn(mockCatalogModalContext, 'checkCompatibility').mockReturnValue(true);
+
+    const { result } = renderHook(() => usePasteStep(mockVizNode, AddStepMode.AppendStep), { wrapper });
+    await waitFor(() => {
+      expect(result.current.isCompatible).toBe(true);
+    });
+    expect(pasteSpy).toHaveBeenCalledTimes(0);
+
+    await result.current.onPasteStep();
+
+    expect(pasteSpy).toHaveBeenCalledTimes(1);
+    expect(mockVizNode.pasteBaseEntityStep).toHaveBeenCalledTimes(1);
+    expect(mockEntitiesContext.updateEntitiesFromCamelResource).toHaveBeenCalledTimes(1);
+  });
+
+  it('should tell the user when the clipboard holds nothing valid', async () => {
+    vi.spyOn(navigator.permissions, 'query').mockRejectedValueOnce(new Error('Permission error'));
+    const mockVizNode = createStepNode();
+
+    // The click-time read finds nothing a step can be built from
+    const pasteSpy = vi.spyOn(ClipboardService, 'paste').mockResolvedValue(null);
+
+    const { result } = renderHook(() => usePasteStep(mockVizNode, AddStepMode.AppendStep), { wrapper });
+    await waitFor(() => {
+      expect(result.current.isCompatible).toBe(true);
+    });
+
+    await result.current.onPasteStep();
+
+    expect(pasteSpy).toHaveBeenCalledTimes(1);
+    expect(mockPasteModalContext.actionConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Invalid Paste Action', text: 'No valid content found in clipboard.' }),
+    );
+    expect(mockVizNode.pasteBaseEntityStep).toHaveBeenCalledTimes(0);
+    expect(mockEntitiesContext.updateEntitiesFromCamelResource).toHaveBeenCalledTimes(0);
+  });
+
+  it('should not read the clipboard when there is no node to paste into', async () => {
+    vi.spyOn(navigator.permissions, 'query').mockRejectedValueOnce(new Error('Permission error'));
+    const pasteSpy = vi.spyOn(ClipboardService, 'paste');
+
+    const { result } = renderHook(
+      () => usePasteStep(undefined as unknown as IVisualizationNode, AddStepMode.AppendStep),
+      { wrapper },
+    );
+
+    await result.current.onPasteStep();
+
+    expect(pasteSpy).not.toHaveBeenCalled();
+    expect(mockPasteModalContext.actionConfirmation).not.toHaveBeenCalled();
   });
 
   describe('onPasteStep', () => {
