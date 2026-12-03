@@ -53,10 +53,16 @@ export const usePasteStep = (vizNode: IVisualizationNode, mode: AddStepMode) => 
           setIsCompatible(checkClipboardCompatibility(updatedNodeValue));
         }
       } catch (error) {
-        // fallback to allow pasting in case of permission issues (for Firefox or other browsers)
-        console.warn('Clipboard permission check failed, falling back to optimistic paste:', error);
+        /**
+         * The clipboard could not be read ahead of the click, which is the normal case outside
+         * Chromium: `clipboard-read` is not a permission name Firefox or Safari recognise, so the
+         * query throws, and a read this early would be refused for lack of user activation anyway.
+         * Leave the cache `undefined` — "not known yet" rather than "nothing to paste" — and offer
+         * the item, so onPasteStep reads the clipboard inside the click, where the gesture is.
+         */
+        console.warn('Could not read the clipboard before the click, deferring it to the paste:', error);
         if (!cancelled) {
-          clipboardCacheRef.current = null;
+          clipboardCacheRef.current = undefined;
           setIsCompatible(true);
         }
       }
@@ -69,8 +75,24 @@ export const usePasteStep = (vizNode: IVisualizationNode, mode: AddStepMode) => 
   }, [checkClipboardCompatibility]);
 
   const onPasteStep = useCallback(async () => {
-    const pastedNodeValue = clipboardCacheRef.current ?? null;
-    if (!vizNode || !entitiesContext || !pastedNodeValue) return;
+    if (!vizNode || !entitiesContext) return;
+
+    /**
+     * Read the clipboard now when the effect could not. This runs inside the click, so the user
+     * activation that Firefox and Safari require for a clipboard read is present. Nothing is
+     * awaited before it, which is what keeps that activation.
+     */
+    const pastedNodeValue =
+      clipboardCacheRef.current !== undefined ? clipboardCacheRef.current : await ClipboardService.paste();
+
+    if (!pastedNodeValue) {
+      await pasteModalContext?.actionConfirmation({
+        title: 'Invalid Paste Action',
+        text: 'No valid content found in clipboard.',
+        buttonOptions: {},
+      });
+      return;
+    }
 
     const compatible = checkClipboardCompatibility(pastedNodeValue);
     if (!compatible) {

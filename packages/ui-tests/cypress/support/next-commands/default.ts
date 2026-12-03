@@ -363,7 +363,79 @@ Cypress.Commands.add('cancelDeleteRoute', (index: number) => {
   cy.closeFlowsListIfVisible();
 });
 
+type WindowWithClipboardItem = Cypress.AUTWindow & {
+  ClipboardItem: new (items: Record<string, Blob>) => ClipboardItem;
+};
+
+/** Reads one representation of a clipboard item as the `[mime type, text]` pair the store holds. */
+const readClipboardItemType = async (item: ClipboardItem, type: string): Promise<[string, string]> => {
+  const blob = await item.getType(type);
+  return [type, await blob.text()];
+};
+
+/**
+ * Replaces `navigator.clipboard` with an in-page store for the rest of the test.
+ *
+ * Only Chromium lets a test grant itself the clipboard, through the debugger protocol. Elsewhere
+ * the API is present and refuses to work under automation: Firefox rejects a read with
+ * `NotAllowedError: Clipboard read request was blocked due to lack of user activation`. A real user
+ * gesture does grant it, so what automation lacks is the permission, not the feature.
+ *
+ * Backing the API keeps the copy specs meaningful there: the application still serialises for real
+ * and the assertions still read back what it wrote — a wrong expected value still fails. The one
+ * thing they stop covering is the round trip through the system clipboard. The paste specs stay
+ * excluded for an unrelated reason — see the note on stepPaste.cy.ts.
+ */
+/**
+ * Outlives the window on purpose. A reload replaces `navigator.clipboard`, so the store is
+ * re-installed on every load; holding it here is what makes a copy survive the reload the way the
+ * system clipboard does. {@link allowClipboardAccess} empties it at the start of each test.
+ */
+const storedTextByMimeType = new Map<string, string>();
+
+const useInPageClipboard = (win: Cypress.AUTWindow) => {
+  const { ClipboardItem: AutClipboardItem, Blob: AutBlob } = win as WindowWithClipboardItem;
+
+  const clipboard: Pick<Clipboard, 'read' | 'write' | 'readText' | 'writeText'> = {
+    async write(items) {
+      const storedEntries = await Promise.all(
+        items.flatMap((item) => item.types.map((type) => readClipboardItemType(item, type))),
+      );
+
+      storedTextByMimeType.clear();
+      storedEntries.forEach(([type, text]) => storedTextByMimeType.set(type, text));
+    },
+    async read() {
+      if (storedTextByMimeType.size === 0) return [];
+
+      const blobs = Object.fromEntries(
+        [...storedTextByMimeType].map(([type, text]) => [type, new AutBlob([text], { type })]),
+      );
+      return [new AutClipboardItem(blobs)];
+    },
+    async writeText(text) {
+      storedTextByMimeType.clear();
+      storedTextByMimeType.set('text/plain', text);
+    },
+    async readText() {
+      return storedTextByMimeType.get('text/plain') ?? '';
+    },
+  };
+
+  Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: clipboard });
+};
+
 Cypress.Commands.add('allowClipboardAccess', () => {
+  // The debugger protocol only exists in Chromium, so everywhere else the clipboard is backed by an
+  // in-page store instead of being granted.
+  if (Cypress.browser.family !== 'chromium') {
+    storedTextByMimeType.clear();
+    // Re-install on every load, so a reload inside the test does not drop the clipboard.
+    cy.on('window:before:load', useInPageClipboard);
+    cy.window().then(useInPageClipboard);
+    return;
+  }
+
   // use the Chrome debugger protocol to grant the current browser window
   // access to the clipboard from the current origin
   // https://chromedevtools.github.io/devtools-protocol/tot/Browser/#method-grantPermissions

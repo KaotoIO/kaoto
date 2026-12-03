@@ -60,10 +60,16 @@ export const usePasteEntity = () => {
           setIsCompatible(inferClipboardCompatibility(pastedNodeValue));
         }
       } catch (error) {
-        // fallback to allow pasting in case of permission issues (for Firefox or other browsers)
-        console.warn('Clipboard permission check failed, falling back to allow paste:', error);
+        /**
+         * The clipboard could not be read ahead of the click, which is the normal case outside
+         * Chromium: `clipboard-read` is not a permission name Firefox or Safari recognise, so the
+         * query throws, and a read this early would be refused for lack of user activation anyway.
+         * Leave the cache `undefined` — "not known yet" rather than "nothing to paste" — so the
+         * read onPasteEntity already falls back to happens inside the click, where the gesture is.
+         */
+        console.warn('Could not read the clipboard before the click, deferring it to the paste:', error);
         if (!cancelled) {
-          clipboardCacheRef.current = null;
+          clipboardCacheRef.current = undefined;
           setIsCompatible(true);
         }
       }
