@@ -1,5 +1,8 @@
 // @ts-check
-import { fillDevWebviewHtml, fillWebviewHtml } from '@kaoto/kaoto/webview-html';
+// The source rather than `@kaoto/kaoto/webview-html`: Vite leaves a bare specifier for Node to resolve when it loads
+// this config, and Node resolves it to `packages/ui/lib`, which only exists after `build:lib`. A relative path is
+// bundled with the config instead, as the plugins this config imports from `packages/ui/scripts` are.
+import { fillDevWebviewHtml, fillWebviewHtml } from '../../ui/src/webview/webview-html.ts';
 
 /** Where the editor bundle and the host shim are served, below the base URL of the app */
 export const EDITOR_ASSETS_DIR = 'kaoto-editor';
