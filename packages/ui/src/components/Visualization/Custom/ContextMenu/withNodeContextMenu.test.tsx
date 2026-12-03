@@ -29,7 +29,7 @@ describe('withNodeContextMenu', () => {
       data-count={count !== undefined ? String(count) : undefined}
       onContextMenu={onContextMenu}
       onKeyDown={() => {
-        openContextMenuAt?.(10, 20);
+        openContextMenuAt(10, 20);
       }}
     />
   );

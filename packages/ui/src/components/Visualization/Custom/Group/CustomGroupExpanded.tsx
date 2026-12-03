@@ -107,7 +107,7 @@ export const CustomGroupExpandedInner: FunctionComponent<CustomGroupExpandedInne
         } else if (isContextMenuKey(event)) {
           event.preventDefault();
           const rect = event.currentTarget.getBoundingClientRect?.() ?? { left: 0, bottom: 0 };
-          openContextMenuAt?.(rect.left, rect.bottom);
+          openContextMenuAt(rect.left, rect.bottom);
         }
       },
       [openContextMenuAt, onSelect],

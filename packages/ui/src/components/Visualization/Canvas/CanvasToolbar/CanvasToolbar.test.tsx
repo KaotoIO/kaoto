@@ -46,11 +46,16 @@ describe('CanvasToolbar integration', () => {
                 <LayersProvider layers={controller.getGraph().getLayers()}>
                   {showA && (
                     <ElementContext.Provider value={a}>
-                      <CustomNodeObserver element={a} selected={selected === a.getId()} />
+                      <CustomNodeObserver element={a} selected={selected === a.getId()} openContextMenuAt={vi.fn()} />
                     </ElementContext.Provider>
                   )}
                   <ElementContext.Provider value={b}>
-                    <CustomGroupExpanded element={b} selected={selected === b.getId()} onCollapseToggle={collapse} />
+                    <CustomGroupExpanded
+                      element={b}
+                      selected={selected === b.getId()}
+                      onCollapseToggle={collapse}
+                      openContextMenuAt={vi.fn()}
+                    />
                   </ElementContext.Provider>
                 </LayersProvider>
                 <CanvasToolbar />

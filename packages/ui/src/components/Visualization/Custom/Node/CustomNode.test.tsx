@@ -1,5 +1,6 @@
 import { action, BaseEdge, DndManager, DndStore, NodeModel, Point } from '@patternfly/react-topology';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { Mock } from 'vitest';
 
 import { createVisualizationNode, IVisualizationNode } from '../../../../models';
 import { TestProvidersWrapper } from '../../../../stubs';
@@ -32,7 +33,7 @@ describe('CustomNode', () => {
     selected?: boolean;
     withSelection?: boolean;
     onSelect?: () => void;
-    openContextMenuAt?: () => void;
+    openContextMenuAt?: Mock<(x: number, y: number) => void>;
     description?: string;
   }) => {
     const vizNode = createVisualizationNode('route.from.steps.0.log', {
@@ -61,7 +62,7 @@ describe('CustomNode', () => {
             element={element}
             selected={props?.selected}
             onSelect={props?.onSelect}
-            openContextMenuAt={props?.openContextMenuAt}
+            openContextMenuAt={props?.openContextMenuAt ?? vi.fn()}
           />
         </TopologyElementWrapper>
       </Provider>,
@@ -128,7 +129,7 @@ describe('CustomNode', () => {
     const edgeElement = new BaseEdge();
 
     expect(() => {
-      render(<CustomNodeObserver element={edgeElement} />);
+      render(<CustomNodeObserver element={edgeElement} openContextMenuAt={vi.fn()} />);
     }).toThrow('CustomNode must be used only on Node elements');
   });
 
@@ -140,7 +141,7 @@ describe('CustomNode', () => {
     const { container } = render(
       <Provider>
         <TopologyElementWrapper controller={controller} element={element}>
-          <CustomNodeObserver element={element} />
+          <CustomNodeObserver element={element} openContextMenuAt={vi.fn()} />
         </TopologyElementWrapper>
       </Provider>,
     );
@@ -165,7 +166,7 @@ describe('CustomNode', () => {
     const { container } = render(
       <Provider>
         <TopologyElementWrapper controller={controller} element={element}>
-          <CustomNodeObserver element={element} />
+          <CustomNodeObserver element={element} openContextMenuAt={vi.fn()} />
         </TopologyElementWrapper>
       </Provider>,
     );

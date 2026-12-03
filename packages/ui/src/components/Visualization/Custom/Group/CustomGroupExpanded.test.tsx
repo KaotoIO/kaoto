@@ -101,7 +101,9 @@ describe('CustomGroupExpanded', () => {
         },
       ]);
       const element = controller.getNodeById(GROUP_ID)!;
-      const { container } = await renderInContext(<CustomGroupExpanded element={element} />);
+      const { container } = await renderInContext(
+        <CustomGroupExpanded element={element} openContextMenuAt={vi.fn()} />,
+      );
       const body = container.querySelector('.custom-group__body');
       const bodyWrapper = body?.parentElement;
       const dropArea = container.querySelector('.custom-group__drop-area');
@@ -135,7 +137,7 @@ describe('CustomGroupExpanded', () => {
     vi.spyOn(vizNode, 'getNodeValidationText').mockResolvedValue('Some validation warning');
     createController({ vizNode });
     const element = controller.getNodeById(GROUP_ID)!;
-    const { container } = await renderInContext(<CustomGroupExpanded element={element} />);
+    const { container } = await renderInContext(<CustomGroupExpanded element={element} openContextMenuAt={vi.fn()} />);
     const indicator = container.querySelector('.custom-group__indicator');
     expect(indicator).not.toHaveAttribute('mask');
 
@@ -169,7 +171,7 @@ describe('CustomGroupExpanded', () => {
     const edgeElement = new BaseEdge();
 
     expect(() => {
-      render(<CustomGroupExpanded element={edgeElement} />);
+      render(<CustomGroupExpanded element={edgeElement} openContextMenuAt={vi.fn()} />);
     }).toThrow('CustomGroupExpanded must be used only on Node elements');
   });
 
@@ -177,7 +179,7 @@ describe('CustomGroupExpanded', () => {
     createController({});
     const element = controller.getNodeById(GROUP_ID)!;
 
-    const { container } = await renderInContext(<CustomGroupExpanded element={element} />);
+    const { container } = await renderInContext(<CustomGroupExpanded element={element} openContextMenuAt={vi.fn()} />);
 
     expect(container).toMatchSnapshot();
   });
@@ -186,7 +188,7 @@ describe('CustomGroupExpanded', () => {
     const vizNode = createChoiceVizNode();
     createController({ vizNode });
     const element = controller.getNodeById(GROUP_ID)!;
-    await renderInContext(<CustomGroupExpanded element={element} />);
+    await renderInContext(<CustomGroupExpanded element={element} openContextMenuAt={vi.fn()} />);
 
     act(
       action(() => {
@@ -207,7 +209,7 @@ describe('CustomGroupExpanded', () => {
     createController({ vizNode });
     const element = controller.getNodeById(GROUP_ID)!;
 
-    await renderInContext(<CustomGroupExpanded element={element} />);
+    await renderInContext(<CustomGroupExpanded element={element} openContextMenuAt={vi.fn()} />);
 
     const group = await screen.findByTestId('custom-group__choice-1');
     expect(group).toBeInTheDocument();
@@ -218,7 +220,7 @@ describe('CustomGroupExpanded', () => {
     const vizNode = createChoiceVizNode();
     createController({ vizNode });
     const element = controller.getNodeById(GROUP_ID)!;
-    await renderInContext(<CustomGroupExpanded element={element} />);
+    await renderInContext(<CustomGroupExpanded element={element} openContextMenuAt={vi.fn()} />);
 
     const group = await screen.findByTestId('custom-group__choice-1');
     const body = group.querySelector('foreignObject.custom-group__body');
@@ -254,7 +256,7 @@ describe('CustomGroupExpanded', () => {
     createController({ vizNode });
     const element = controller.getNodeById(GROUP_ID)!;
 
-    await renderInContext(<CustomGroupExpanded element={element} />);
+    await renderInContext(<CustomGroupExpanded element={element} openContextMenuAt={vi.fn()} />);
 
     expect(await screen.findByRole('img')).toHaveAttribute('alt', 'Choice icon');
   });
@@ -265,7 +267,7 @@ describe('CustomGroupExpanded', () => {
     createController({ vizNode });
     const element = controller.getNodeById(GROUP_ID)!;
 
-    await renderInContext(<CustomGroupExpanded element={element} />);
+    await renderInContext(<CustomGroupExpanded element={element} openContextMenuAt={vi.fn()} />);
 
     expect(document.querySelector('.custom-group__container__icon-placeholder')).toBeInTheDocument();
   });
@@ -328,7 +330,7 @@ describe('CustomGroupExpanded', () => {
 
     await renderInContext(
       <CatalogModalContext.Provider value={catalogModalContext}>
-        <CustomGroupExpanded element={element} />
+        <CustomGroupExpanded element={element} openContextMenuAt={vi.fn()} />
       </CatalogModalContext.Provider>,
     );
 
@@ -363,7 +365,7 @@ describe('CustomGroupExpanded', () => {
       const vizNode = createChoiceVizNode({ path: 'route' });
       createController({ vizNode });
       const element = controller.getNodeById(GROUP_ID)!;
-      await renderInContext(<CustomGroupExpanded element={element} {...props} />);
+      await renderInContext(<CustomGroupExpanded element={element} openContextMenuAt={vi.fn()} {...props} />);
       return screen.getByTestId('custom-group__choice-1');
     };
 

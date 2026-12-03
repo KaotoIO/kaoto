@@ -41,7 +41,7 @@ export const useCanvasContextMenuKey = (openContextMenuAt: WithNodeContextMenuPr
         event.preventDefault();
         // Position the context menu at the top-left of the canvas
         const rect = canvas.getBoundingClientRect();
-        openContextMenuAt?.(rect.left, rect.top);
+        openContextMenuAt(rect.left, rect.top);
       };
 
       canvas.addEventListener('keydown', handleKeyDown);

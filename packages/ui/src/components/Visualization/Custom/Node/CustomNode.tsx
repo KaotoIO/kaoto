@@ -109,7 +109,7 @@ const CustomNodeInner: FunctionComponent<CustomNodeInnerProps> = observer(
           event.preventDefault();
           // Position the context menu at the bottom-left of the node (keyboard convention)
           const rect = event.currentTarget.getBoundingClientRect?.() ?? { left: 0, bottom: 0 };
-          openContextMenuAt?.(rect.left, rect.bottom);
+          openContextMenuAt(rect.left, rect.bottom);
         }
       },
       [openContextMenuAt, onSelect],

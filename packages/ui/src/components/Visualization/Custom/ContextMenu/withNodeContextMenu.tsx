@@ -18,7 +18,7 @@ import { CanvasDefaults } from '../../Canvas/canvas.defaults';
 
 export interface WithNodeContextMenuProps extends WithContextMenuProps {
   /** Opens the menu at the given viewport position, for the keyboard, which has no mouse event to take it from */
-  openContextMenuAt?: (x: number, y: number) => void;
+  openContextMenuAt: (x: number, y: number) => void;
 }
 
 interface OpenMenu {

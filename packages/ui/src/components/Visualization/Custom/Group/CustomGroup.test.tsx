@@ -46,7 +46,7 @@ describe('CustomGroup', () => {
     render(
       <Provider>
         <TopologyElementWrapper controller={controller} element={element}>
-          <CustomGroup element={element} />
+          <CustomGroup element={element} openContextMenuAt={vi.fn()} />
         </TopologyElementWrapper>
       </Provider>,
     );
@@ -57,7 +57,7 @@ describe('CustomGroup', () => {
     const edgeElement = new BaseEdge();
 
     expect(() => {
-      render(<CustomGroup element={edgeElement} />);
+      render(<CustomGroup element={edgeElement} openContextMenuAt={vi.fn()} />);
     }).toThrow('CustomGroup must be used only on Node elements');
   });
 
