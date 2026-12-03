@@ -648,6 +648,8 @@ export class CitrusTestVisualEntity implements BaseVisualEntity {
   /**
    * Enhance the provided action model with properties set on the parent test action groups.
    * Goes through the list of parent groups if any and sets the properties directly on the action model.
+   * A group is named after its whole hierarchy, such as `camel:jbang` (`camel-jbang` in older catalogs),
+   * so its properties sit at that path of the test: `camel.jbang`.
    */
   private async updateTestActionModel(path: string, actionName: string, actionModel: TestAction): Promise<void> {
     const result = await CitrusTestSchemaService.getTestActionDefinition(actionName);
@@ -656,10 +658,8 @@ export class CitrusTestVisualEntity implements BaseVisualEntity {
     }
     const groups = result?.groups ?? [];
     const basePath = path.split('.').slice(0, -1).join('.');
-    let groupPath = '';
     for (const group of groups) {
-      groupPath = groupPath.length === 0 ? group.name : `${groupPath}.${group.name}`;
-      this.applyGroupPropertiesToActionModel(group, `${basePath}.${groupPath}`, actionModel);
+      this.applyGroupPropertiesToActionModel(group, `${basePath}.${this.toModelPath(group.name)}`, actionModel);
     }
   }
 
@@ -721,12 +721,11 @@ export class CitrusTestVisualEntity implements BaseVisualEntity {
     actionResult: Awaited<ReturnType<typeof CitrusTestSchemaService.getTestActionDefinition>>,
   ) {
     const groups = actionResult?.groups ?? [];
-    let groupPath = '';
     for (const group of groups) {
-      groupPath = groupPath.length === 0 ? group.name : `${groupPath}.${group.name}`;
       if (!group.propertiesSchema?.properties) {
         continue;
       }
+      const groupPath = this.toModelPath(group.name);
       for (const key of Object.keys(group.propertiesSchema.properties)) {
         const value = getValue(action, `${this.toModelPath(actionName)}.${key}`);
         if (isDefined(value)) {
