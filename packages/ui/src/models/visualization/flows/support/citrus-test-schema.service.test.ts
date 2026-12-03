@@ -59,10 +59,10 @@ describe('CitrusTestSchemaService', () => {
         const oldResult = CitrusTestSchemaService.getTestActionName(action);
         CitrusTestSchemaService.clearKindMap();
         const newResult = CitrusTestSchemaService.getTestActionName(action);
-        expect(await newResult).toBe('http-sendRequest');
+        expect(await newResult).toBe('http:sendRequest');
         resolveOld({});
-        expect(await oldResult).toBe('http-sendRequest');
-        expect(await CitrusTestSchemaService.getTestActionName(action)).toBe('http-sendRequest');
+        expect(await oldResult).toBe('http:sendRequest');
+        expect(await CitrusTestSchemaService.getTestActionName(action)).toBe('http:sendRequest');
         expect(getAll).toHaveBeenCalledTimes(2);
       } finally {
         resolveOld({});
@@ -83,7 +83,7 @@ describe('CitrusTestSchemaService', () => {
         CitrusTestSchemaService.clearKindMap();
         resolveOld({});
 
-        expect(await result).toBe('http-sendRequest');
+        expect(await result).toBe('http:sendRequest');
         expect(getAll).toHaveBeenCalledTimes(2);
       } finally {
         getAll.mockRestore();
@@ -112,17 +112,31 @@ describe('CitrusTestSchemaService', () => {
     });
 
     it('should get test action name for a grouped action', async () => {
-      // http is a TestActionGroup; the inner key 'sendRequest' resolves to 'http-sendRequest'
+      // http is a TestActionGroup; the inner key 'sendRequest' resolves to 'http:sendRequest'
       const actionModel: TestActions = {
         http: { client: 'c1', sendRequest: { message: { body: { data: 'hi' } } } },
       };
-      expect(await CitrusTestSchemaService.getTestActionName(actionModel)).toBe('http-sendRequest');
+      expect(await CitrusTestSchemaService.getTestActionName(actionModel)).toBe('http:sendRequest');
     });
 
     it('should get test action name for a multi-level grouped action', async () => {
-      // camel -> camel-jbang -> camel-jbang-run
+      // camel -> camel:jbang -> camel:jbang:run
       const actionModel = { camel: { jbang: { run: { integrationFile: 'foo.yaml' } } } } as unknown as TestActions;
-      expect(await CitrusTestSchemaService.getTestActionName(actionModel)).toBe('camel-jbang-run');
+      expect(await CitrusTestSchemaService.getTestActionName(actionModel)).toBe('camel:jbang:run');
+    });
+
+    it('should get test action name for a grouped action of a catalog with dash names', async () => {
+      // the Citrus catalogs before @kaoto/camel-catalog 0.10.13 join the group and the action with '-'
+      const catalog = DynamicCatalogRegistry.get().getCatalog(CatalogKind.TestAction)!;
+      const getAll = vi.spyOn(catalog, 'getAll').mockResolvedValueOnce({
+        http: { kind: CatalogKind.TestActionGroup },
+        'http-sendRequest': { kind: CatalogKind.TestAction },
+      } as unknown as Awaited<ReturnType<typeof catalog.getAll>>);
+      try {
+        expect(await CitrusTestSchemaService.getTestActionName({ http: { sendRequest: {} } })).toBe('http-sendRequest');
+      } finally {
+        getAll.mockRestore();
+      }
     });
 
     it.each([
@@ -164,12 +178,12 @@ describe('CitrusTestSchemaService', () => {
     });
 
     it('should return definition and resolved groups for a multi-level grouped action', async () => {
-      const result = await CitrusTestSchemaService.getTestActionDefinition('camel-jbang-run');
+      const result = await CitrusTestSchemaService.getTestActionDefinition('camel:jbang:run');
       expect(result).toBeDefined();
       expect(result?.definition.propertiesSchema).toBeDefined();
       expect(result?.groups).toHaveLength(2);
       expect(result?.groups[0].name).toBe('camel');
-      expect(result?.groups[1].name).toBe('camel-jbang');
+      expect(result?.groups[1].name).toBe('camel:jbang');
     });
   });
 

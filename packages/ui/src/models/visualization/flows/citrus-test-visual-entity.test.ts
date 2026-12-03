@@ -296,8 +296,8 @@ describe('CitrusTestVisualEntity', () => {
         },
       });
 
-      const result = await citrusTestEntity.fetchNodeDefinition('actions.1.http-sendRequest', {
-        primaryNodeId: { name: 'http-sendRequest', catalogKind: CatalogKind.TestAction },
+      const result = await citrusTestEntity.fetchNodeDefinition('actions.1.http:sendRequest', {
+        primaryNodeId: { name: 'http:sendRequest', catalogKind: CatalogKind.TestAction },
       });
 
       expect(result).toEqual({
@@ -1304,7 +1304,7 @@ describe('CitrusTestVisualEntity', () => {
       expect(vizNode.getNextNode()).toBeUndefined();
 
       /** soap action */
-      expect(soapNode.data.path).toBe('actions.0.soap-assertFault');
+      expect(soapNode.data.path).toBe('actions.0.soap:assertFault');
       expect(soapNode.data.isGroup).toBeTruthy();
       expect(soapNode.getNodeLabel()).toBe('assertFault');
       /** Since this is the last child node, there's no next action */
@@ -1344,7 +1344,7 @@ describe('CitrusTestVisualEntity', () => {
       expect(vizNode.getNextNode()).toBeUndefined();
 
       /** soap action */
-      expect(soapNode.data.path).toBe('actions.0.soap-assertFault');
+      expect(soapNode.data.path).toBe('actions.0.soap:assertFault');
       expect(soapNode.data.isGroup).toBeTruthy();
       expect(soapNode.getNodeLabel()).toBe('assertFault');
       /** Since this is the last child node, there's no next action */
@@ -1514,9 +1514,9 @@ describe('CitrusTestVisualEntity', () => {
       expect(vizNode.getNextNode()).toBeUndefined();
 
       /** parallel action */
-      expect(camelNode.data.path).toBe('actions.0.camel-jbang-cmd-receive');
+      expect(camelNode.data.path).toBe('actions.0.camel:jbang:cmd:receive');
       expect(camelNode.data.isGroup).toBeFalsy();
-      expect(camelNode.getNodeLabel()).toBe('jbang-cmd-receive');
+      expect(camelNode.getNodeLabel()).toBe('jbang:cmd:receive');
       /** Since this is the last child node, there's no next action */
       expect(camelNode.getPreviousNode()).toBeUndefined();
       expect(camelNode.getNextNode()).toBeDefined();
