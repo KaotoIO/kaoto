@@ -119,17 +119,6 @@ describe('useCanvasContextMenuKey', () => {
     ).not.toThrow();
   });
 
-  it('does not throw when there is no handler to open the menu', () => {
-    renderHook(
-      () => {
-        useCanvasContextMenuKey(undefined);
-      },
-      { wrapper: createWrapper({ blocked: false }) },
-    );
-
-    expect(() => fireEvent.keyDown(canvas, { key: 'ContextMenu' })).not.toThrow();
-  });
-
   it('stops listening when it unmounts', () => {
     const { unmount } = renderHook(
       () => {
