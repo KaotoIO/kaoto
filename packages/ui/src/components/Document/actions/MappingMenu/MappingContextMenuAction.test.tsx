@@ -1,4 +1,4 @@
-import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import {
@@ -615,6 +615,23 @@ describe('MappingContextMenuAction', () => {
   });
 
   describe('For-each-group Functionality', () => {
+    const openAddFieldModal = async () => {
+      const user = userEvent.setup();
+      const shipOrderItem = new FieldItem(mappingTree, targetDoc.fields[0]);
+      mappingTree.children.push(shipOrderItem);
+      const forEachGroupItem = new ForEachGroupItem(shipOrderItem);
+      shipOrderItem.children.push(forEachGroupItem);
+      const nodeData = new MappingNodeData(documentNodeData, forEachGroupItem);
+      render(<MappingContextMenuAction nodeData={nodeData} onUpdate={vi.fn()} />);
+
+      await user.click(screen.getByTestId('transformation-actions-menu-toggle'));
+      const addFieldItem = await screen.findByTestId('transformation-actions-add-field');
+      expect(addFieldItem).toHaveTextContent('Add field');
+      await user.click(addFieldItem.getElementsByTagName('button')[0]);
+      await screen.findByTestId('add-field-in-instruction-modal');
+      return user;
+    };
+
     it('should open the for-each-group configuration from a for-each-group row', async () => {
       const user = userEvent.setup();
       const nodeData = new MappingNodeData(documentNodeData, new ForEachGroupItem(mappingTree));
@@ -631,20 +648,19 @@ describe('MappingContextMenuAction', () => {
     });
 
     it('should open the field picker from "Add field" in a for-each-group under a container field', async () => {
-      const user = userEvent.setup();
-      const shipOrderItem = new FieldItem(mappingTree, targetDoc.fields[0]);
-      mappingTree.children.push(shipOrderItem);
-      const forEachGroupItem = new ForEachGroupItem(shipOrderItem);
-      shipOrderItem.children.push(forEachGroupItem);
-      const nodeData = new MappingNodeData(documentNodeData, forEachGroupItem);
-      render(<MappingContextMenuAction nodeData={nodeData} onUpdate={vi.fn()} />);
+      await openAddFieldModal();
 
-      await user.click(screen.getByTestId('transformation-actions-menu-toggle'));
-      const addFieldItem = await screen.findByTestId('transformation-actions-add-field');
-      expect(addFieldItem).toHaveTextContent('Add field');
-      await user.click(addFieldItem.getElementsByTagName('button')[0]);
+      expect(screen.getByTestId('add-field-in-instruction-modal')).toBeInTheDocument();
+    });
 
-      expect(await screen.findByTestId('add-field-in-instruction-modal')).toBeInTheDocument();
+    it('should display candidate details in the Add field modal when opened', async () => {
+      const user = await openAddFieldModal();
+      await user.click(screen.getByTestId('wrapper-radio-0'));
+
+      const details = screen.getByTestId('add-field-in-instruction-modal-details');
+      expect(within(details).getByText('Title')).toBeInTheDocument();
+      expect(within(details).getByText('Quantity')).toBeInTheDocument();
+      expect(within(details).getByText('Price')).toBeInTheDocument();
     });
   });
 
