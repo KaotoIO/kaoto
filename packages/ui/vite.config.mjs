@@ -5,6 +5,7 @@ import { defaultClientConditions, defineConfig } from 'vite';
 import { getBuildInfoDefines } from '../../scripts/build-info.mjs';
 import { camelCatalogPlugin } from './scripts/camel-catalog-plugin.mjs';
 import { getCatalogFiles } from './scripts/get-catalog-files.mjs';
+import { previewWebSocket404Plugin } from './scripts/preview-websocket-404-plugin.mjs';
 
 // https://vite.dev/config/
 
@@ -18,7 +19,7 @@ if (vscodeDevServer && !vscodeDevServer.port) {
 }
 
 export default defineConfig({
-  plugins: [react(), camelCatalogPlugin(basePath, catalogFiles)],
+  plugins: [react(), camelCatalogPlugin(basePath, catalogFiles), previewWebSocket404Plugin()],
   define: await getBuildInfoDefines(),
   build: {
     outDir,

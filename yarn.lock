@@ -2765,6 +2765,7 @@ __metadata:
     eslint-plugin-testing-library: "npm:^7.16.2"
     msw: "npm:^3.0.0"
     msw-storybook-addon: "npm:^3.0.0"
+    playwright-webkit: "npm:1.61.0"
     prettier: "npm:^3.0.0"
     react: "npm:^19.2.1"
     react-dom: "npm:^19.2.1"
@@ -17593,12 +17594,32 @@ __metadata:
   languageName: node
   linkType: hard
 
+"playwright-core@npm:1.61.0":
+  version: 1.61.0
+  resolution: "playwright-core@npm:1.61.0"
+  bin:
+    playwright-core: cli.js
+  checksum: 10/e7ac4b2ef1c5f1701ec8086e47bc341988a3f753009d450e2a62daab5ade1fa943f1ef7fb48c721618dd7bd42667a11ff73c2e5dbd0674c20a3397b3c5be2f61
+  languageName: node
+  linkType: hard
+
 "playwright-core@npm:1.65.1":
   version: 1.65.1
   resolution: "playwright-core@npm:1.65.1"
   bin:
     playwright-core: cli.js
   checksum: 10/aa79963cd789367a2ad882cce60e74dd5006129651da8395106b8b1c1a718b95565501943dd35c9d71944698d4afd122f59a0a930635b634841a0b38fe66255d
+  languageName: node
+  linkType: hard
+
+"playwright-webkit@npm:1.61.0":
+  version: 1.61.0
+  resolution: "playwright-webkit@npm:1.61.0"
+  dependencies:
+    playwright-core: "npm:1.61.0"
+  bin:
+    playwright: cli.js
+  checksum: 10/160eb4b76832c178d160cab4a59804b5f528f40676846c862913b72d19d76352ed3acebee93f0a8a986b44c3e9dc4a02dd081374c175be62a3cfb2a6e02a8112
   languageName: node
   linkType: hard
 
