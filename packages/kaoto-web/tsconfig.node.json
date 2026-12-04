@@ -9,7 +9,10 @@
     "types": ["node"],
 
     /* vite.config.mjs and the scripts it imports are JS checked through `// @ts-check` */
-    "allowJs": true
+    "allowJs": true,
+
+    /* The scripts import `packages/ui` sources by path, which Vite bundles into the config it loads */
+    "allowImportingTsExtensions": true
   },
-  "include": ["vite.config.mjs", "vitest.config.mts"]
+  "include": ["scripts/*.mjs", "vite.config.mjs", "vitest.config.mts"]
 }

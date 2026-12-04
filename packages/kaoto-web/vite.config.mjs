@@ -6,6 +6,7 @@ import { defaultClientConditions, defineConfig } from 'vite';
 import { getBuildInfoDefines } from '../../scripts/build-info.mjs';
 import { camelCatalogPlugin } from '../ui/scripts/camel-catalog-plugin.mjs';
 import { getCatalogFiles } from '../ui/scripts/get-catalog-files.mjs';
+import { kaotoEditorPagePlugin } from './scripts/kaoto-editor-page-plugin.mjs';
 
 // https://vite.dev/config/
 
@@ -14,7 +15,7 @@ const { basePath: catalogBasePath, files: catalogFiles } = getCatalogFiles();
 
 export default defineConfig({
   base: process.env.VITE_BASE_URL ?? '/',
-  plugins: [react(), camelCatalogPlugin(catalogBasePath, catalogFiles)],
+  plugins: [react(), camelCatalogPlugin(catalogBasePath, catalogFiles), kaotoEditorPagePlugin()],
   define: await getBuildInfoDefines(),
   resolve: {
     // Resolve workspace packages to their TypeScript sources
