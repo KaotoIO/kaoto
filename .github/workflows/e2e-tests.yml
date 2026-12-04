@@ -241,7 +241,7 @@ jobs:
   # engine, and the engine behind every browser on iOS.
   test-on-webkit:
     needs: install
-    if: ${{ inputs.include-webkit }}
+    # TEMPORARY — restore `if: ${{ inputs.include-webkit }}` before merging.
     runs-on: ubuntu-latest
     # The lane is experimental, so it reports its result without ever failing the caller — which is
     # what the nightly's `include-webkit` comment promises.
