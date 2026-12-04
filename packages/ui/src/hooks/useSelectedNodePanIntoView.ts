@@ -16,6 +16,8 @@
 import { action, useVisualizationController } from '@patternfly/react-topology';
 import { useEffect } from 'react';
 
+import { panNodeIntoView } from '../utils/pan-node-into-view';
+
 /**
  * Pans the topology graph to bring the selected node into view.
  *
@@ -24,6 +26,7 @@ import { useEffect } from 'react';
  * selection, multi-selection, or unresolvable ids.
  *
  * The 500ms delay allows layout animations to settle before panning.
+ * When zoomed in, the offset from the canvas edge is reduced so the node still fits in view.
  */
 export const useSelectedNodePanIntoView = (selectedIds: string[]): void => {
   const controller = useVisualizationController();
@@ -35,7 +38,7 @@ export const useSelectedNodePanIntoView = (selectedIds: string[]): void => {
       action(() => {
         const graphNode = controller.getNodeById(selectedIds[0]);
         if (graphNode) {
-          controller.getGraph().panIntoView(graphNode, { offset: 150, minimumVisible: 100 });
+          panNodeIntoView(controller.getGraph(), graphNode);
         }
       }),
       500,

@@ -13,7 +13,7 @@
     See the License for the specific language governing permissions and
     limitations under the License.
 */
-import { Model, Visualization, VisualizationProvider } from '@patternfly/react-topology';
+import { action, Dimensions, Model, Point, Visualization, VisualizationProvider } from '@patternfly/react-topology';
 import { act, renderHook } from '@testing-library/react';
 import { createElement, PropsWithChildren } from 'react';
 
@@ -24,9 +24,36 @@ function makeController(nodeFound = true) {
   const nodes: Model['nodes'] = nodeFound ? [{ id: 'scope|timer-1', type: 'node' }] : [];
   const controller = new Visualization();
   controller.fromModel({ graph: { id: 'graph', type: 'graph' }, nodes });
+  action(() => {
+    controller.getGraph().setDimensions(new Dimensions(1000, 800));
+  })();
   const panIntoView = vi.spyOn(controller.getGraph(), 'panIntoView').mockImplementation(() => {});
 
   return { panIntoView, controller };
+}
+
+/**
+ * Creates a controller showing a 90x75 node at the given graph x, in a 538x668 viewport (side bar open),
+ * and returns the node's bounds on screen
+ */
+function makeZoomedController({ scale, x }: { scale: number; x: number }) {
+  const controller = new Visualization();
+  controller.fromModel({
+    graph: { id: 'graph', type: 'graph' },
+    nodes: [{ id: 'scope|timer-1', type: 'node', x, y: 100, width: 90, height: 75 }],
+  });
+  const graph = controller.getGraph();
+  action(() => {
+    graph.setDimensions(new Dimensions(538, 668));
+    graph.setScale(scale);
+    graph.setPosition(new Point(0, 0));
+  })();
+  const screenBounds = () => {
+    const { x: viewX, y: viewY } = graph.getPosition();
+    return controller.getNodeById('scope|timer-1')!.getBounds().clone().scale(scale).translate(viewX, viewY);
+  };
+
+  return { controller, screenBounds };
 }
 
 function renderPanIntoView(controller: Visualization, selectedIds: () => string[]) {
@@ -115,5 +142,18 @@ describe('useSelectedNodePanIntoView', () => {
     });
 
     expect(panIntoView).not.toHaveBeenCalled();
+  });
+
+  it('keeps a zoomed-in node inside the viewport', async () => {
+    const { controller, screenBounds } = makeZoomedController({ scale: 4, x: 200 });
+
+    renderPanIntoView(controller, () => ['scope|timer-1']);
+    await act(async () => {
+      vi.runAllTimers();
+    });
+
+    const bounds = screenBounds();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(538);
   });
 });

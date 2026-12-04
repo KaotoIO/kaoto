@@ -17,6 +17,7 @@ export * from './is-same-array';
 export * from './is-to-processor';
 export * from './is-validator-component';
 export * from './is-xslt-component';
+export * from './pan-node-into-view';
 export * from './pipe-custom-schema';
 export * from './process-tree-node';
 export * from './processor-icon';
