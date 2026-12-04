@@ -17,7 +17,7 @@
 import * as path from 'path'; // NOSONAR
 import fs from 'fs'; // NOSONAR
 import * as os from 'os'; // NOSONAR
-import { workspace, WorkspaceFolder } from 'vscode';
+import { Uri, workspace, WorkspaceFolder } from 'vscode';
 
 /**
  * Compare two given paths to see if they are the same. Normalizes the string and takes case-sensitive OSes into account.
@@ -73,6 +73,18 @@ export function findFolderOfPomXml(currentFile: string): string | undefined {
 export function resolvePaths(paths: string[], cwd: string): Set<string> {
 	const allResolvedPaths = paths.map((p) => resolvePathAgainstCwd(p, cwd));
 	return new Set(allResolvedPaths);
+}
+
+/**
+ * Resolve a list of paths for a file: against the folder of the file, as the canvas resolves `kaoto.localKameletDirectories`
+ * for the file it edits.
+ *
+ * @param paths The list of paths to resolve
+ * @param file The file
+ * @returns The resolved paths, as file URIs
+ */
+export function resolvePathsForFile(paths: string[], file: Uri): Uri[] {
+	return [...resolvePaths(paths, path.dirname(file.fsPath))].map((resolved) => Uri.file(resolved));
 }
 
 /**
