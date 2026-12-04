@@ -85,6 +85,8 @@ export class XPathUtil {
         return XPathUtil.present(node.nodeTest);
       case XPathNodeType.IfExpr:
         return XPathUtil.present(node.condition, node.thenExpr, node.elseExpr);
+      case XPathNodeType.ForExpr:
+        return XPathUtil.present(...node.bindings.flatMap((b) => [b.variable, b.inExpr]), node.returnExpr);
       case XPathNodeType.ArithmeticExpr:
       case XPathNodeType.LogicalExpr:
       case XPathNodeType.CombineExpr:
@@ -196,9 +198,10 @@ export class XPathUtil {
    * xs:string` are single leaves.
    *
    * A path of one step whose primary is parenthesized, which is how the parser builds `(a | b)`, is unwrapped;
-   * a multi-step path such as `/x/(@a | b)` is not, because its parenthesized step is relative to `/x`. An
-   * empty `()` is returned as a leaf, since it writes nothing, and so is an `UnsupportedExpr` (`for … return`,
-   * `some` / `every`), whose result the syntax tree doesn't model.
+   * a multi-step path such as `/x/(@a | b)` is not, because its parenthesized step is relative to `/x`. Nor is
+   * a one-step path whose step carries its own predicate, e.g. `($i)[@key='name']`: unwrapping would discard
+   * the predicate, so the whole step is kept as the leaf instead. An empty `()` is returned as a leaf, since it
+   * writes nothing, and so is an `UnsupportedExpr` (`some` / `every`), whose result the syntax tree doesn't model.
    * @param node - the expression to walk, usually the `exprNode` returned by `XPathService.parse`
    * @returns the result leaves, in written order
    */
@@ -213,6 +216,8 @@ export class XPathUtil {
         return node.expr ? XPathUtil.getResultExpressions(node.expr) : [node];
       case XPathNodeType.IfExpr:
         return [...XPathUtil.getResultExpressions(node.thenExpr), ...XPathUtil.getResultExpressions(node.elseExpr)];
+      case XPathNodeType.ForExpr:
+        return XPathUtil.getResultExpressions(node.returnExpr);
       case XPathNodeType.PathExpr: {
         const primary = XPathUtil.getParenthesizedPrimary(node);
         return primary ? XPathUtil.getResultExpressions(primary) : [node];
@@ -237,9 +242,25 @@ export class XPathUtil {
     return [...left, ...XPathUtil.getResultExpressions(node.right)];
   }
 
-  private static getParenthesizedPrimary(path: PathExprNode): ParenthesizedExprNode | undefined {
-    if (path.steps.length !== 1) return undefined;
-    const primary = path.steps[0].filterExpr?.primary;
+  /**
+   * The parenthesized primary `path` unwraps to when it is nothing but transparent grouping — a single step
+   * with no predicates of its own, e.g. `(a | b)` or `(for $i in /A return $i)` — or `undefined` when `path`
+   * has more than one step, or carries a predicate that parenthesized grouping would otherwise discard, e.g.
+   * `($i)[@key='name']`. Shared by {@link XPathUtil.getResultExpressions} and
+   * {@link XPathService.getLoopContextPath}, which both need to see through such grouping before classifying
+   * what is actually written underneath it.
+   *
+   * A leading slash makes the parentheses something other than grouping: `/(.)` returns the document node,
+   * not the context item, so unwrapping it to a bare `.` would hand both callers a relative expression to
+   * classify where an absolute one is written, e.g. reporting the ambient context's own kind for a path that
+   * actually yields the root.
+   */
+  static getParenthesizedPrimary(path: PathExprNode): ParenthesizedExprNode | undefined {
+    if (path.isAbsolute || path.steps.length !== 1) return undefined;
+    const step = path.steps[0];
+    const hasPredicates = step.predicates.length > 0 || (step.filterExpr?.predicates.length ?? 0) > 0;
+    if (hasPredicates) return undefined;
+    const primary = step.filterExpr?.primary;
     return primary?.type === XPathNodeType.ParenthesizedExpr ? primary : undefined;
   }
 }

@@ -34,9 +34,9 @@ describe('XPathService / JSON', () => {
     });
   });
 
-  describe('extractFieldPaths()', () => {
+  describe('extractReferencedFieldPaths()', () => {
     it('extract JSON representation', () => {
-      const paths = XPathService.extractFieldPaths("$Account-x/fn:map/fn:string[@key='AccountId']");
+      const paths = XPathService.extractReferencedFieldPaths("$Account-x/fn:map/fn:string[@key='AccountId']");
       expect(paths).toHaveLength(1);
       expect(paths[0].isRelative).toBe(false);
       expect(paths[0].pathSegments).toHaveLength(2);
@@ -59,7 +59,7 @@ describe('XPathService / JSON', () => {
     });
 
     it('extract JSON representation inside function call', () => {
-      const paths = XPathService.extractFieldPaths(
+      const paths = XPathService.extractReferencedFieldPaths(
         "upper-case(concat('ORD-', $Account-x/fn:map/fn:string[@key='AccountId'], '-', $OrderSequence))",
       );
       expect(paths).toHaveLength(2);

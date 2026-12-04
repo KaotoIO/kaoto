@@ -493,7 +493,7 @@ describe('CstVisitor', () => {
         ['x/parent::a', XPathNodeType.StepExpr, 1, 'parent::a'],
         ['x[1]', XPathNodeType.Predicate, 0, '[1]'],
         ['$v', XPathNodeType.FilterExpr, 0, '$v'],
-        ['for $i in /a/b return $i/c', XPathNodeType.UnsupportedExpr, 0, 'for $i in /a/b return $i/c'],
+        ['for $i in /a/b return $i/c', XPathNodeType.ForExpr, 0, 'for $i in /a/b return $i/c'],
         ['some $x in /a satisfies $x', XPathNodeType.UnsupportedExpr, 0, 'some $x in /a satisfies $x'],
         ['if (a) then b else c', XPathNodeType.IfExpr, 0, 'if (a) then b else c'],
       ])('should give %s a %s node #%i that covers "%s"', (expression, type, index, expected) => {
@@ -1159,7 +1159,6 @@ describe('Atomic and unsupported expressions', () => {
   });
 
   it.each([
-    ['for $x in X return $x', 'for'],
     ['some $x in X satisfies $x', 'some'],
     ['every $x in X satisfies $x', 'every'],
   ])('should keep %s as an unsupported expression', (xpath, keyword) => {
@@ -1167,6 +1166,32 @@ describe('Atomic and unsupported expressions', () => {
 
     expect(unsupported.type).toBe(XPathNodeType.UnsupportedExpr);
     expect(unsupported.keyword).toBe(keyword);
+  });
+
+  it('should parse for expression with single binding', () => {
+    const forExpr = visit('for $x in /a return $x/b').expressions[0];
+
+    expect(forExpr.type).toBe(XPathNodeType.ForExpr);
+    if (forExpr.type === XPathNodeType.ForExpr) {
+      expect(forExpr.bindings).toHaveLength(1);
+      expect(forExpr.bindings[0].variable.localName).toBe('x');
+      expect(forExpr.bindings[0].inExpr.type).toBe(XPathNodeType.PathExpr);
+      expect(forExpr.bindings[0].variable.parent).toBe(forExpr);
+      expect(forExpr.bindings[0].inExpr.parent).toBe(forExpr);
+      expect(forExpr.returnExpr.type).toBe(XPathNodeType.PathExpr);
+      expect(forExpr.returnExpr.parent).toBe(forExpr);
+    }
+  });
+
+  it('should parse for expression with multiple bindings', () => {
+    const forExpr = visit('for $x in /a, $y in /b return $x/c').expressions[0];
+
+    expect(forExpr.type).toBe(XPathNodeType.ForExpr);
+    if (forExpr.type === XPathNodeType.ForExpr) {
+      expect(forExpr.bindings).toHaveLength(2);
+      expect(forExpr.bindings[0].variable.localName).toBe('x');
+      expect(forExpr.bindings[1].variable.localName).toBe('y');
+    }
   });
 
   it('should keep a quantified if branch instead of dropping it', () => {

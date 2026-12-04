@@ -78,6 +78,14 @@ describe('CopyOfPlacementService with the CopyOfSequenceOrder schema', () => {
   describe('getAnchorFields()', () => {
     it.each([
       ['a single path', '/ns0:Order/ShipTo', ['ShipTo']],
+      ['a for-bound range variable returned directly', 'for $i in /ns0:Order/ShipTo return $i', ['ShipTo']],
+      ['a for-bound range variable resolving to an attribute', 'for $i in /ns0:Order/Item/@* return $i', []],
+      ['a predicated parenthesized for-bound range variable', 'for $i in /ns0:Order/ShipTo return ($i)[1]', ['ShipTo']],
+      [
+        'a for-bound range variable trailing a path, not leading it',
+        'for $i in /ns0:Order/ShipTo return /ns0:Order/Item/$i',
+        ['ShipTo'],
+      ],
       ['a comma list in written order', '/ns0:Order/TotalAmount, /ns0:Order/ShipTo', ['TotalAmount', 'ShipTo']],
       ['a union', '/ns0:Order/ShipTo | /ns0:Order/Item', ['ShipTo', 'Item']],
       ['a parenthesized union', '(/ns0:Order/ShipTo | /ns0:Order/Item)', ['ShipTo', 'Item']],
@@ -140,19 +148,36 @@ describe('CopyOfPlacementService with the CopyOfSequenceOrder schema', () => {
 
       expect(CopyOfPlacementService.getInlineField(copyOf)?.name).toBe('ShipTo');
     });
+
+    it('should inline . through a for-each select that is a for expression equivalent to a plain path', () => {
+      const { root } = newRoot();
+      const forEach = new ForEachItem(root);
+      forEach.expression = 'for $i in /ns0:Order/ShipTo return $i';
+      root.children.push(forEach);
+      const copyOf = new CopyOfSelector(forEach);
+      copyOf.expression = '.';
+
+      expect(CopyOfPlacementService.getInlineField(copyOf)?.name).toBe('ShipTo');
+    });
   });
 
   describe('getInlineField() with an atomic operator', () => {
-    it.each([['/ns0:Order/ShipTo cast as xs:string'], ['-/ns0:Order/ShipTo'], ['/ns0:Order/ShipTo to 3']])(
-      'should not inline %s, which writes text rather than the field',
-      (select) => {
-        const { root } = newRoot();
-        const copyOf = new CopyOfSelector(root);
-        copyOf.expression = select;
+    it.each([
+      ['/ns0:Order/ShipTo cast as xs:string'],
+      ['-/ns0:Order/ShipTo'],
+      ['/ns0:Order/ShipTo to 3'],
+      ['/ns0:Order/ShipTo/string(.)'],
+      // Parenthesized, unlike the line above: the synthetic trailing-step path resolves the whole
+      // parenthesized content, including `ShipTo`, rather than just the trailing `string(.)` step alone —
+      // `isVariableReferenceStep` must still reject it, since the result is a string, not a `ShipTo` element.
+      ['(/ns0:Order/ShipTo/string(.))'],
+    ])('should not inline %s, which writes text rather than the field', (select) => {
+      const { root } = newRoot();
+      const copyOf = new CopyOfSelector(root);
+      copyOf.expression = select;
 
-        expect(CopyOfPlacementService.getInlineField(copyOf)).toBeUndefined();
-      },
-    );
+      expect(CopyOfPlacementService.getInlineField(copyOf)).toBeUndefined();
+    });
 
     it('should inline a treat as, which returns the field itself', () => {
       const { root } = newRoot();

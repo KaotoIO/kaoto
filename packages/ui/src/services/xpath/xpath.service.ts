@@ -21,10 +21,14 @@ import {
   ExprNode,
   ExprSingleNode,
   FilterExprNode,
+  ForBinding,
+  ForExprNode,
   LiteralNode,
+  ParenthesizedExprNode,
   PathExprNode,
   PredicateNode,
   StepExprNode,
+  VarRefNode,
   XPathNode,
   XPathNodeType,
 } from './syntaxtree/xpath-syntaxtree-model';
@@ -68,7 +72,7 @@ export class XPathService {
     if (!exprNode) return validationResult;
 
     try {
-      XPathService.extractFieldPathsFromExprNode(exprNode);
+      XPathService.extractReferencedFieldPathsFromExprNode(exprNode);
     } catch (error) {
       const errorString =
         'DataMapper internal error: failed to render a mapping line from a valid XPath expression: ' +
@@ -179,7 +183,6 @@ export class XPathService {
    * error gives `CHILDREN`.
    *
    * Known gaps, which only a hand-edited expression reaches, all reading as `CHILDREN`:
-   * - `for … return`, which the syntax tree doesn't model, even when it returns attributes;
    * - variables and function calls, whose result can't be known statically;
    * - an `attribute()` or `namespace-node()` kind test without an axis, because the syntax tree drops kind tests;
    * - `ancestor-or-self::` / `descendant-or-self::` applied to an attribute step.
@@ -192,7 +195,8 @@ export class XPathService {
     if (parsed.lexErrors.length > 0 || parsed.parseErrors.length > 0 || !parsed.exprNode) {
       return XPathOutputKind.CHILDREN;
     }
-    return XPathService.getResultsOutputKind(parsed.exprNode, getContextItemKind);
+    const ambientContextItemKind = getContextItemKind ?? (() => XPathOutputKind.CHILDREN);
+    return XPathService.getResultsOutputKind(parsed.exprNode, getContextItemKind, ambientContextItemKind);
   }
 
   /**
@@ -219,10 +223,11 @@ export class XPathService {
   private static getResultsOutputKind(
     node: ExprNode | ExprSingleNode,
     getContextItemKind?: () => XPathOutputKind,
+    ambientContextItemKind?: () => XPathOutputKind,
   ): XPathOutputKind {
     const kinds: XPathOutputKind[] = [];
     for (const result of XPathUtil.getResultExpressions(node)) {
-      kinds.push(XPathService.getResultOutputKind(result, getContextItemKind));
+      kinds.push(XPathService.getResultOutputKind(result, getContextItemKind, ambientContextItemKind));
     }
     return XPathService.combineOutputKinds(kinds);
   }
@@ -230,38 +235,93 @@ export class XPathService {
   private static getResultOutputKind(
     result: ExprSingleNode,
     getContextItemKind?: () => XPathOutputKind,
+    ambientContextItemKind?: () => XPathOutputKind,
   ): XPathOutputKind {
     if (result.type === XPathNodeType.ParenthesizedExpr && !result.expr) return XPathOutputKind.EMPTY;
     if (result.type !== XPathNodeType.PathExpr) return XPathOutputKind.CHILDREN;
     if (result.steps.length === 0) return XPathOutputKind.CHILDREN;
-    return XPathService.getStepOutputKind(result, result.steps.length - 1, getContextItemKind);
+    return XPathService.getStepOutputKind(result, result.steps.length - 1, getContextItemKind, ambientContextItemKind);
   }
 
+  /**
+   * `getContextItemKind` is the kind immediately preceding `path.steps[index]`, overwritten on every
+   * recursive descent (e.g. to the kind preceding a parenthesized step, once its own content is entered).
+   * `ambientContextItemKind` is the opposite: the kind at the very top of the whole expression, forwarded
+   * unchanged through every call. A range variable's `for $x in EXPR` is resolved with
+   * {@link getContextBeforeNode}, which recomputes the kind at `EXPR`'s own lexical position from scratch;
+   * passing it the live (overwritten) `getContextItemKind` instead would leak whatever step a sibling or
+   * nested `for` happened to be entered through onto an unrelated outer binding.
+   */
   private static getStepOutputKind(
     path: PathExprNode,
     index: number,
     getContextItemKind?: () => XPathOutputKind,
+    ambientContextItemKind?: () => XPathOutputKind,
   ): XPathOutputKind {
     const step = path.steps[index];
     if (step.reverseStep) return XPathOutputKind.CHILDREN;
     if (step.isAttribute || step.axis === 'namespace') return XPathOutputKind.ATTRIBUTES;
-    if (XPathService.isSelfStep(step)) return XPathService.getPrecedingStepKind(path, index, getContextItemKind);
+    if (XPathService.isSelfStep(step)) {
+      return XPathService.getPrecedingStepKind(path, index, getContextItemKind, ambientContextItemKind);
+    }
     const primary = step.filterExpr?.primary;
+    if (primary?.type === XPathNodeType.VarRef) {
+      const binding = XPathService.resolveRangeVariableBinding(primary);
+      if (binding) {
+        const owningForExpr = binding.variable.parent as ForExprNode;
+        const bindingContext = XPathService.getContextBeforeNode(owningForExpr, ambientContextItemKind);
+        return XPathService.getResultsOutputKind(binding.inExpr, bindingContext, ambientContextItemKind);
+      }
+    }
     if (primary?.type !== XPathNodeType.ParenthesizedExpr) return XPathOutputKind.CHILDREN;
     if (!primary.expr) return XPathOutputKind.EMPTY;
-    return XPathService.getResultsOutputKind(primary.expr, () =>
-      XPathService.getPrecedingStepKind(path, index, getContextItemKind),
-    );
+    const getPrecedingKind = () =>
+      XPathService.getPrecedingStepKind(path, index, getContextItemKind, ambientContextItemKind);
+    return XPathService.getResultsOutputKind(primary.expr, getPrecedingKind, ambientContextItemKind);
   }
 
   private static getPrecedingStepKind(
     path: PathExprNode,
     index: number,
     getContextItemKind?: () => XPathOutputKind,
+    ambientContextItemKind?: () => XPathOutputKind,
   ): XPathOutputKind {
-    if (index > 0) return XPathService.getStepOutputKind(path, index - 1, getContextItemKind);
+    if (index > 0) return XPathService.getStepOutputKind(path, index - 1, getContextItemKind, ambientContextItemKind);
     if (path.isAbsolute || !getContextItemKind) return XPathOutputKind.CHILDREN;
     return getContextItemKind();
+  }
+
+  /**
+   * The output kind immediately preceding `node`'s own lexical position, recomputed from `node.parent` rather
+   * than from whatever `getContextItemKind` the caller's recursion happens to be carrying. Used to resolve a
+   * `for` binding's own `.`, which depends on where the binding's `for` keyword is written, not on where the
+   * variable happens to be referenced. Walks up through everything that doesn't change the context item
+   * (`for`/`if`/predicates/parentheses/the `Expr` wrapper) until it either finds the step the walk started
+   * inside — the kind right before that step — or runs out of ancestors, in which case the context item is
+   * whatever it was at the top of the whole expression.
+   */
+  private static getContextBeforeNode(
+    node: XPathNode,
+    ambientContextItemKind?: () => XPathOutputKind,
+  ): () => XPathOutputKind {
+    let current = node;
+    while (current.parent) {
+      const parent = current.parent;
+      if (parent.type === XPathNodeType.FilterExpr) {
+        const stepNode = parent.parent as StepExprNode;
+        const pathNode = stepNode.parent as PathExprNode;
+        const index = pathNode.steps.indexOf(stepNode);
+        return () =>
+          XPathService.getPrecedingStepKind(
+            pathNode,
+            index,
+            XPathService.getContextBeforeNode(pathNode, ambientContextItemKind),
+            ambientContextItemKind,
+          );
+      }
+      current = parent;
+    }
+    return ambientContextItemKind ?? (() => XPathOutputKind.CHILDREN);
   }
 
   private static isSelfStep(step: StepExprNode): boolean {
@@ -277,28 +337,104 @@ export class XPathService {
   }
 
   /**
-   * Extracts PathExpression objects representing field paths in the XPath expression.
+   * Extracts PathExpression objects representing all source field paths referenced in the XPath expression.
    * This is used to find all the source fields referred from the expression so that the mapping
-   * lines in the DataMapper UI could be drawn. The ability to analyze XPath is limited.
-   * When the contextPath argument is passed in, the generated PathExpression
-   * will be a relative path from the context path.
+   * lines in the DataMapper UI could be drawn and stale dependencies tracked.
+   * When the contextPath argument is passed in, relative paths are read against the context path.
    * @param expression XPath expression string to parse
    * @param contextPath Optional context path for relative path generation
    */
-  static extractFieldPaths(expression: string, contextPath?: PathExpression): PathExpression[] {
+  static extractReferencedFieldPaths(expression: string, contextPath?: PathExpression): PathExpression[] {
     const parsed = XPathService.parse(expression);
     if (!parsed.exprNode) {
       return [];
     }
-    return XPathService.extractFieldPathsFromExprNode(parsed.exprNode, contextPath);
+    return XPathService.extractReferencedFieldPathsFromExprNode(parsed.exprNode, contextPath);
+  }
+
+  /**
+   * Extracts the field paths that make up the evaluated result / output of the expression
+   * (e.g. from the `return` clause of a `for` expression, branches of `if`, sequences, or single paths).
+   * @param expression XPath expression string to parse
+   * @param contextPath Optional context path for relative path generation
+   */
+  static extractOutputFieldPaths(expression: string, contextPath?: PathExpression): PathExpression[] {
+    if (!expression?.trim()) return [];
+    const parsed = XPathService.parse(expression);
+    if (parsed.lexErrors.length > 0 || parsed.parseErrors.length > 0 || !parsed.exprNode) return [];
+
+    const paths: PathExpression[] = [];
+    for (const result of XPathUtil.getResultExpressions(parsed.exprNode)) {
+      if (result.type === XPathNodeType.PathExpr && !XPathService.shouldSkipPath(result)) {
+        XPathService.tryAddUniquePath(paths, result, contextPath);
+      }
+    }
+    return paths;
+  }
+
+  /**
+   * Resolves the loop context path for an `xsl:for-each` or `xsl:for-each-group` select expression.
+   * If the select is a top-level `for` expression, evaluates its `return` path relative to `contextPath`.
+   * Otherwise, returns the first field path that is not contained inside any `ForExpr` (preserving
+   * loop context for `reverse(...)`, `distinct-values(...)`, `current-group()`, union, etc.). A
+   * zero-step result is always treated as naming no field path here, unlike {@link shouldSkipPath}'s
+   * other callers: `expression` can be one `toPathExpression` generated for a field that resolved to no
+   * segments (e.g. one filtered out of the field stack as a wrapper), which then serializes to a bare
+   * `/` that names nothing, rather than a deliberate reference to the document root.
+   * @param expression - the loop select expression
+   * @param contextPath - parent context path
+   */
+  static getLoopContextPath(expression: string, contextPath?: PathExpression): PathExpression | undefined {
+    if (!expression?.trim()) return undefined;
+    const parsed = XPathService.parse(expression);
+    if (parsed.lexErrors.length > 0 || parsed.parseErrors.length > 0 || !parsed.exprNode) return undefined;
+
+    if (parsed.exprNode.expressions.length === 1 && XPathService.isTopLevelForExpr(parsed.exprNode.expressions[0])) {
+      const outputPaths = XPathService.extractOutputFieldPaths(expression, contextPath);
+      return outputPaths.length > 0 ? outputPaths[0] : undefined;
+    }
+
+    const allPaths = XPathUtil.getAllNodesOfType(parsed.exprNode, XPathNodeType.PathExpr);
+    for (const pathNode of allPaths) {
+      if (pathNode.steps.length === 0) continue;
+      if (XPathService.shouldSkipPath(pathNode)) continue;
+      if (XPathService.isInsideForExpr(pathNode)) continue;
+      const extracted = XPathService.extractPathExpression(pathNode, contextPath);
+      if (extracted) return extracted;
+    }
+
+    return undefined;
+  }
+
+  /**
+   * Whether `node` is a `for` expression once transparent grouping parentheses are unwrapped, e.g.
+   * `(for $i in /A return $i)`, however many layers deep. `distinct-values(for …)` is not: a function call
+   * isn't transparent grouping, so it's left for {@link getLoopContextPath}'s own fallback scan rather than
+   * read as if its argument were the whole select.
+   */
+  private static isTopLevelForExpr(node: ExprSingleNode): boolean {
+    if (node.type === XPathNodeType.ForExpr) return true;
+    if (node.type !== XPathNodeType.PathExpr) return false;
+    const primary = XPathUtil.getParenthesizedPrimary(node);
+    if (primary?.expr?.expressions.length !== 1) return false;
+    return XPathService.isTopLevelForExpr(primary.expr.expressions[0]);
+  }
+
+  private static isInsideForExpr(node: XPathNode): boolean {
+    let current: XPathNode | undefined = node.parent;
+    while (current) {
+      if (current.type === XPathNodeType.ForExpr) return true;
+      current = current.parent;
+    }
+    return false;
   }
 
   /**
    * Extracts all variable names referenced in an XPath expression.
-   * Variable references are read from the syntax tree, binding names of `for` / `some` / `every` included. An
-   * expression with a syntax error (for example XPath 3.0 syntax, valid in XSLT 3.0 stylesheets but rejected by
-   * the 2.0 grammar) also contributes the names of its `$name` tokens. A path read against `contextPath` counts as
-   * a reference to the variable `contextPath` is rooted at.
+   * Free stylesheet variable references are read from the syntax tree; range variables bound by `for` expressions
+   * are excluded. An expression with a syntax error (for example XPath 3.0 syntax, valid in XSLT 3.0 stylesheets
+   * but rejected by the 2.0 grammar) also contributes the names of its `$name` tokens. A path read against
+   * `contextPath` counts as a reference to the variable `contextPath` is rooted at.
    * @param expression XPath expression string to parse
    * @param contextPath Optional context path the relative paths are read against
    * @returns the deduplicated variable names referenced, without `$`; a prefixed name is kept as written (`ns:v`)
@@ -319,18 +455,28 @@ export class XPathService {
   private static extractVariableNamesFromExprNode(exprNode: ExprNode): string[] {
     const names: string[] = [];
     for (const varRef of XPathUtil.getAllNodesOfType(exprNode, XPathNodeType.VarRef)) {
+      if (XPathService.isRangeVariable(varRef)) continue;
       names.push(varRef.prefix ? `${varRef.prefix}:${varRef.localName}` : varRef.localName);
     }
     return names;
+  }
+
+  private static isRangeVariable(varRef: VarRefNode): boolean {
+    if (varRef.parent?.type === XPathNodeType.ForExpr) {
+      const forExpr = varRef.parent as ForExprNode;
+      if (forExpr.bindings.some((b) => b.variable === varRef)) return true;
+    }
+    return !!XPathService.resolveRangeVariableBinding(varRef);
   }
 
   private static extractContextVariableNames(exprNode: ExprNode, contextPath?: PathExpression): string[] {
     const names: string[] = [];
     for (const pathNode of XPathUtil.getAllNodesOfType(exprNode, XPathNodeType.PathExpr)) {
       if (XPathService.shouldSkipPath(pathNode)) continue;
-      const filterExpr = pathNode.steps[0].filterExpr;
+      const filterExpr = pathNode.steps[0]?.filterExpr;
       if (filterExpr && XPathService.extractVarRefFromFilterExpr(filterExpr)) continue;
-      const name = XPathService.extractPathExpression(pathNode, contextPath).documentReferenceName;
+      const pathExpr = XPathService.extractPathExpression(pathNode, contextPath);
+      const name = pathExpr?.documentReferenceName;
       if (name) names.push(name);
     }
     return names;
@@ -361,34 +507,99 @@ export class XPathService {
     return alternatives.some((alternative) => alternative.name === 'NCName');
   }
 
+  /**
+   * A parenthesized primary with a predicate, e.g. `($i)[@key='name']`, is kept as a meaningful result in
+   * its own right rather than treated as a non-relevant grouping, the same way
+   * {@link XPathUtil.getParenthesizedPrimary} keeps it from being unwrapped away as a result expression.
+   */
   private static isNonRelevantFilterExpr(pathNode: PathExprNode): boolean {
-    if (pathNode.steps.length !== 1 || !pathNode.steps[0].filterExpr) {
-      return false;
+    if (pathNode.steps.length !== 1) return false;
+    const step = pathNode.steps[0];
+    const filterExpr = step.filterExpr;
+    if (!filterExpr) return false;
+    if (filterExpr.primary.type === XPathNodeType.ParenthesizedExpr) {
+      return step.predicates.length === 0 && filterExpr.predicates.length === 0;
     }
-    const primaryType = pathNode.steps[0].filterExpr.primary.type;
-    return (
-      primaryType === XPathNodeType.Literal ||
-      primaryType === XPathNodeType.FunctionCall ||
-      primaryType === XPathNodeType.ParenthesizedExpr
-    );
+    return XPathService.isAtomicStep(step);
+  }
+
+  /**
+   * Whether `step` yields atomic values rather than nodes — a literal, or a function call such as the
+   * `string(.)` ending `/ns0:Order/ShipTo/string(.)`. {@link addSegmentsFromSteps} contributes no segment for
+   * such a step, since it has no node test, so a path ending in one resolves to whatever its *preceding*
+   * steps name; that is the right answer for a read dependency (`ShipTo` really is read) but the wrong one
+   * for the identity of what the path returns, and callers that need the latter — {@link handleRangeVariablePath}
+   * for a binding, {@link extractParenthesizedLeadingPath} for a grouped base — ask this before trusting it.
+   */
+  private static isAtomicStep(step: StepExprNode): boolean {
+    const primaryType = step.filterExpr?.primary.type;
+    return primaryType === XPathNodeType.Literal || primaryType === XPathNodeType.FunctionCall;
+  }
+
+  /**
+   * Whether `pathNode` is nothing but a single atomic step ({@link isAtomicStep}), e.g. the `current()`
+   * {@link unwrapParenthesizedPath} leaves as the base of `(current())/Item`.
+   */
+  private static namesNoFieldOfItsOwn(pathNode: PathExprNode): boolean {
+    return pathNode.steps.length === 1 && XPathService.isAtomicStep(pathNode.steps[0]);
   }
 
   private static shouldSkipPath(pathNode: PathExprNode): boolean {
     return (
-      pathNode.steps.length === 0 ||
+      (pathNode.steps.length === 0 && !pathNode.isAbsolute) ||
       XPathService.isPathInsidePredicate(pathNode) ||
       XPathService.isNonRelevantFilterExpr(pathNode)
     );
   }
 
+  /**
+   * Whether {@link extractPathExpression} will resolve `pathNode` through a range-variable binding, which
+   * reads the binding relative to its own lexical position on its own, via {@link handleRangeVariablePath}'s
+   * call to {@link getContextPathBeforeNode}. Localizing `contextPath` again for such a node, in
+   * {@link tryAddUniquePath}, would apply that same positional lookup a second time on top of an
+   * already-localized value, doubling any non-absolute prefix instead of resolving it once.
+   *
+   * Asked of the whole path, not just its first step, and built from the same two recognizers
+   * {@link extractPathExpressionInternal} dispatches on ({@link trailingVarRefStep} first, then a leading
+   * {@link extractLeadingVarRef}), in that order: a predicate that recognized fewer shapes than the dispatch
+   * it is predicting — e.g. only the leading case, while `Y/$i` is claimed by the trailing one — would send
+   * exactly those paths down the double-localizing route.
+   */
+  private static resolvesContextAtOwnPosition(pathNode: PathExprNode): boolean {
+    if (pathNode.steps.length === 0) return false;
+    if (XPathService.trailingVarRefStep(pathNode)) return true;
+    const leadingVar = XPathService.extractLeadingVarRef(pathNode.steps[0]);
+    return !!leadingVar && !!XPathService.resolveRangeVariableBinding(leadingVar.varRef);
+  }
+
+  /**
+   * Adds `pathNode`'s resolved path to `paths` unless an equivalent one is already there. A plain named path
+   * (e.g. a `for`'s own `inExpr`) is read relative to its own lexical position
+   * ({@link getContextPathBeforeNode}) rather than the external `contextPath` the caller supplied, since that
+   * position — not wherever the overall scan started from — is what a relative reference there actually
+   * means; see {@link resolvesContextAtOwnPosition} for why a path resolved through a range-variable binding
+   * is read against the unmodified `contextPath` instead. Equivalence is decided on each path's normalized absolute
+   * address ({@link toAbsolutePath}), so e.g. `/A/(for $i in Item return $i/Title)` and
+   * `/B/(for $j in Item return $j/Title)` are kept as two distinct fields (`/A/Item/Title`, `/B/Item/Title`)
+   * even though both resolve to the same relative segments (`Item/Title`) under their own, different,
+   * contexts; the path actually pushed keeps its original (possibly relative) representation for the caller.
+   */
   private static tryAddUniquePath(paths: PathExpression[], pathNode: PathExprNode, contextPath?: PathExpression): void {
-    const pathExpr = XPathService.extractPathExpression(pathNode, contextPath);
-    if (!paths.some((comp) => XPathService.matchPath(comp, pathExpr))) {
+    const effectiveContext = XPathService.resolvesContextAtOwnPosition(pathNode)
+      ? contextPath
+      : XPathService.getContextPathBeforeNode(pathNode, contextPath, new Set<ForBinding>());
+    const pathExpr = XPathService.extractPathExpression(pathNode, effectiveContext);
+    if (!pathExpr) return;
+    const absolute = XPathService.toAbsolutePath(pathExpr);
+    if (!paths.some((existing) => XPathService.matchPath(XPathService.toAbsolutePath(existing), absolute))) {
       paths.push(pathExpr);
     }
   }
 
-  private static extractFieldPathsFromExprNode(astNode: ExprNode, contextPath?: PathExpression): PathExpression[] {
+  private static extractReferencedFieldPathsFromExprNode(
+    astNode: ExprNode,
+    contextPath?: PathExpression,
+  ): PathExpression[] {
     const pathExprNodes = XPathUtil.getAllNodesOfType(astNode, XPathNodeType.PathExpr);
     const paths: PathExpression[] = [];
 
@@ -431,10 +642,14 @@ export class XPathService {
       answer.isRelative = false;
       return answer;
     }
+    // Flattened first: `contextPath` itself may be relative to a further parent (e.g. a loop context built
+    // from another relative context), and copying its segments directly, as opposed to an already-absolute
+    // path, would silently drop everything above it.
+    const absoluteContext = XPathService.toAbsolutePath(contextPath);
     const answer = new PathExpression();
     answer.isRelative = false;
-    answer.documentReferenceName = contextPath.documentReferenceName;
-    answer.pathSegments = [...contextPath.pathSegments];
+    answer.documentReferenceName = absoluteContext.documentReferenceName;
+    answer.pathSegments = [...absoluteContext.pathSegments];
     return answer;
   }
 
@@ -442,7 +657,7 @@ export class XPathService {
     pathNode: PathExprNode,
     isRelative: boolean,
     contextPath?: PathExpression,
-  ): PathExpression {
+  ): PathExpression | undefined {
     if (pathNode.steps.length === 1) {
       return XPathService.handleSingleContextItem(contextPath);
     }
@@ -464,6 +679,51 @@ export class XPathService {
   }
 
   /**
+   * `pathNode`'s own last step read as a reference to a bound range variable, or `undefined` when it isn't
+   * one. Recognition goes through {@link extractLeadingVarRef}, the same recognizer every other caller uses,
+   * so a parenthesized reference (`($i)`, however many layers) is the same trailing reference a bare `$i` is:
+   * a recognizer that accepted only a direct `VarRef` here while {@link extractTrailingVarRefPath} resolved
+   * the parenthesized form too would make the two disagree about which paths they even apply to.
+   *
+   * Returned rather than answered as a boolean so a binding whose own input isn't a path (e.g. `$i` ranging
+   * over `1 to 3` in `for $i in 1 to 3 return /A/$i`) is never confused with "the last step isn't a range
+   * variable, fall back to the preceding steps": once the last step really is a range-variable reference, it
+   * alone decides what the whole path names, even when that identity turns out to be unresolvable — falling
+   * back to the steps before it would silently substitute a path the expression never actually returns.
+   */
+  private static trailingVarRefStep(
+    pathNode: PathExprNode,
+  ): { varRef: VarRefNode; predicates: PredicateNode[] } | undefined {
+    const lastStep = pathNode.steps[pathNode.steps.length - 1];
+    const leadingVar = XPathService.extractLeadingVarRef(lastStep);
+    if (!leadingVar || !XPathService.resolveRangeVariableBinding(leadingVar.varRef)) return undefined;
+    return leadingVar;
+  }
+
+  /**
+   * Resolves `pathNode` through a trailing range-variable step, e.g. the `$i` in `/A/Item/$i`:
+   * {@link addSegmentsFromSteps} silently skips such a step since it has no node test, but the step names
+   * the nodes its own `for` binds, which is what the path actually points to — the steps preceding it have
+   * no bearing on that identity.
+   */
+  private static extractTrailingVarRefPath(
+    pathNode: PathExprNode,
+    trailingVar: { varRef: VarRefNode; predicates: PredicateNode[] },
+    contextPath: PathExpression | undefined,
+    visited: Set<ForBinding>,
+  ): PathExpression | undefined {
+    const lastStep = pathNode.steps[pathNode.steps.length - 1];
+    const subPath: PathExprNode = {
+      type: XPathNodeType.PathExpr,
+      range: lastStep.range,
+      isAbsolute: false,
+      isDoubleSlash: false,
+      steps: [lastStep],
+    };
+    return XPathService.extractLeadingVarRefPath(subPath, trailingVar, contextPath, visited);
+  }
+
+  /**
    * Builds a path from the steps of a path expression, starting at `startIndex`: 1 skips a leading `.` or function
    * call step, which names no field.
    */
@@ -472,35 +732,393 @@ export class XPathService {
     isRelative: boolean,
     contextPath?: PathExpression,
     startIndex = 0,
-  ): PathExpression {
+  ): PathExpression | undefined {
     const answer = new PathExpression(isRelative ? contextPath : undefined, isRelative);
     XPathService.addSegmentsFromSteps(answer, pathNode.steps, startIndex);
     return answer;
   }
 
-  private static extractPathExpression(pathNode: PathExprNode, contextPath?: PathExpression): PathExpression {
+  private static matchVariableBinding(
+    bindings: ForBinding[],
+    varRef: VarRefNode,
+    maxIndexExclusive: number,
+  ): ForBinding | undefined {
+    const varPrefix = varRef.prefix || '';
+    for (let i = maxIndexExclusive - 1; i >= 0; i--) {
+      const b = bindings[i];
+      if (b.variable.localName === varRef.localName && (b.variable.prefix || '') === varPrefix) {
+        return b;
+      }
+    }
+    return undefined;
+  }
+
+  private static findMatchingBindingInForExpr(
+    forExpr: ForExprNode,
+    currentChild: XPathNode,
+    varRef: VarRefNode,
+  ): ForBinding | undefined {
+    if (currentChild === forExpr.returnExpr) {
+      return XPathService.matchVariableBinding(forExpr.bindings, varRef, forExpr.bindings.length);
+    }
+    const bindingIndex = forExpr.bindings.findIndex((b) => b.inExpr === currentChild || b.variable === currentChild);
+    if (bindingIndex > 0) {
+      return XPathService.matchVariableBinding(forExpr.bindings, varRef, bindingIndex);
+    }
+    return undefined;
+  }
+
+  /**
+   * Walks up from `varRef`'s own parent chain, never from a path built to represent it (e.g. the merged
+   * path {@link unwrapParenthesizedPath} returns): a synthetic node has no `.parent`, so looking up from
+   * one instead of the real `varRef` would make every enclosing binding invisible.
+   */
+  private static resolveRangeVariableBinding(varRef: VarRefNode): ForBinding | undefined {
+    let currentChild: XPathNode = varRef;
+    let currentParent: XPathNode | undefined = varRef.parent;
+
+    while (currentParent) {
+      if (currentParent.type === XPathNodeType.ForExpr) {
+        const binding = XPathService.findMatchingBindingInForExpr(currentParent as ForExprNode, currentChild, varRef);
+        if (binding) return binding;
+      }
+      currentChild = currentParent;
+      currentParent = currentParent.parent;
+    }
+    return undefined;
+  }
+
+  /**
+   * Unwraps a chain of parenthesized primaries down to the first non-parenthesized path, e.g. `(/A)/Item`
+   * down to `/A`, or `($i)/B` down to `$i`. Each layer's own predicates and the steps that followed it are
+   * kept separate, outermost layer first, rather than flattened into one merged path and one predicate
+   * list: a predicate filters the segment its own layer resolves to (e.g. the second `fn:map` in
+   * `(/fn:map/fn:map)[@key='person']/fn:string`), not whatever segment ends up last once every layer's
+   * trailing steps have been appended. {@link resolveUnwrappedPath} applies the layers innermost first,
+   * once the fully-unwrapped base has been resolved. `isAbsolute` is accumulated across every layer the
+   * descent passes, not read from the outermost node alone: the unwrapped base `A` of `/(A)/Item` is written
+   * without a leading slash of its own but is still read from the document root, and a slash can sit at any
+   * depth — the one in `(/(A))/Item` belongs to the middle layer, and reading only the outermost node would
+   * drop it and leave `A` resolving against the caller's context.
+   */
+  private static unwrapParenthesizedPath(node: ExprSingleNode):
+    | {
+        path: PathExprNode;
+        isAbsolute: boolean;
+        layers: { predicates: PredicateNode[]; trailingSteps: StepExprNode[] }[];
+      }
+    | undefined {
+    let current: ExprSingleNode = node;
+    let isAbsolute = false;
+    const layers: { predicates: PredicateNode[]; trailingSteps: StepExprNode[] }[] = [];
+    while (current.type === XPathNodeType.PathExpr) {
+      isAbsolute ||= current.isAbsolute;
+      const step = current.steps[0];
+      const filterExpr = step?.filterExpr;
+      if (filterExpr?.primary.type === XPathNodeType.ParenthesizedExpr) {
+        if (filterExpr.primary.expr?.expressions.length !== 1) return undefined;
+        layers.push({
+          predicates: [...step.predicates, ...filterExpr.predicates],
+          trailingSteps: current.steps.slice(1),
+        });
+        current = filterExpr.primary.expr.expressions[0];
+        continue;
+      }
+      return { path: current, isAbsolute, layers };
+    }
+    return undefined;
+  }
+
+  private static extractNestedParenthesizedFilterExpr(
+    primary: ParenthesizedExprNode,
+    predicates: PredicateNode[],
+  ): FilterExprNode | undefined {
+    if (primary.expr?.expressions.length === 1 && primary.expr.expressions[0].type === XPathNodeType.PathExpr) {
+      const innerPath = primary.expr.expressions[0];
+      if (innerPath.steps.length === 1 && innerPath.steps[0].filterExpr) {
+        predicates.push(...innerPath.steps[0].predicates);
+        return innerPath.steps[0].filterExpr;
+      }
+    }
+    return undefined;
+  }
+
+  private static extractLeadingVarRef(
+    step: StepExprNode,
+  ): { varRef: VarRefNode; predicates: PredicateNode[] } | undefined {
+    let filterExpr = step.filterExpr;
+    const predicates: PredicateNode[] = [...step.predicates];
+    while (filterExpr) {
+      predicates.push(...filterExpr.predicates);
+      if (filterExpr.primary.type === XPathNodeType.VarRef) {
+        return { varRef: filterExpr.primary, predicates };
+      }
+      if (filterExpr.primary.type === XPathNodeType.ParenthesizedExpr) {
+        const nextFilterExpr = XPathService.extractNestedParenthesizedFilterExpr(filterExpr.primary, predicates);
+        if (nextFilterExpr) {
+          filterExpr = nextFilterExpr;
+          continue;
+        }
+      }
+      break;
+    }
+    return undefined;
+  }
+
+  /**
+   * Whether `step`, taken alone, denotes a reference to a range variable — a bare `$i` or a predicated
+   * `($i)[1]` — as opposed to any other filterExpr-based step: a function call (`string(.)`), a parenthesized
+   * expression that isn't itself a variable, or a context item. Exposed for
+   * {@link CopyOfPlacementService.resolvePathField}, which resolves a trailing step in isolation via
+   * {@link extractPathExpression} and must reject a step that isn't really a variable reference before
+   * treating the resolved path as the identity of the node the copy-of returns: `extractPathExpression` itself
+   * correctly resolves other parenthesized content, e.g. a nested path, which is right for every other caller
+   * but would otherwise make `(/ns0:Order/ShipTo/string(.))` — an atomic result — look like it names `ShipTo`.
+   */
+  static isVariableReferenceStep(step: StepExprNode): boolean {
+    return !!XPathService.extractLeadingVarRef(step);
+  }
+
+  /**
+   * Resolves the fully-unwrapped base of {@link unwrapParenthesizedPath}'s result and re-attaches its
+   * layers, innermost first: each layer's own predicates land on the last segment resolved so far, then
+   * its trailing steps are appended, before the next (more outer) layer's predicates are considered. This
+   * keeps a predicate on the segment its own parenthesized primary resolves to, e.g. `person` on the
+   * second `fn:map` in `(/fn:map/fn:map)[@key='person']/fn:string`, rather than on whatever the last
+   * segment happens to be once every layer's steps are appended. When `isAbsolute` is set but `inExpr`
+   * itself isn't (e.g. the unwrapped `A` of `/(A)/Item`), `contextPath` is ignored for the base: the
+   * outer `/` already pins it to the document root regardless of what a caller supplied.
+   */
+  private static resolveUnwrappedPath(
+    unwrapped: {
+      path: PathExprNode;
+      isAbsolute: boolean;
+      layers: { predicates: PredicateNode[]; trailingSteps: StepExprNode[] }[];
+    },
+    contextPath: PathExpression | undefined,
+    visited: Set<ForBinding>,
+  ): PathExpression | undefined {
+    const { path: inExpr, isAbsolute, layers } = unwrapped;
+    if (XPathService.shouldSkipPath(inExpr)) return undefined;
+
+    const effectiveInExpr = isAbsolute && !inExpr.isAbsolute ? { ...inExpr, isAbsolute: true } : inExpr;
+    const baseResolved = XPathService.extractPathExpressionInternal(effectiveInExpr, contextPath, visited);
+    if (!baseResolved) return undefined;
+
+    const answer = new PathExpression();
+    answer.isRelative = baseResolved.isRelative;
+    answer.documentReferenceName = baseResolved.documentReferenceName;
+    answer.contextPath = baseResolved.contextPath;
+    answer.pathSegments = [...baseResolved.pathSegments];
+
+    for (let i = layers.length - 1; i >= 0; i--) {
+      if (!XPathService.attachPredicatesToLastSegment(answer, layers[i].predicates)) return undefined;
+      XPathService.addSegmentsFromSteps(answer, layers[i].trailingSteps, 0);
+    }
+    return answer;
+  }
+
+  /**
+   * Attaches `predicates` to the last segment of `answer`, in place. Returns `false` (attaching nothing)
+   * only when there are predicates to attach but no segment to attach them to, e.g. `$doc` in
+   * `for $i in $doc return $i[@key='name']/child`, where `$doc` resolves to a zero-segment reference:
+   * silently dropping the predicate there would under-filter the result instead of correctly reporting
+   * that the whole expression names no field path.
+   */
+  /**
+   * Whether the last step {@link resolveUnwrappedPath} would resolve for `unwrapped` is an atomic one
+   * ({@link isAtomicStep}) — the step that decides what the whole expression returns, as opposed to what it
+   * reads along the way. Found by walking the layers in the order their trailing steps are appended
+   * (innermost first, so the outermost layer's own trailing steps land last) and falling back to the
+   * unwrapped base when no layer contributes a step of its own: `for $i in /A/ShipTo/string(.)` and
+   * `for $i in (/A)/string(.)` both bind `$i` to a string, however faithfully `ShipTo` and `/A` are
+   * resolved on the way there.
+   */
+  private static endsInAtomicStep(unwrapped: {
+    path: PathExprNode;
+    layers: { predicates: PredicateNode[]; trailingSteps: StepExprNode[] }[];
+  }): boolean {
+    for (const layer of unwrapped.layers) {
+      if (layer.trailingSteps.length > 0) {
+        return XPathService.isAtomicStep(layer.trailingSteps[layer.trailingSteps.length - 1]);
+      }
+    }
+    const baseSteps = unwrapped.path.steps;
+    return baseSteps.length > 0 && XPathService.isAtomicStep(baseSteps[baseSteps.length - 1]);
+  }
+
+  private static attachPredicatesToLastSegment(answer: PathExpression, predicates: PredicateNode[]): boolean {
+    if (predicates.length === 0) return true;
+    if (answer.pathSegments.length === 0) return false;
+    const lastIndex = answer.pathSegments.length - 1;
+    const lastSegment = answer.pathSegments[lastIndex];
+    const extraPreds = predicates.map((p) => XPathService.extractPredicate(p));
+    answer.pathSegments[lastIndex] = new PathSegment(lastSegment.name, lastSegment.isAttribute, lastSegment.prefix, [
+      ...lastSegment.predicates,
+      ...extraPreds,
+    ]);
+    return true;
+  }
+
+  /**
+   * The contextPath a relative reference at `node`'s own lexical position should be read against:
+   * `fallbackContextPath` when nothing encloses `node` in a path step of its own (e.g. a top-level `for`
+   * binding), the resolved path of the steps preceding the nearest enclosing parenthesized step otherwise,
+   * e.g. `/A` for the `Item` binding in `/A/(for $i in Item return $i/Title)`. The path-extraction
+   * counterpart of {@link getContextBeforeNode}: a binding's own `inExpr` depends on where its `for` keyword
+   * is written, not on `contextPath` as supplied to whatever triggered the resolution.
+   */
+  private static getContextPathBeforeNode(
+    node: XPathNode,
+    fallbackContextPath: PathExpression | undefined,
+    visited: Set<ForBinding>,
+  ): PathExpression | undefined {
+    let current = node;
+    while (current.parent) {
+      const parent = current.parent;
+      if (parent.type === XPathNodeType.FilterExpr) {
+        const stepNode = parent.parent as StepExprNode;
+        const pathNode = stepNode.parent as PathExprNode;
+        const index = pathNode.steps.indexOf(stepNode);
+        const outerContext = XPathService.getContextPathBeforeNode(pathNode, fallbackContextPath, visited);
+        const prefix: PathExprNode = {
+          type: XPathNodeType.PathExpr,
+          range: pathNode.range,
+          isAbsolute: pathNode.isAbsolute,
+          isDoubleSlash: pathNode.isDoubleSlash,
+          steps: pathNode.steps.slice(0, index),
+        };
+        return XPathService.extractPathExpressionInternal(prefix, outerContext, visited);
+      }
+      current = parent;
+    }
+    return fallbackContextPath;
+  }
+
+  private static handleRangeVariablePath(
+    pathNode: PathExprNode,
+    binding: ForBinding,
+    contextPath?: PathExpression,
+    visited = new Set<ForBinding>(),
+    varPredicates: PredicateNode[] = [],
+  ): PathExpression | undefined {
+    if (visited.has(binding)) return undefined;
+    visited.add(binding);
+    // `visited` is an active recursion stack, not a once-ever-seen set: a binding referenced twice in
+    // sequence (e.g. `$a` resolved once for `$b`'s own `inExpr`, then again for the outer `$a/Item` path) is
+    // two independent resolutions, not a cycle, so the binding is released in `finally` once this call —
+    // the only one actually on the stack for it — completes, including on every early return above.
+    try {
+      const unwrapped = XPathService.unwrapParenthesizedPath(binding.inExpr);
+      if (!unwrapped) return undefined;
+      if (XPathService.endsInAtomicStep(unwrapped)) return undefined;
+
+      const owningForExpr = binding.variable.parent as ForExprNode;
+      const bindingContext = XPathService.getContextPathBeforeNode(owningForExpr, contextPath, visited);
+      const answer = XPathService.resolveUnwrappedPath(unwrapped, bindingContext, visited);
+      if (!answer) return undefined;
+      if (!XPathService.attachPredicatesToLastSegment(answer, varPredicates)) return undefined;
+
+      XPathService.addSegmentsFromSteps(answer, pathNode.steps, 1);
+      return answer;
+    } finally {
+      visited.delete(binding);
+    }
+  }
+
+  /**
+   * Resolves `pathNode` to a {@link PathExpression}, following a leading range-variable reference through its
+   * `for` binding. Takes an already-parsed node directly, unlike {@link extractOutputFieldPaths} and
+   * {@link extractReferencedFieldPaths}, which parse a string; use this when the caller already holds a node,
+   * e.g. one produced by {@link XPathUtil.getResultExpressions}.
+   * @param pathNode - the path to resolve
+   * @param contextPath - the path a relative `pathNode` is read against
+   */
+  static extractPathExpression(pathNode: PathExprNode, contextPath?: PathExpression): PathExpression | undefined {
+    return XPathService.extractPathExpressionInternal(pathNode, contextPath, new Set<ForBinding>());
+  }
+
+  private static extractLeadingVarRefPath(
+    pathNode: PathExprNode,
+    leadingVar: { varRef: VarRefNode; predicates: PredicateNode[] },
+    contextPath?: PathExpression,
+    visited = new Set<ForBinding>(),
+  ): PathExpression | undefined {
+    const { varRef: varRefNode, predicates: varPredicates } = leadingVar;
+    const binding = XPathService.resolveRangeVariableBinding(varRefNode);
+    if (binding) {
+      return XPathService.handleRangeVariablePath(pathNode, binding, contextPath, visited, varPredicates);
+    }
+    const varRef = varRefNode.prefix ? `${varRefNode.prefix}:${varRefNode.localName}` : varRefNode.localName;
+    return XPathService.handleVarRefPath(pathNode, varRef);
+  }
+
+  /**
+   * Resolves a path whose first step is a parenthesized primary that isn't a (possibly nested) range
+   * variable reference — {@link extractLeadingVarRef} already tried that and found none — e.g. the `(/A)`
+   * in `(/A)/Item`. Unwrapped the same way a `for` binding's own `inExpr` is, so an absolute path kept in
+   * parentheses is reported as the absolute path it names, rather than as a spurious path read relative to
+   * `contextPath` once the wrapping parentheses make the leading step contribute no segment of its own.
+   *
+   * A base that names no field of its own is where this parts company with a binding, which is why
+   * {@link resolveUnwrappedPath}'s own `undefined` is not simply passed on: for a binding, an `inExpr` that
+   * yields atomic values means the variable names no node at all, but here the base is only the head of a
+   * longer path, and the steps after it still name fields read from the ambient context — `(current())/Item`
+   * is the `Item` children of the current node, exactly as the plain per-step resolution has always read it.
+   */
+  private static extractParenthesizedLeadingPath(
+    pathNode: PathExprNode,
+    contextPath?: PathExpression,
+    visited = new Set<ForBinding>(),
+  ): PathExpression | undefined {
+    const unwrapped = XPathService.unwrapParenthesizedPath(pathNode);
+    if (!unwrapped) return undefined;
+    if (XPathService.namesNoFieldOfItsOwn(unwrapped.path)) {
+      return XPathService.handleSimplePath(pathNode, !pathNode.isAbsolute, contextPath);
+    }
+    return XPathService.resolveUnwrappedPath(unwrapped, contextPath, visited);
+  }
+
+  private static extractPathExpressionInternal(
+    pathNode: PathExprNode,
+    contextPath?: PathExpression,
+    visited = new Set<ForBinding>(),
+  ): PathExpression | undefined {
     const isRelative = !pathNode.isAbsolute;
 
     if (pathNode.steps.length === 0) {
       return XPathService.handleEmptyPath(isRelative, contextPath);
     }
 
+    // Checked before any other dispatch, including a leading range-variable or parenthesized step: whatever
+    // the rest of `pathNode` looks like, a trailing range-variable reference alone decides what the whole
+    // path names, e.g. the `$i` in `$a/Item/$i` or `(/A)/($i)` — see `trailingVarRefStep`.
+    const trailingVar = XPathService.trailingVarRefStep(pathNode);
+    if (trailingVar) {
+      return XPathService.extractTrailingVarRefPath(pathNode, trailingVar, contextPath, visited);
+    }
+
     const firstStep = pathNode.steps[0];
-    if (!firstStep.filterExpr) {
+    const filterExpr = firstStep.filterExpr;
+    if (!filterExpr) {
       return XPathService.handleSimplePath(pathNode, isRelative, contextPath);
     }
 
-    const varRef = XPathService.extractVarRefFromFilterExpr(firstStep.filterExpr);
-    if (varRef) {
-      return XPathService.handleVarRefPath(pathNode, varRef);
+    const leadingVar = XPathService.extractLeadingVarRef(firstStep);
+    if (leadingVar) {
+      return XPathService.extractLeadingVarRefPath(pathNode, leadingVar, contextPath, visited);
     }
 
-    const isContextItem = firstStep.filterExpr.primary.type === XPathNodeType.ContextItemExpr;
+    if (filterExpr.primary.type === XPathNodeType.ParenthesizedExpr) {
+      return XPathService.extractParenthesizedLeadingPath(pathNode, contextPath, visited);
+    }
+
+    const isContextItem = filterExpr.primary.type === XPathNodeType.ContextItemExpr;
     if (isContextItem) {
       return XPathService.handleContextItemPath(pathNode, isRelative, contextPath);
     }
 
-    const isFunctionCall = firstStep.filterExpr.primary.type === XPathNodeType.FunctionCall;
+    const isFunctionCall = filterExpr.primary.type === XPathNodeType.FunctionCall;
     if (isFunctionCall && pathNode.steps.length > 1) {
       return XPathService.handleSimplePath(pathNode, isRelative, contextPath, 1);
     }
@@ -549,7 +1167,7 @@ export class XPathService {
    */
   private static extractOperand(operand: ExprSingleNode): PathExpression | string {
     if ('steps' in operand) {
-      return XPathService.extractPathExpression(operand);
+      return XPathService.extractPathExpression(operand) ?? '';
     }
 
     if (operand.type === XPathNodeType.Literal) {
