@@ -9,6 +9,7 @@ import {
   addEditorDevServerUser,
   getOrStartEditorDevServer,
   removeEditorDevServerUser,
+  startListeningOrClose,
 } from './editor-dev-server.mjs';
 import {
   EDITOR_ASSETS_DIR,
@@ -72,11 +73,9 @@ export function kaotoEditorPagePlugin() {
        */
       let unavailableReason;
       try {
-        await getOrStartEditorDevServer(async () => {
-          const editorServer = await createServer({ root: uiRoot, mode: 'dev' });
-          await editorServer.listen();
-          return editorServer;
-        });
+        await getOrStartEditorDevServer(() =>
+          startListeningOrClose(() => createServer({ root: uiRoot, mode: 'dev' })),
+        );
         server.config.logger.info(`  ➜  Kaoto editor page: ${base}${EDITOR_PAGE_FILE} (editor from ${devOrigin})`);
       } catch (error) {
         unavailableReason = error instanceof Error ? error.message : String(error);
