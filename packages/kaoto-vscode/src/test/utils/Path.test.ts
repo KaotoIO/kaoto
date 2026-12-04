@@ -17,7 +17,7 @@ import { expect } from 'chai';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { expandPath, isInsideDirectory, resolvePaths } from '../../utils/Path';
+import { expandPath, isInsideDirectory, resolvePaths, resolvePathsForFile } from '../../utils/Path';
 
 suite('Path', () => {
 	suite('expandPath', () => {
@@ -81,6 +81,21 @@ suite('Path', () => {
 		test('takes the first workspace folder when none contains cwd', () => {
 			expect([...resolvePaths(['${workspaceFolder}/kamelets'], path.join(path.sep, 'tmp', 'camel'))]).to.deep.equal([
 				path.join(app.uri.fsPath, 'kamelets'),
+			]);
+		});
+	});
+
+	suite('resolvePathsForFile', () => {
+		test('resolves the paths against the folder of the file, as file URIs', () => {
+			const routes = path.resolve(path.sep, 'workspace', 'routes');
+			const opt = path.resolve(path.sep, 'opt', 'kamelets');
+
+			expect(
+				resolvePathsForFile(['./kamelets', '../shared', opt], vscode.Uri.file(path.join(routes, 'route.camel.yaml'))).map((uri) => uri.toString()),
+			).to.deep.equal([
+				vscode.Uri.file(path.join(routes, 'kamelets')).toString(),
+				vscode.Uri.file(path.resolve(routes, '..', 'shared')).toString(),
+				vscode.Uri.file(opt).toString(),
 			]);
 		});
 	});

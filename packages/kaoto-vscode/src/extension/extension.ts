@@ -19,10 +19,9 @@ import { VIEW_HELP } from '../constants';
 import { KaotoOutputChannel } from './KaotoOutputChannel';
 import { PortManager } from '../services/PortManager';
 import { CamelExecutorFactory } from '../executors/CamelExecutorFactory';
-import path from 'path'; // NOSONAR: desktop path resolution
 import { StepUpdateAction } from '@kaoto/kaoto/models';
 import { findClasspathRoot } from '../utils/ClasspathRootFinder';
-import { resolvePaths } from '../utils/Path';
+import { resolvePathsForFile } from '../utils/Path';
 import { MavenRuntimeDetector } from '../services/MavenRuntimeDetector';
 import { StepsOnSaveManager } from '../services/StepsOnSaveManager';
 import { getEnvironmentSuggestions } from '../services/SuggestionRegistry';
@@ -61,8 +60,7 @@ export async function activate(context: vscode.ExtensionContext) {
 			return KaotoCatalogService.getInstance().getSelectedCatalog(uri);
 		},
 		findClasspathRoot: (uri) => vscode.Uri.file(findClasspathRoot(uri)),
-		resolveKameletDirectories: (directories, uri) =>
-			[...resolvePaths(directories, path.dirname(uri.fsPath))].map((directory) => vscode.Uri.file(directory)),
+		resolveKameletDirectories: resolvePathsForFile,
 		getEnvironmentSuggestions: (word) => getEnvironmentSuggestions(word, process.env),
 		getRuntimeInfoFromMavenContext: (uri) => MavenRuntimeDetector.getRuntimeInfoFromMavenContext(uri.fsPath),
 		onStepUpdated: (uri, action, stepType, stepName) => {
