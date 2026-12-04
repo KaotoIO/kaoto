@@ -29,7 +29,7 @@ import {
 } from 'react';
 
 import { CatalogModalContext } from '../../../dynamic-catalog/catalog-modal.provider';
-import { useLocalStorage, useSelectedNodePanIntoView, useSelectedVizNode } from '../../../hooks';
+import { useKeepCenterOnResize, useLocalStorage, useSelectedNodePanIntoView, useSelectedVizNode } from '../../../hooks';
 import { useArrowKeyNavigation } from '../../../hooks/use-arrow-key-navigation.hook';
 import { LocalStorageKeys } from '../../../models';
 import { CanvasLayoutDirection } from '../../../models/settings/settings.model';
@@ -80,6 +80,12 @@ const findCanvasNode = (nodeId: string): SVGGElement | null => {
   return document.querySelector<SVGGElement>(
     `${wrapper} > g.custom-node, ${wrapper} > g.placeholder-node, ${wrapper} > g.custom-group`,
   );
+};
+
+/** Size of the whole main canvas (toolbar, graph and side bar), which only changes when its container is resized */
+const getCanvasMainSize = () => {
+  const canvas = document.getElementById(CanvasDefaults.CANVAS_MAIN_ID);
+  return canvas ? { width: canvas.clientWidth, height: canvas.clientHeight } : undefined;
 };
 
 export const Canvas: FunctionComponent<PropsWithChildren<CanvasProps>> = ({
@@ -203,6 +209,7 @@ export const Canvas: FunctionComponent<PropsWithChildren<CanvasProps>> = ({
   }, [controller, nodes, edges, isModelResolving, applyCollapseOnUpdate]);
 
   useSelectedNodePanIntoView(selectedIds);
+  useKeepCenterOnResize(selectedIds, getCanvasMainSize);
 
   const controlButtons = useMemo(() => {
     const customButtons: TopologyControlButton[] = [];

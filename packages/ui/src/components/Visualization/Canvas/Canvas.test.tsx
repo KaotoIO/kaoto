@@ -2,6 +2,7 @@ import catalogLibrary from '@kaoto/camel-catalog/index.json';
 import { CatalogLibrary } from '@kaoto/camel-catalog/types';
 import {
   action,
+  Dimensions,
   isNode,
   Point,
   SELECTION_EVENT,
@@ -247,6 +248,63 @@ describe('Canvas', () => {
     // Focus should now be on the canvas container (id=canvas-main)
     const canvasEl = container.querySelector('[id="canvas-main"]');
     expect(canvasEl).toHaveFocus();
+  });
+
+  describe('keeping the graph in view on resize', () => {
+    /** Renders the canvas with a measurable `#canvas-main` (jsdom lays nothing out) and a sized graph at (100, 50) */
+    async function renderSizedCanvas() {
+      const result = await renderCanvas();
+      const graph = result.controller.getGraph();
+
+      const canvasSize = { width: 1100, height: 900 };
+      const canvasMain = document.getElementById(CanvasDefaults.CANVAS_MAIN_ID)!;
+      Object.defineProperty(canvasMain, 'clientWidth', { configurable: true, get: () => canvasSize.width });
+      Object.defineProperty(canvasMain, 'clientHeight', { configurable: true, get: () => canvasSize.height });
+
+      const setGraphSize = (width: number, height: number) => {
+        act(
+          action(() => {
+            graph.setDimensions(new Dimensions(width, height));
+          }),
+        );
+      };
+
+      setGraphSize(1000, 800);
+      act(
+        action(() => {
+          graph.setPosition(new Point(100, 50));
+        }),
+      );
+
+      return { canvasSize, graph, setGraphSize };
+    }
+
+    it('keeps the graph centered when the whole canvas is resized', async () => {
+      const { canvasSize, graph, setGraphSize } = await renderSizedCanvas();
+
+      canvasSize.width = 700;
+      setGraphSize(600, 800);
+
+      // 100 + (600 - 1000) / 2
+      expect(graph.getPosition()).toEqual(new Point(-100, 50));
+    });
+
+    it('leaves the graph in place when only the graph area changes, e.g. when the side bar opens', async () => {
+      const { graph, setGraphSize } = await renderSizedCanvas();
+
+      setGraphSize(600, 800);
+
+      expect(graph.getPosition()).toEqual(new Point(100, 50));
+    });
+
+    it('keeps the graph centered on every resize when the whole canvas cannot be found', async () => {
+      const { graph, setGraphSize } = await renderSizedCanvas();
+      document.getElementById(CanvasDefaults.CANVAS_MAIN_ID)!.removeAttribute('id');
+
+      setGraphSize(600, 800);
+
+      expect(graph.getPosition()).toEqual(new Point(-100, 50));
+    });
   });
 
   describe('focus return to the last step', () => {
