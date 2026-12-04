@@ -10,6 +10,26 @@ export interface NearestVisiblePortOptions {
 }
 
 /**
+ * Returns the position of a path in document order, as given by `expansionStateArray`.
+ * A path that is not listed itself (e.g. a field below a collapsed or unparsed ancestor)
+ * takes the position of its closest listed ancestor.
+ *
+ * @returns The index in `expansionStateArray`, or -1 when neither the path nor any ancestor is listed
+ */
+function getDocumentOrderIndex(path: string, expansionStateArray: string[]): number {
+  const exactIndex = expansionStateArray.indexOf(path);
+  if (exactIndex >= 0) return exactIndex;
+
+  const nodePath = new NodePath(path);
+  while (nodePath.pathSegments.length > 0) {
+    nodePath.pathSegments = nodePath.pathSegments.slice(0, -1);
+    const ancestorIndex = expansionStateArray.indexOf(nodePath.toString());
+    if (ancestorIndex >= 0) return ancestorIndex;
+  }
+  return -1;
+}
+
+/**
  * Finds the nearest visible connection port for a given node path.
  * If the exact node path doesn't have a connection port (i.e., it's collapsed),
  * walks up the parent hierarchy to find the first ancestor with a registered port.
@@ -65,13 +85,13 @@ export function getNearestVisiblePort(
 
   const firstVisiblePath = nodesConnectionPortsArray.at(0);
   const lastVisiblePath = nodesConnectionPortsArray.at(-1);
-  const pathIndex = expansionStateArray.indexOf(path);
+  const pathIndex = getDocumentOrderIndex(path, expansionStateArray);
 
   if (!firstVisiblePath || !lastVisiblePath || pathIndex < 0) {
     return { connectionTarget: 'edge', position: nodesConnectionPorts.edges.bottom };
   }
 
-  if (pathIndex < expansionStateArray.indexOf(firstVisiblePath)) {
+  if (pathIndex <= getDocumentOrderIndex(firstVisiblePath, expansionStateArray)) {
     return { connectionTarget: 'edge', position: nodesConnectionPorts.edges.top ?? nodesConnectionPorts.edges.bottom };
   }
 
