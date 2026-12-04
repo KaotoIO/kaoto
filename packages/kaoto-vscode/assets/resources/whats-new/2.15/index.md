@@ -99,14 +99,26 @@ The **New File...** menu of the Integrations view now creates Camel routes (YAML
 
 - **Output validation**: tick **Validate output** on a DataMapper step, and Kaoto adds a validator to the step that checks the transformed message against the target XML schema at runtime. The option is in the step's properties and in the DataMapper settings, and it turns on by itself the first time you attach a target schema. Validation against JSON schemas will follow
 - **Namespace prefixes**: the prefixes declared in your XSLT now win over the ones from the metadata and the schemas, a namespace no longer gets duplicate aliases, and you get a warning when an element re-declares a prefix with another namespace
-- **Schemas**: `xs:redefine` is supported, types are looked up from the entry schema across several schema files, a duplicate `targetNamespace` is reported, and JSON schema `$ref` references across files are resolved
-- **Optional guards**: the `xsl:if` that Kaoto adds around a mapping between two optional fields is now see-through. It is hidden in the target tree, and the field's **Opt** badge shows it instead
+- **Improved XML schema support**: schemas that use `xs:redefine` now load, and the redefined types, groups and attribute groups show up in the document tree. Before, they were silently ignored. Types are looked up from the entry schema first across several schema files, a duplicate `targetNamespace` is reported, and JSON schema `$ref` references across files are resolved. The schema order of the generated XSLT is also more robust: `xsl:copy-of` and choice members are placed where the target schema declares them, and attributes copied with `xsl:copy-of` are written before child elements, so the output keeps validating against the schema
+- **Optional-to-optional mappings stay simple**: the `xsl:if` that Kaoto adds between two optional fields is now hidden. The mapping looks like a plain 1-to-1 line and the field's **Opt** badge shows it is guarded; hover the badge to see the condition. **Remove optional guard** in the field menu writes the field always, and editing the XPath into anything else shows the `if` again
 - **XPath editor**: new **Hide all variables** and **Hide all parameters** actions
 - The field popover shows both the **own and the effective occurrences** of a field
 - **Export**: exporting a route to a Quarkus or Spring Boot project now also copies the DataMapper's `.kaoto` metadata, XSLT and schema files
 
 <p align="center">
     <img src="./datamapper-output-validation.png" alt="A DataMapper step with Validate output ticked in its properties, and the validator that Kaoto added to the step in the route source" width="75%">
+</p>
+
+<p align="center">
+    <img src="./datamapper-optional-guard.png" alt="A DataMapper mapping between two optional fields drawn as a plain mapping, with the hover text of the Opt badge explaining the hidden guard and the field menu offering Remove optional guard" width="60%">
+</p>
+
+<p align="center">
+    <img src="./datamapper-hide-all.gif" alt="The XPath editor with three variables and four parameters listed. Clicking Hide all variables and then Hide all parameters empties the list" width="75%">
+</p>
+
+<p align="center">
+    <img src="./datamapper-field-details.png" alt="The field details popover of a field in a repeating choice, showing Min and Max Occurs 1 and 1, and Effective Min and Max Occurs 0 and unbounded" width="60%">
 </p>
 
 ---
