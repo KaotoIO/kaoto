@@ -4,6 +4,7 @@ import {
   EDITOR_ASSETS_DIR,
   EDITOR_PAGE_FILE,
   getDevEditorPageCsp,
+  getEditorPageUnavailableHtml,
   getEditorPageUrls,
   getFilledEditorPage,
   getProductionEditorPageCsp,
@@ -91,6 +92,19 @@ describe('getFilledEditorPage', () => {
     expect(page).toContain(`src="/kaoto/${EDITOR_ASSETS_DIR}/KaotoEditor.js"`);
     expect(page).toContain(`href="/kaoto/${EDITOR_ASSETS_DIR}/KaotoEditor.css"`);
     expect(page).toContain(`src="/kaoto/${EDITOR_ASSETS_DIR}/kaoto-host-shim.js"`);
+  });
+
+  it('says why the page is unavailable when the editor dev server could not start', () => {
+    const html = getEditorPageUnavailableHtml('Port 5274 is already in use');
+
+    expect(html).toContain('Port 5274 is already in use');
+  });
+
+  it('escapes the reason, which comes from an error message', () => {
+    const html = getEditorPageUnavailableHtml('<script>alert(1)</script>');
+
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;script&gt;');
   });
 
   it('is written next to the bundle directory, not inside it', () => {

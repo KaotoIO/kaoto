@@ -2,7 +2,7 @@
 // The source rather than `@kaoto/kaoto/webview-html`: Vite leaves a bare specifier for Node to resolve when it loads
 // this config, and Node resolves it to `packages/ui/lib`, which only exists after `build:lib`. A relative path is
 // bundled with the config instead, as the plugins this config imports from `packages/ui/scripts` are.
-import { fillDevWebviewHtml, fillWebviewHtml } from '../../ui/src/webview/webview-html.ts';
+import { escapeAttribute, fillDevWebviewHtml, fillWebviewHtml } from '../../ui/src/webview/webview-html.ts';
 
 /** Where the editor bundle and the host shim are served, below the base URL of the app */
 export const EDITOR_ASSETS_DIR = 'kaoto-editor';
@@ -104,6 +104,28 @@ export function getFilledEditorPage(template, base) {
     stylesheet: urls.stylesheet,
     script: urls.script,
   });
+}
+
+/**
+ * The page shown in development when the editor dev server could not be started, for example because another process
+ * holds its port. It replaces the editor rather than the app: the rest of kaoto-web keeps working.
+ *
+ * @param {string} reason - why the editor dev server is not there, taken from the error it failed with
+ */
+export function getEditorPageUnavailableHtml(reason) {
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Kaoto editor unavailable</title>
+  </head>
+  <body>
+    <h1>The Kaoto editor is not available</h1>
+    <p>Its development server could not be started: ${escapeAttribute(reason)}</p>
+    <p>The rest of kaoto-web is unaffected. Free the port and reload this page.</p>
+  </body>
+</html>
+`;
 }
 
 /**

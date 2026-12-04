@@ -6,8 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
 import {
+  addEditorDevServerUser,
+  getOrStartEditorDevServer,
+  removeEditorDevServerUser,
+} from './editor-dev-server.mjs';
+import {
   EDITOR_ASSETS_DIR,
   EDITOR_PAGE_FILE,
+  getEditorPageUnavailableHtml,
   getFilledDevEditorPage,
   getFilledEditorPage,
 } from './editor-page.mjs';
@@ -53,12 +59,31 @@ export function kaotoEditorPagePlugin() {
       process.env['KAOTO_DEV_URL'] = devUrl;
       const devOrigin = new URL(devUrl).origin;
 
-      const editorServer = await createServer({ root: uiRoot, mode: 'dev' });
-      await editorServer.listen();
-      server.config.logger.info(`  ➜  Kaoto editor page: ${base}${EDITOR_PAGE_FILE} (editor from ${devOrigin})`);
+      // Counted before the editor server is started and dropped when this Vite server closes. A restart counts the
+      // replacement before it drops the one it replaces, so the editor server survives it and is closed on shutdown.
+      addEditorDevServerUser();
       server.httpServer?.once('close', () => {
-        void editorServer.close();
+        void removeEditorDevServerUser();
       });
+
+      /**
+       * Why the editor is not there, if it could not be started; the page says so instead of the dev server failing
+       * @type {string | undefined}
+       */
+      let unavailableReason;
+      try {
+        await getOrStartEditorDevServer(async () => {
+          const editorServer = await createServer({ root: uiRoot, mode: 'dev' });
+          await editorServer.listen();
+          return editorServer;
+        });
+        server.config.logger.info(`  ➜  Kaoto editor page: ${base}${EDITOR_PAGE_FILE} (editor from ${devOrigin})`);
+      } catch (error) {
+        unavailableReason = error instanceof Error ? error.message : String(error);
+        server.config.logger.warn(
+          `  ➜  Kaoto editor page unavailable: ${unavailableReason}. The rest of kaoto-web is unaffected.`,
+        );
+      }
 
       const pagePath = `${base}${EDITOR_PAGE_FILE}`;
       const shimPath = `${base}${EDITOR_ASSETS_DIR}/kaoto-host-shim.js`;
@@ -77,6 +102,13 @@ export function kaotoEditorPagePlugin() {
 
         if (path !== pagePath) {
           next();
+          return;
+        }
+
+        if (unavailableReason !== undefined) {
+          response.statusCode = 503;
+          response.setHeader('Content-Type', 'text/html');
+          response.end(getEditorPageUnavailableHtml(unavailableReason));
           return;
         }
 
