@@ -15,6 +15,7 @@ const SERVER_KEY = '__kaotoWebEditorDevServer';
 const USERS_KEY = '__kaotoWebEditorDevServerUsers';
 
 /** @typedef {{ close: () => Promise<unknown> }} EditorDevServer */
+/** @typedef {EditorDevServer & { listen: () => Promise<unknown> }} StartableEditorDevServer */
 /** @typedef {Record<string, unknown>} Scope */
 
 /** @type {Scope} */
@@ -44,6 +45,28 @@ export async function getOrStartEditorDevServer(startServer, scope = defaultScop
     return server;
   } catch (error) {
     delete scope[SERVER_KEY];
+    throw error;
+  }
+}
+
+/**
+ * A server that listens, or nothing left behind.
+ *
+ * A Vite server starts watching files as it begins to listen, before it binds the port, so one that fails to listen
+ * is still watching. Nothing else can close it, since it is never handed out, so it is closed here.
+ *
+ * @template {StartableEditorDevServer} T
+ * @param {() => Promise<T>} createEditorServer
+ * @returns {Promise<T>}
+ */
+export async function startListeningOrClose(createEditorServer) {
+  const server = await createEditorServer();
+  try {
+    await server.listen();
+    return server;
+  } catch (error) {
+    // Closing is best effort: the caller needs to hear why the server did not start, not why it did not close
+    await server.close().catch(() => {});
     throw error;
   }
 }

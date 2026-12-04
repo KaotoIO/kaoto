@@ -100,6 +100,12 @@ describe('getFilledEditorPage', () => {
     expect(html).toContain('Port 5274 is already in use');
   });
 
+  it('asks for a restart, since the page reports the start it was served by', () => {
+    const html = getEditorPageUnavailableHtml('Port 5274 is already in use');
+
+    expect(html).toContain('restart kaoto-web');
+  });
+
   it('escapes the reason, which comes from an error message', () => {
     const html = getEditorPageUnavailableHtml('<script>alert(1)</script>');
 

@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { addEditorDevServerUser, getOrStartEditorDevServer, removeEditorDevServerUser } from './editor-dev-server.mjs';
+import {
+  addEditorDevServerUser,
+  getOrStartEditorDevServer,
+  removeEditorDevServerUser,
+  startListeningOrClose,
+} from './editor-dev-server.mjs';
 
 /** Stands in for `globalThis`, which keeps the server across a Vite restart */
 const createScope = () => ({}) as Record<string, unknown>;
@@ -60,6 +65,34 @@ describe('getOrStartEditorDevServer', () => {
 
     await expect(getOrStartEditorDevServer(startServer, scope)).resolves.toBe(server);
     expect(startServer).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('startListeningOrClose', () => {
+  it('returns the server once it listens', async () => {
+    const server = { ...createServerStub(), listen: vi.fn(() => Promise.resolve()) };
+
+    await expect(startListeningOrClose(() => Promise.resolve(server))).resolves.toBe(server);
+    expect(server.close).not.toHaveBeenCalled();
+  });
+
+  it('closes the server it could not start, which already watches files by then', async () => {
+    const server = {
+      close: vi.fn(() => Promise.resolve()),
+      listen: vi.fn(() => Promise.reject(new Error('Port 5274 is already in use'))),
+    };
+
+    await expect(startListeningOrClose(() => Promise.resolve(server))).rejects.toThrow('Port 5274 is already in use');
+    expect(server.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports why the server did not start even when closing it fails too', async () => {
+    const server = {
+      close: vi.fn(() => Promise.reject(new Error('could not close'))),
+      listen: vi.fn(() => Promise.reject(new Error('Port 5274 is already in use'))),
+    };
+
+    await expect(startListeningOrClose(() => Promise.resolve(server))).rejects.toThrow('Port 5274 is already in use');
   });
 });
 

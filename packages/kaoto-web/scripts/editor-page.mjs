@@ -122,7 +122,8 @@ export function getEditorPageUnavailableHtml(reason) {
   <body>
     <h1>The Kaoto editor is not available</h1>
     <p>Its development server could not be started: ${escapeAttribute(reason)}</p>
-    <p>The rest of kaoto-web is unaffected. Free the port and reload this page.</p>
+    <p>The rest of kaoto-web is unaffected. Free the port and restart kaoto-web: this page keeps reporting the
+    failure of the start it was served by, so reloading it is not enough.</p>
   </body>
 </html>
 `;
