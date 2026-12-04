@@ -247,6 +247,78 @@ describe('getNearestVisiblePort', () => {
     expect(result).toEqual({ connectionTarget: 'edge', position: [0, 50] });
   });
 
+  describe('path not listed in expansionStateArray', () => {
+    const prefix = 'SOURCE_BODY:customer://customer';
+    const buildOptions = (expansionStateArray: string[]): NearestVisiblePortOptions => ({
+      nodesConnectionPorts: {
+        nodes: { [`${prefix}/phone`]: [100, 300] },
+        edges: { top: [0, 50], bottom: [0, 500] },
+      },
+      nodesConnectionPortsArray: [`${prefix}/phone`],
+      expansionState: {},
+      expansionStateArray,
+    });
+
+    it('should return edge top when the closest listed ancestor is above the visible area', () => {
+      const options = buildOptions([`${prefix}/header`, `${prefix}/phone`]);
+
+      const result = getNearestVisiblePort(`${prefix}/header/orderId`, options);
+
+      expect(result).toEqual({ connectionTarget: 'edge', position: [0, 50] });
+    });
+
+    it('should return edge top for a deeply nested path below an ancestor above the visible area', () => {
+      const options = buildOptions([`${prefix}/header`, `${prefix}/phone`]);
+
+      const result = getNearestVisiblePort(`${prefix}/header/details/deep/leaf`, options);
+
+      expect(result).toEqual({ connectionTarget: 'edge', position: [0, 50] });
+    });
+
+    it('should return edge bottom when the closest listed ancestor is below the visible area', () => {
+      const options = buildOptions([`${prefix}/phone`, `${prefix}/footer`]);
+
+      const result = getNearestVisiblePort(`${prefix}/footer/note`, options);
+
+      expect(result).toEqual({ connectionTarget: 'edge', position: [0, 500] });
+    });
+
+    it('should return edge top when the closest listed ancestor is the first visible path', () => {
+      const options = {
+        ...buildOptions([`${prefix}/header`, `${prefix}/phone`]),
+        expansionState: { [`${prefix}/phone`]: true },
+      };
+
+      const result = getNearestVisiblePort(`${prefix}/phone/extension`, options);
+
+      expect(result).toEqual({ connectionTarget: 'edge', position: [0, 50] });
+    });
+
+    it('should return edge top when the first visible path is itself not listed', () => {
+      const options: NearestVisiblePortOptions = {
+        nodesConnectionPorts: {
+          nodes: { [`${prefix}/body/deep/leaf`]: [100, 300] },
+          edges: { top: [0, 50], bottom: [0, 500] },
+        },
+        nodesConnectionPortsArray: [`${prefix}/body/deep/leaf`],
+        expansionState: {},
+        expansionStateArray: [`${prefix}/header`, `${prefix}/body`],
+      };
+
+      const result = getNearestVisiblePort(`${prefix}/header/orderId`, options);
+
+      expect(result).toEqual({ connectionTarget: 'edge', position: [0, 50] });
+    });
+
+    it('should return edge bottom when no ancestor is listed', () => {
+      const options = buildOptions([`${prefix}/header`, `${prefix}/phone`]);
+
+      const result = getNearestVisiblePort(`${prefix}/unknown/leaf`, options);
+
+      expect(result).toEqual({ connectionTarget: 'edge', position: [0, 500] });
+    });
+  });
+
   it('should fall back to sectionAnchorPort for variable when section is hidden (edge markers absent)', () => {
     const options: NearestVisiblePortOptions = {
       nodesConnectionPorts: { nodes: {}, edges: {} },

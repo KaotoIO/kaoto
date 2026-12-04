@@ -192,6 +192,45 @@ describe('useDocumentTreeStore', () => {
     });
   });
 
+  describe('toggleExpansion and expansionStateArray', () => {
+    const P = 'SOURCE_BODY:Body://';
+
+    it('should add a new key right after its ancestor subtree', () => {
+      const documentNodeId = tree.documentNodeId;
+      useDocumentTreeStore.setState({
+        expansionState: { [documentNodeId]: { [`${P}a`]: true, [`${P}a/b`]: true, [`${P}c`]: true } },
+        expansionStateArray: { [documentNodeId]: [`${P}a`, `${P}a/b`, `${P}c`] },
+      });
+
+      useDocumentTreeStore.getState().toggleExpansion(documentNodeId, `${P}a/d`);
+
+      expect(useDocumentTreeStore.getState().expansionStateArray[documentNodeId]).toEqual([
+        `${P}a`,
+        `${P}a/b`,
+        `${P}a/d`,
+        `${P}c`,
+      ]);
+    });
+
+    it('should append a new key without a listed ancestor', () => {
+      useDocumentTreeStore.getState().toggleExpansion('new-doc-id', `${P}x`);
+
+      expect(useDocumentTreeStore.getState().expansionStateArray['new-doc-id']).toEqual([`${P}x`]);
+    });
+
+    it('should keep the order when toggling an existing key', () => {
+      const documentNodeId = tree.documentNodeId;
+      useDocumentTreeStore.setState({
+        expansionState: { [documentNodeId]: { [`${P}a`]: true, [`${P}b`]: true } },
+        expansionStateArray: { [documentNodeId]: [`${P}a`, `${P}b`] },
+      });
+
+      useDocumentTreeStore.getState().toggleExpansion(documentNodeId, `${P}a`);
+
+      expect(useDocumentTreeStore.getState().expansionStateArray[documentNodeId]).toEqual([`${P}a`, `${P}b`]);
+    });
+  });
+
   describe('XPath input focus management', () => {
     it('should request focus for exact mapping node path', () => {
       const mappingNodePath = 'targetBody:Body://fj-map-1255/fj-map-Address-6894/fj-string-City-1404';

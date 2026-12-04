@@ -2,6 +2,8 @@ import { devtools } from 'zustand/middleware';
 import { shallow } from 'zustand/shallow';
 import { createWithEqualityFn } from 'zustand/traditional';
 
+import { NodePath } from '../models/datamapper/nodepath';
+
 /** [NodePath]: expansion state */
 export type TreeExpansionState = Record<string, boolean>;
 export type TreeConnectionPorts = {
@@ -88,6 +90,31 @@ export interface DocumentTreeState {
   setOpenMappingMenuId: (id: string | null) => void;
 }
 
+/**
+ * Returns the keys with `nodePath` added, keeping document order as far as the keys allow. A new key goes after
+ * the last key of its closest listed ancestor's subtree, or at the end when no ancestor is listed.
+ * Existing keys are returned unchanged. The position among siblings is unknown here, so the next
+ * `setTreeExpansion` (which rebuilds the keys in tree order) remains the source of truth.
+ */
+function getKeysWithPathInserted(keys: string[], nodePath: string): string[] {
+  if (keys.includes(nodePath)) return keys;
+
+  const path = new NodePath(nodePath);
+  while (path.pathSegments.length > 0) {
+    path.pathSegments = path.pathSegments.slice(0, -1);
+    const ancestor = path.toString();
+    if (!keys.includes(ancestor)) continue;
+
+    const subtreePrefix = ancestor.endsWith('/') ? ancestor : `${ancestor}/`;
+    const lastSubtreeIndex = keys.reduce(
+      (lastIndex, key, index) => (key === ancestor || key.startsWith(subtreePrefix) ? index : lastIndex),
+      -1,
+    );
+    return [...keys.slice(0, lastSubtreeIndex + 1), nodePath, ...keys.slice(lastSubtreeIndex + 1)];
+  }
+  return [...keys, nodePath];
+}
+
 export const useDocumentTreeStore = createWithEqualityFn<DocumentTreeState>()(
   devtools(
     (set, get) => ({
@@ -125,6 +152,10 @@ export const useDocumentTreeStore = createWithEqualityFn<DocumentTreeState>()(
               ...state.expansionState[documentNodeId],
               [nodePath]: !isExpanded,
             },
+          },
+          expansionStateArray: {
+            ...state.expansionStateArray,
+            [documentNodeId]: getKeysWithPathInserted(state.expansionStateArray[documentNodeId] ?? [], nodePath),
           },
         }));
       },
