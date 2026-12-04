@@ -20,6 +20,7 @@ import { DynamicCatalogRegistry } from '../../../dynamic-catalog';
 import { CatalogKind, ICamelComponentDefinition, ICamelProcessorProperty } from '../../../models';
 import { CamelUriHelper, ParsedParameters } from '../../../utils';
 import { ARRAY_TYPE_NAMES, PROCESSOR_NAMES } from '../utils/xml-utils';
+import { createXmlElement } from './create-xml-element';
 import { ExpressionXmlSerializer } from './expression-xml-serializer';
 
 export type ElementType = { [key: string]: unknown; steps?: ElementType[] };
@@ -67,7 +68,7 @@ export class StepXmlSerializer {
     doc: Document,
     parent?: Element,
   ): Promise<Element> {
-    const element = doc.createElement(elementName);
+    const element = createXmlElement(doc, elementName);
 
     //unidentified might be when a new element is added from the form
     if (!camelElement) return element;
@@ -155,7 +156,7 @@ export class StepXmlSerializer {
       (value as ElementType[]).map(async (v) => {
         let childElement;
         if (isStringList) {
-          childElement = doc.createElement(childName);
+          childElement = createXmlElement(doc, childName);
           childElement.textContent = v as unknown as string;
           return childElement;
         }
@@ -168,7 +169,7 @@ export class StepXmlSerializer {
     if (childName === key) {
       element.append(...children);
     } else {
-      const arrayElement = doc.createElement(key);
+      const arrayElement = createXmlElement(doc, key);
       arrayElement.append(...children);
       element.appendChild(arrayElement);
     }
@@ -312,21 +313,21 @@ export class StepXmlSerializer {
     // compensation/completion may be a string uri or a legacy object-shaped { uri } value.
     const compensationUri = CamelUriHelper.getUriString(saga['compensation']);
     if (!compensationIsAttribute && compensationUri) {
-      const compensationElement = doc.createElement('compensation');
+      const compensationElement = createXmlElement(doc, 'compensation');
       compensationElement.setAttribute('uri', compensationUri);
       sagaElement.appendChild(compensationElement);
     }
 
     const completionUri = CamelUriHelper.getUriString(saga['completion']);
     if (!completionIsAttribute && completionUri) {
-      const completionElement = doc.createElement('completion');
+      const completionElement = createXmlElement(doc, 'completion');
       completionElement.setAttribute('uri', completionUri);
       sagaElement.appendChild(completionElement);
     }
   }
 
   private static serializeTextType(element: Element, key: string, processor: ElementType, doc: Document) {
-    const childElement = doc.createElement(key);
+    const childElement = createXmlElement(doc, key);
     childElement.textContent = processor[key] as string;
     element.appendChild(childElement);
   }

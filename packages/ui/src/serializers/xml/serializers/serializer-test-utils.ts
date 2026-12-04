@@ -25,7 +25,12 @@ export const normalizeXml = (xml: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-export const getDocument = (xmlString = '') => {
+/**
+ * Parsing an empty string yields a parser-error document, whose root sits in Mozilla's error
+ * namespace and lends it to every element created from the document. The default below is a
+ * well-formed document in no namespace, which is what a serializer under test expects to be given.
+ */
+export const getDocument = (xmlString = '<root/>') => {
   const parser = new DOMParser();
   return parser.parseFromString(xmlString, 'text/xml');
 };
