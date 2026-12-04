@@ -1,0 +1,87 @@
+name: Setup WebKit (kaoto)
+description: >
+  Puts Cypress's WebKit browser and Playwright's ffmpeg in place, from the cache when it holds them.
+  Run kaoto-setup-workspace first.
+
+runs:
+  using: composite
+  steps:
+    # Two different playwright-core versions are installed, and every binary this lane needs has to come
+    # from playwright-webkit's own nested copy, not the hoisted one:
+    #  - it supplies the WebKit browser Cypress drives;
+    #  - it also supplies the ffmpeg that records the videos, because WebKit recording goes through
+    #    Playwright rather than Cypress, and Cypress reaches it through this nested copy.
+    # The revisions are what matter. The hoisted playwright-core (from playwright /
+    # @playwright/browser-chromium) tracks a newer release with a different ffmpeg revision, so
+    # installing from it leaves the revision the nested copy looks for missing and every spec fails on
+    # the first newPage().
+    # Pinning matters too: Cypress only works with the playwright-webkit version it pins itself, so the
+    # cache key follows the installed version rather than a range.
+    - name: Find the versions and the browser folder
+      id: webkit
+      shell: bash
+      working-directory: packages/ui-tests
+      # Both packages restrict their "exports" to the entry point and package.json, so the scripts
+      # have to be located from the package folder rather than resolved as subpaths directly.
+      # playwright-core is resolved from playwright-webkit's folder so that the nested copy wins over
+      # the hoisted one. The folders reach node through the environment rather than being spliced into
+      # the script, so nothing is ever interpolated into the command line.
+      run: |
+        webkit_dir=$(node -p "require('path').dirname(require.resolve('playwright-webkit/package.json'))")
+        core_dir=$(WEBKIT_DIR="$webkit_dir" node -p "require('path').dirname(require.resolve('playwright-core/package.json', { paths: [process.env.WEBKIT_DIR] }))")
+        webkit_version=$(node -p "require('playwright-webkit/package.json').version")
+        ffmpeg_version=$(CORE_DIR="$core_dir" node -p "require(process.env.CORE_DIR + '/package.json').version")
+        echo "webkit-version=$webkit_version" >> "$GITHUB_OUTPUT"
+        echo "ffmpeg-version=$ffmpeg_version" >> "$GITHUB_OUTPUT"
+        echo "webkit-install=$webkit_dir/install.js" >> "$GITHUB_OUTPUT"
+        echo "core-cli=$core_dir/cli.js" >> "$GITHUB_OUTPUT"
+        echo "folder=$HOME/.cache/ms-playwright" >> "$GITHUB_OUTPUT"
+
+    # As for node_modules, the nightly's scheduled run installs the binaries without the cache.
+    - name: Restore the WebKit and ffmpeg binaries
+      id: binaries
+      if: github.event_name != 'schedule'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.webkit.outputs.folder }}
+        key: >-
+          playwright-webkit-${{ runner.os }}-${{ runner.arch }}-${{ steps.webkit.outputs.webkit-version }}-ffmpeg-${{ steps.webkit.outputs.ffmpeg-version }}
+
+    # .yarnrc.yml disables build scripts repo-wide, so playwright-webkit's postinstall never runs and
+    # neither binary is downloaded by the install itself.
+    # The script paths reach the shell through the environment rather than through `${{ }}`
+    # interpolation, so nothing is ever spliced into the command line. They are resolved from this
+    # repository's own node_modules and are not attacker-controlled, but interpolating an expression
+    # into a `run:` block is the shape of a script-injection bug and the linters flag it on sight.
+    - name: Install the WebKit browser
+      if: steps.binaries.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: packages/ui-tests
+      env:
+        WEBKIT_INSTALL: ${{ steps.webkit.outputs.webkit-install }}
+      run: node "$WEBKIT_INSTALL"
+
+    - name: Install Playwright's ffmpeg
+      if: steps.binaries.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: packages/ui-tests
+      env:
+        CORE_CLI: ${{ steps.webkit.outputs.core-cli }}
+      run: node "$CORE_CLI" install ffmpeg
+
+    # The cypress/browsers image carries no WebKit, so its shared libraries are missing too. apt-get
+    # needs root, which is why the WebKit job overrides the image user.
+    - name: Install the WebKit system libraries
+      shell: bash
+      working-directory: packages/ui-tests
+      env:
+        CORE_CLI: ${{ steps.webkit.outputs.core-cli }}
+      run: node "$CORE_CLI" install-deps webkit
+
+    # As for node_modules, only pushes to main save the cache.
+    - name: Save the WebKit and ffmpeg binaries
+      if: steps.binaries.outputs.cache-hit != 'true' && github.event_name == 'push'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.webkit.outputs.folder }}
+        key: ${{ steps.binaries.outputs.cache-primary-key }}
