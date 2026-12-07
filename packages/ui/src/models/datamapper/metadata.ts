@@ -15,6 +15,18 @@ export interface IBaseOverride {
    * parseable as XPath expression.
    */
   schemaPath: string;
+
+  /**
+   * Set when this entry could not be restored the last time the document was loaded, and cleared
+   * the moment it is restored again.
+   *
+   * A schema fingerprint asserts that the stored paths were resolved against the recorded files.
+   * That assertion is false for an entry that failed, but true for its neighbours — so the trust
+   * it grants is withheld per entry rather than per document. Without this, one broken entry would
+   * make every other override in the document untrusted on reopen, and a verification that cannot
+   * vouch for them would report perfectly good ones as ambiguous.
+   */
+  unverified?: boolean;
 }
 
 /**
@@ -111,6 +123,22 @@ export interface IDocumentMetadata {
    * Allows substituting an element with another from the same substitution group.
    */
   fieldSubstitutions?: IFieldSubstitution[];
+
+  /**
+   * Fingerprint of the schema files the overrides above were last resolved against, as produced by
+   * {@link computeSchemaFingerprint}.
+   *
+   * Lets document loading tell an untouched schema — where a stored `schemaPath` is still provably
+   * the field it was recorded for — from an edited one, where every match has to be re-verified
+   * before an override is applied to it.
+   *
+   * Absent on documents saved before this field existed, and absent again whenever a save follows
+   * a restoration that left something unapplied. Both mean the same thing: nothing vouches for
+   * these paths, so they are verified rather than trusted. That is stricter than the pre-fingerprint
+   * behaviour, and an override the verification cannot vouch for is reported instead of applied —
+   * a one-time cost for existing documents, which the next clean save settles.
+   */
+  schemaFingerprint?: string;
 }
 
 /**
@@ -127,6 +155,22 @@ export interface IChoiceSelection extends IBaseOverride {
    * The 0-based index of the selected choice member.
    */
   selectedMemberIndex: number;
+
+  /**
+   * Descriptor of the member {@link selectedMemberIndex} pointed at when the selection was saved,
+   * as produced by {@link SchemaPathService.describeMember}.
+   *
+   * An index alone carries no identity: a path whose `{choice:N}` segment was renumbered by a
+   * schema edit still resolves, to a different compositor, where the same index names an entirely
+   * different member. The descriptor is what distinguishes "the choice moved" from "this is not
+   * that choice", and it lets a member that merely shifted within its own choice be found again.
+   * Abstract wrappers have always been name-addressed for the same reason — see
+   * {@link DocumentUtilService.getSelectedMember}.
+   *
+   * Optional: selections persisted before this field existed are still honoured, without the
+   * verification it enables. It is backfilled the next time the document is saved.
+   */
+  selectedMemberName?: string;
 }
 
 /**

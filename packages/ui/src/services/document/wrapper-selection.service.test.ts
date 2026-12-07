@@ -141,6 +141,8 @@ describe('WrapperSelectionService', () => {
       expect(document.definition.choiceSelections?.[0]).toEqual({
         schemaPath: expectedPath,
         selectedMemberIndex: 1,
+        // Recorded alongside the index so a renumbered path cannot select a different member.
+        selectedMemberName: SchemaPathService.describeMember(choice.fields[1], namespaceMap),
       });
     });
 
