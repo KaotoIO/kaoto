@@ -651,6 +651,9 @@ describe('XmlSchemaDocumentService / schema file management', () => {
       });
       expect(definition.rootElementChoice?.entrySchemaFile).toBe('Wrapper.xsd');
       expect(removeResult.documentDefinition!.choiceSelections).toEqual([
+        // No `selectedMemberName` is backfilled: removing a schema file is a schema change, so
+        // the selection was applied by its stored index without anything verifying the match,
+        // and recording a descriptor for it would cement an unverified guess.
         { schemaPath: '/Order/{choice:0}', selectedMemberIndex: 1 },
       ]);
     });

@@ -45,6 +45,7 @@ import {
   PrimitiveDocument,
 } from '../models/datamapper/document';
 import { MappingTree, VariableItem } from '../models/datamapper/mapping';
+import { ReportMessage } from '../models/datamapper/schema';
 import { STANDARD_NAMESPACE_MAP } from '../models/datamapper/standard-namespaces';
 import { CanvasView } from '../models/datamapper/view';
 import { TargetRenderIndex } from '../models/datamapper/visualization';
@@ -115,7 +116,7 @@ export const DataMapperContext = createContext<IDataMapperContext | null>(null);
  */
 type StepSettingsPatch = IStepSettingsResult | undefined;
 
-const createStepSettingsAlert = (variant: AlertVariant, title: string, description: string): SendAlertProps => ({
+const createAlert = (variant: AlertVariant, title: string, description: string): SendAlertProps => ({
   variant,
   title,
   description,
@@ -124,9 +125,29 @@ const createStepSettingsAlert = (variant: AlertVariant, title: string, descripti
 });
 
 const getStepSettingsAlerts = ({ warnings, error }: IStepSettingsResult): SendAlertProps[] => [
-  ...warnings.map((warning) => createStepSettingsAlert(AlertVariant.warning, 'DataMapper step warning', warning)),
-  ...(error ? [createStepSettingsAlert(AlertVariant.danger, 'Could not update the DataMapper step', error)] : []),
+  ...warnings.map((warning) => createAlert(AlertVariant.warning, 'DataMapper step warning', warning)),
+  ...(error ? [createAlert(AlertVariant.danger, 'Could not update the DataMapper step', error)] : []),
 ];
+
+/**
+ * Alerts for warnings raised while rebuilding the documents, most importantly persisted field
+ * overrides that could not be restored after a schema edit. Raised here rather than in the
+ * services that detect them: those are static and have no access to `sendAlert`.
+ *
+ * These do not expire. They name configuration the user has to reapply by hand, which an alert
+ * that clears itself a few seconds after an editor opens would not deliver.
+ */
+const getDocumentLoadAlerts = (warnings: ReportMessage[]): SendAlertProps[] =>
+  warnings.map((warning, index) => {
+    const alert = createAlert(AlertVariant.warning, 'Document warning', warning.message);
+    return {
+      ...alert,
+      // Source and target built from the same schema produce identical messages, and alerts are
+      // rendered by key — two with one key would collide in reconciliation.
+      key: `${alert.key}|${index}`,
+      timeout: false,
+    };
+  });
 
 /** Appends the alerts that are not displayed yet (same `key`). Pure, so it can run inside a state updater. */
 const appendNewAlerts = (shown: SendAlertProps[], added: SendAlertProps[]): SendAlertProps[] => {
@@ -161,6 +182,7 @@ const createInitialState = (documentInitializationModel?: DocumentInitialization
     ...initializationModel?.namespaceMap,
   };
   const documents = DocumentService.createInitialDocuments(initializationModel, namespaceMap);
+  const documentAlerts = getDocumentLoadAlerts(documents?.warnings ?? []);
   const sourceParameterMap = documents?.sourceParameterMap ?? new Map<string, IDocument>();
   const sourceBodyDocument =
     documents?.sourceBodyDocument ??
@@ -187,7 +209,7 @@ const createInitialState = (documentInitializationModel?: DocumentInitialization
       targetBodyDocument,
       mappingTree: tree,
       dataMapperSettings: DEFAULT_DATAMAPPER_SETTINGS,
-      alerts: [] as SendAlertProps[],
+      alerts: documentAlerts,
     };
   }
 
@@ -209,7 +231,7 @@ const createInitialState = (documentInitializationModel?: DocumentInitialization
     targetBodyDocument,
     mappingTree,
     dataMapperSettings,
-    alerts: messages,
+    alerts: [...documentAlerts, ...messages],
   };
 };
 
@@ -270,9 +292,7 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
           console.warn('[DataMapperProvider] Failed to update the step settings:', error);
           const description = error instanceof Error ? error.message : String(error);
           setAlerts((shown) =>
-            appendNewAlerts(shown, [
-              createStepSettingsAlert(AlertVariant.danger, 'Could not save the change', description),
-            ]),
+            appendNewAlerts(shown, [createAlert(AlertVariant.danger, 'Could not save the change', description)]),
           );
           onRejected?.();
         });
@@ -598,7 +618,7 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
                 key={option.key ?? `alert-key-${index}`}
                 variant={option.variant}
                 title={option.title}
-                timeout
+                timeout={option.timeout ?? true}
                 onTimeout={() => {
                   closeAlert(option);
                 }}
