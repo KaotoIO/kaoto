@@ -175,6 +175,7 @@ export class WrapperAutoDetectionService {
     const entry: IChoiceSelection = {
       schemaPath,
       selectedMemberIndex: memberIndex,
+      selectedMemberName: SchemaPathService.describeMember(memberField, namespaceMap),
     };
     targetDocument.definition.choiceSelections ??= [];
     targetDocument.definition.choiceSelections.push(entry);

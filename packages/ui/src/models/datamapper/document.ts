@@ -424,6 +424,14 @@ export enum DocumentDefinitionType {
  * Contains schema files, type overrides, and configuration options.
  */
 export class DocumentDefinition {
+  /**
+   * Fingerprint of the schema files the persisted overrides were last resolved against.
+   * Carried through from {@link IDocumentMetadata.schemaFingerprint}; see that field for why.
+   * Not a constructor parameter: it is metadata about the overrides rather than part of the
+   * document's identity, and every caller that has one assigns it explicitly.
+   */
+  schemaFingerprint?: string;
+
   constructor(
     public documentType: DocumentType,
     public definitionType: DocumentDefinitionType,
