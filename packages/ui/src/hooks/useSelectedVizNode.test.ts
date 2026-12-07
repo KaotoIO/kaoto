@@ -92,6 +92,53 @@ describe('useSelectedVizNode', () => {
     });
   });
 
+  it('keeps the vizNode while the same step is resolved again after a redraw', async () => {
+    let ids = ['scope|timer-1'];
+    const { result, rerender } = renderSelectedVizNode(() => ids);
+    await waitFor(() => {
+      expect(result.current).toBe(mockVizNode);
+    });
+
+    let resolveSchema!: () => void;
+    mockVizNode.fetchSchema = vi.fn().mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveSchema = resolve;
+      }),
+    );
+    /* A new array holding the same id, as a redraw hands over */
+    ids = [...ids];
+    rerender();
+
+    /* The form of the step stays mounted, so it keeps what the user set in it, like the section tab */
+    expect(result.current).toBe(mockVizNode);
+
+    resolveSchema();
+    await waitFor(() => {
+      expect(mockVizNode.fetchSchema).toHaveBeenCalled();
+    });
+    expect(result.current).toBe(mockVizNode);
+  });
+
+  it('clears the vizNode while another step is resolved', async () => {
+    const nodes: Model['nodes'] = [
+      { id: 'scope|timer-1', type: 'node', data: { vizNode: mockVizNode } },
+      { id: 'scope|log-1', type: 'node', data: { vizNode: createVisualizationNode('log-1', {} as never) } },
+    ];
+    let ids = ['scope|timer-1'];
+    const { result, rerender } = renderSelectedVizNode(() => ids, nodes);
+    await waitFor(() => {
+      expect(result.current).toBe(mockVizNode);
+    });
+
+    (nodes[1].data!.vizNode as typeof mockVizNode).fetchSchema = vi.fn().mockReturnValue(new Promise(() => {}));
+    ids = ['scope|log-1'];
+    rerender();
+
+    await waitFor(() => {
+      expect(result.current).toBeUndefined();
+    });
+  });
+
   it('does not select the vizNode while fetchSchema is pending', async () => {
     let resolveSchema!: () => void;
     const pending = new Promise<void>((resolve) => {

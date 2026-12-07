@@ -14,7 +14,7 @@
     limitations under the License.
 */
 import { useVisualizationController } from '@patternfly/react-topology';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { IVisualizationNode } from '../models/visualization/base-visual-entity';
 
@@ -24,25 +24,36 @@ import { IVisualizationNode } from '../models/visualization/base-visual-entity';
  * Returns the vizNode when exactly one id is selected and the controller
  * can resolve it. Returns undefined for empty selection, multi-selection,
  * or when the id does not match any node in the controller.
+ *
+ * While the same node is resolved again after a redraw, the previous one is kept, so what shows it stays mounted.
  */
 export const useSelectedVizNode = (selectedIds: string[]): IVisualizationNode | undefined => {
   const controller = useVisualizationController();
   const [selectedVizNode, setSelectedVizNode] = useState<IVisualizationNode | undefined>(undefined);
+  /** The id of the selection the current `selectedVizNode` was resolved for */
+  const resolvedIdRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     let isCancelled = false;
 
     const selectVizNode = async () => {
-      setSelectedVizNode(undefined);
+      const selectedId = selectedIds.length === 1 ? selectedIds[0] : undefined;
 
-      if (selectedIds.length !== 1) {
+      if (selectedId === undefined || selectedId !== resolvedIdRef.current) {
+        resolvedIdRef.current = undefined;
+        setSelectedVizNode(undefined);
+      }
+
+      if (selectedId === undefined) {
         return;
       }
 
-      const graphNode = controller.getNodeById(selectedIds[0]);
+      const graphNode = controller.getNodeById(selectedId);
       const vizNode = graphNode?.getData()?.vizNode as IVisualizationNode | undefined;
 
       if (!vizNode) {
+        resolvedIdRef.current = undefined;
+        setSelectedVizNode(undefined);
         return;
       }
 
@@ -50,10 +61,13 @@ export const useSelectedVizNode = (selectedIds: string[]): IVisualizationNode | 
         await vizNode.fetchSchema();
 
         if (!isCancelled) {
+          resolvedIdRef.current = selectedId;
           setSelectedVizNode(vizNode);
         }
       } catch (error) {
         if (!isCancelled) {
+          resolvedIdRef.current = undefined;
+          setSelectedVizNode(undefined);
           console.error('Failed to fetch schema for the selected node:', error);
         }
       }
