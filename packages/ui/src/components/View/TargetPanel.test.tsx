@@ -244,7 +244,7 @@ describe('TargetPanel', () => {
       TreeUIService.clear();
       useDocumentTreeStore.setState({
         expansionState: {},
-        expansionStateArray: {},
+        documentRowPaths: {},
         selectedNodePath: null,
         selectedNodeIsSource: false,
         targetXPathInputForFocus: null,
@@ -254,6 +254,25 @@ describe('TargetPanel', () => {
 
     afterEach(() => {
       vi.restoreAllMocks();
+    });
+
+    it('should publish the paths of the rendered rows in display order', async () => {
+      renderShipOrder(getShipOrderToShipOrderOptionalNoteXslt());
+
+      await waitFor(() => {
+        const renderedRowPaths = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            `[data-connection-port="true"][data-document-node-id="${TARGET_DOCUMENT_NODE_ID}"]:not([data-edge])`,
+          ),
+          (port) => port.dataset.nodePath,
+        );
+        expect(renderedRowPaths.length).toBeGreaterThan(1);
+        // The add-mapping row is a rendered row without a connection port, so it has no port to compare against.
+        const publishedRowPaths = useDocumentTreeStore
+          .getState()
+          .documentRowPaths[TARGET_DOCUMENT_NODE_ID]?.filter((path) => !path.includes('/add-mapping-'));
+        expect(publishedRowPaths).toEqual(renderedRowPaths);
+      });
     });
 
     it('should keep the field row XPath input when a blur commit shows its guard as an if row', async () => {

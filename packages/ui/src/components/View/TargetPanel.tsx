@@ -6,6 +6,7 @@ import { Virtuoso } from 'react-virtuoso';
 
 import { useConnectionPortSync } from '../../hooks/useConnectionPortSync.hook';
 import { useDataMapper } from '../../hooks/useDataMapper';
+import { usePublishDocumentRowPaths } from '../../hooks/usePublishDocumentRowPaths.hook';
 import { DocumentType } from '../../models/datamapper/document';
 import { MappingActionKind } from '../../models/datamapper/mapping-action';
 import { TargetDocumentNodeData } from '../../models/datamapper/visualization';
@@ -58,6 +59,8 @@ export const TargetPanel: FunctionComponent = () => {
     if (!targetBodyTree) return [];
     return targetBodyTree.flatten(documentExpansionState);
   }, [targetBodyTree, documentExpansionState]);
+
+  usePublishDocumentRowPaths(targetBodyNodeData.id, flattenedNodes);
 
   // Recalculate connection ports when flattened nodes change (expand/collapse)
   // Also sync when mappingTree changes (new mappings added/removed)

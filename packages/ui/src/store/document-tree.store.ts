@@ -12,8 +12,15 @@ export type TreeConnectionPorts = {
 export interface DocumentTreeState {
   /** Map of [document node ID]: {[nodePath]: expansion state} */
   expansionState: Record<string, TreeExpansionState>;
-  /** Array of [document node ID]: [nodePath] */
-  expansionStateArray: Record<string, string[]>;
+
+  /**
+   * Map of [document node ID]: the paths of the rows the panel currently renders, in document order.
+   *
+   * Published by the panels from the same `flatten()` result they render, and the only place that
+   * knows where a path sits relative to another one: expansion keys answer whether a row is open,
+   * never where it is.
+   */
+  documentRowPaths: Record<string, string[]>;
 
   /** Map of [document node ID]: {[nodePath]: connector circle position} */
   nodesConnectionPorts: Record<string, TreeConnectionPorts>;
@@ -43,6 +50,9 @@ export interface DocumentTreeState {
 
   /** Set the document's connection ports map with fresh data */
   setNodesConnectionPorts: (documentNodeId: string, ports: TreeConnectionPorts) => void;
+
+  /** Set the paths of the rows the document's panel renders, in document order */
+  setDocumentRowPaths: (documentNodeId: string, paths: string[]) => void;
 
   /** Toggle expansion state of a node */
   toggleExpansion: (documentNodeId: string, nodePath: string) => void;
@@ -92,7 +102,7 @@ export const useDocumentTreeStore = createWithEqualityFn<DocumentTreeState>()(
   devtools(
     (set, get) => ({
       expansionState: {},
-      expansionStateArray: {},
+      documentRowPaths: {},
       nodesConnectionPorts: {},
       nodesConnectionPortsArray: {},
       selectedNodePath: null,
@@ -116,6 +126,10 @@ export const useDocumentTreeStore = createWithEqualityFn<DocumentTreeState>()(
         }));
       },
 
+      setDocumentRowPaths: (documentNodeId: string, paths: string[]) => {
+        set((state) => ({ documentRowPaths: { ...state.documentRowPaths, [documentNodeId]: paths } }));
+      },
+
       toggleExpansion: (documentNodeId: string, nodePath: string) => {
         const isExpanded = get().isExpanded(documentNodeId, nodePath);
         set((state) => ({
@@ -132,7 +146,6 @@ export const useDocumentTreeStore = createWithEqualityFn<DocumentTreeState>()(
       setTreeExpansion: (documentNodeId: string, expansionState: TreeExpansionState, selectedNodePath?: string) => {
         set((state) => ({
           expansionState: { ...state.expansionState, [documentNodeId]: expansionState },
-          expansionStateArray: { ...state.expansionStateArray, [documentNodeId]: Object.keys(expansionState) },
           ...(selectedNodePath === undefined ? {} : { selectedNodePath }),
         }));
       },

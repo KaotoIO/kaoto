@@ -49,13 +49,15 @@ describe('SourcePanel', () => {
   ])('when the $documentType schema is attached again', ({ documentType, documentId, documentNodeId }) => {
     const getStoredPortPaths = () =>
       Object.keys(useDocumentTreeStore.getState().nodesConnectionPorts[documentNodeId]?.nodes ?? {}).sort();
-    const getRenderedPortPaths = () =>
+    const getRenderedPortPathsInDocumentOrder = () =>
       Array.from(
         document.querySelectorAll<HTMLElement>(
           `[data-connection-port="true"][data-document-node-id="${documentNodeId}"]:not([data-edge])`,
         ),
         (port) => port.dataset.nodePath,
-      ).sort();
+      );
+    const getRenderedPortPaths = () => getRenderedPortPathsInDocumentOrder().sort();
+    const getPublishedRowPaths = () => useDocumentTreeStore.getState().documentRowPaths[documentNodeId];
 
     it('should key the connection ports by the new node paths', async () => {
       const definition = new DocumentDefinition(documentType, DocumentDefinitionType.XML_SCHEMA, documentId, {
@@ -84,6 +86,7 @@ describe('SourcePanel', () => {
       await waitFor(() => {
         expect(getRenderedPortPaths().length).toBeGreaterThan(1);
         expect(getStoredPortPaths()).toEqual(getRenderedPortPaths());
+        expect(getPublishedRowPaths()).toEqual(getRenderedPortPathsInDocumentOrder());
       });
       const previousPortPaths = getStoredPortPaths();
 
@@ -106,6 +109,7 @@ describe('SourcePanel', () => {
         expect(getRenderedPortPaths()).not.toEqual(previousPortPaths);
         expect(getRenderedPortPaths()).toHaveLength(previousPortPaths.length);
         expect(getStoredPortPaths()).toEqual(getRenderedPortPaths());
+        expect(getPublishedRowPaths()).toEqual(getRenderedPortPathsInDocumentOrder());
       });
     });
   });

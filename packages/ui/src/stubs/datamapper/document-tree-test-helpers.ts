@@ -14,7 +14,7 @@ import { useDocumentTreeStore } from '../../store/document-tree.store';
  */
 export const resetDocumentTrees = (): void => {
   TreeUIService.clear();
-  useDocumentTreeStore.setState({ expansionState: {}, expansionStateArray: {} });
+  useDocumentTreeStore.setState({ expansionState: {}, documentRowPaths: {} });
 };
 
 /**
