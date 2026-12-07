@@ -42,7 +42,7 @@
     "yaml": "^2.9.0"
   },
   "devDependencies": {
-    "@cyclonedx/cdxgen": "12.9.2",
+    "@cyclonedx/cdxgen": "12.9.3",
     "@eslint/js": "^9.10.0",
     "@types/chai": "^5.0.0",
     "@types/mocha": "^10.0.10",
