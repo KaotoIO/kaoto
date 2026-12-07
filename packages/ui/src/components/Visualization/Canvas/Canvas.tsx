@@ -112,6 +112,12 @@ export const Canvas: FunctionComponent<PropsWithChildren<CanvasProps>> = ({
     () => controller.hasGraph() && controller.getGraph().getLayout() !== undefined,
   );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  /** The same selection, readable by the draw effect, which must not re-run whenever it changes */
+  const selectedIdsRef = useRef(selectedIds);
+  const applySelectedIds = useCallback((ids: string[]) => {
+    selectedIdsRef.current = ids;
+    setSelectedIds(ids);
+  }, []);
   const [sidebarWidth, setSidebarWidth] = useLocalStorage(
     LocalStorageKeys.CanvasSidebarWidth,
     CanvasDefaults.DEFAULT_SIDEBAR_WIDTH,
@@ -135,7 +141,7 @@ export const Canvas: FunctionComponent<PropsWithChildren<CanvasProps>> = ({
   const lastNodeIdRef = useRef<string | undefined>(undefined);
 
   const clearSelection = useCallback(() => {
-    setSelectedIds([]);
+    applySelectedIds([]);
     requestAnimationFrame(() => {
       const nodeId = lastNodeIdRef.current;
       const canvasNode = nodeId ? findCanvasNode(nodeId) : null;
@@ -146,7 +152,7 @@ export const Canvas: FunctionComponent<PropsWithChildren<CanvasProps>> = ({
         document.getElementById(CanvasDefaults.CANVAS_MAIN_ID)?.focus({ preventScroll: true });
       }
     });
-  }, []);
+  }, [applySelectedIds]);
 
   const handleFocus = useCallback((event: React.FocusEvent) => {
     const target = event.target;
@@ -161,15 +167,32 @@ export const Canvas: FunctionComponent<PropsWithChildren<CanvasProps>> = ({
 
   const handleSelection = useCallback<SelectionEventListener>(
     (ids) => {
-      setSelectedIds(ids);
+      applySelectedIds(ids);
       if (ids.length === 1) {
         lastNodeIdRef.current = ids[0];
       }
       setInitialized(controller.hasGraph() && controller.getGraph().getLayout() !== undefined);
     },
-    [controller],
+    [applySelectedIds, controller],
   );
   useEventListener<SelectionEventListener>(SELECTION_EVENT, handleSelection);
+
+  /**
+   * Of the nodes selected now, those the model about to be drawn still holds. A redraw must not take the selection
+   * away from a node that is still there: the model is rebuilt on its own after returning to the canvas, and dropping
+   * the selection then closes the side bar of a step the user has just opened.
+   */
+  const getSelectedIdsKeptByModel = useCallback((modelNodes: CanvasNode[]): string[] => {
+    const selection = selectedIdsRef.current;
+    if (selection.length === 0) return selection;
+
+    const modelNodeIds = new Set(modelNodes.map((modelNode) => modelNode.id));
+    /*
+     * A new array even when it holds the same ids: the side bar resolves its node from the graph whenever this
+     * identity changes, and the redraw has just replaced the node the ids stand for.
+     */
+    return selection.filter((id) => modelNodeIds.has(id));
+  }, []);
 
   /** Draw graph */
   useEffect(() => {
@@ -177,7 +200,7 @@ export const Canvas: FunctionComponent<PropsWithChildren<CanvasProps>> = ({
       return;
     }
 
-    const requestedSelection = consumeNodeSelection(controller, nodes);
+    const selectionToDraw = consumeNodeSelection(controller, nodes) ?? getSelectedIdsKeptByModel(nodes);
 
     const model: Model = {
       nodes,
@@ -191,7 +214,7 @@ export const Canvas: FunctionComponent<PropsWithChildren<CanvasProps>> = ({
 
     if (!initialized || wasGraphEmpty) {
       controller.fromModel(model, false);
-      controller.fireEvent(SELECTION_EVENT, requestedSelection ?? []);
+      controller.fireEvent(SELECTION_EVENT, selectionToDraw);
 
       requestAnimationFrame(() => {
         controller.getGraph().fit(CanvasDefaults.CANVAS_FIT_PADDING);
@@ -204,7 +227,7 @@ export const Canvas: FunctionComponent<PropsWithChildren<CanvasProps>> = ({
       applyCollapseState(controller);
     }
     controller.getGraph().layout();
-    controller.fireEvent(SELECTION_EVENT, requestedSelection ?? []);
+    controller.fireEvent(SELECTION_EVENT, selectionToDraw);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller, nodes, edges, isModelResolving, applyCollapseOnUpdate]);
 
@@ -306,17 +329,32 @@ export const Canvas: FunctionComponent<PropsWithChildren<CanvasProps>> = ({
   /** Tells the graph of this surface that it is the one of `#canvas-main`, and whether that canvas is blocked */
   const mainCanvasContext = useMemo(() => ({ blocked }), [blocked]);
 
-  /** Move focus to the search bar when the sidebar opens */
-  useEffect(() => {
-    if (selectedVizNode) {
+  /** Whether the search bar of the open side bar already took the focus, so a redraw does not take it again */
+  const isSidebarSearchFocusedRef = useRef(false);
+
+  /**
+   * Move focus to the search bar when the sidebar opens for a step. A redraw resolves the selected node again but
+   * keeps it selected, so it must not take the focus back from wherever the user is, like the source editor next to
+   * the canvas in VS Code.
+   */
+  useEffect(
+    function focusSidebarSearchWhenSidebarOpens() {
+      if (!selectedVizNode) {
+        isSidebarSearchFocusedRef.current = false;
+        return;
+      }
+      if (isSidebarSearchFocusedRef.current) return;
+
+      isSidebarSearchFocusedRef.current = true;
       requestAnimationFrame(() => {
         const searchInput = document.querySelector<HTMLElement>('[data-testid="filter-fields"]');
         // preventScroll: the drawer panel is still sliding in from off-screen at this point, so a plain
         // focus() would scroll the drawer's overflow container and make the canvas jump sideways
         searchInput?.focus({ preventScroll: true });
       });
-    }
-  }, [selectedVizNode]);
+    },
+    [selectedVizNode],
+  );
 
   return (
     <TopologyView
