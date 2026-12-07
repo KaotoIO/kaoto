@@ -613,7 +613,7 @@ describe('TreeUIService', () => {
       hl7Item = MappingService.createFieldItem(adtMappingTree, findField(adtTargetDoc, 'HL7'));
       useDocumentTreeStore.setState({
         expansionState: {},
-        expansionStateArray: {},
+        documentRowPaths: {},
         selectedNodePath: null,
         selectedNodeIsSource: false,
       });

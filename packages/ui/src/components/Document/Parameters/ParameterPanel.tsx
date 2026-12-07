@@ -4,6 +4,7 @@ import { Virtuoso } from 'react-virtuoso';
 
 import { useConnectionPortSync } from '../../../hooks/useConnectionPortSync.hook';
 import { useDataMapper } from '../../../hooks/useDataMapper';
+import { usePublishDocumentRowPaths } from '../../../hooks/usePublishDocumentRowPaths.hook';
 import { DocumentType, IDocument } from '../../../models/datamapper/document';
 import { DocumentNodeData } from '../../../models/datamapper/visualization';
 import { TreeUIService } from '../../../services/visualization/tree-ui.service';
@@ -63,6 +64,8 @@ export const ParameterPanel: FunctionComponent<ParameterPanelProps> = ({
     if (!parameterTree) return [];
     return parameterTree.flatten(documentExpansionState);
   }, [parameterTree, documentExpansionState]);
+
+  usePublishDocumentRowPaths(parameterNodeData.id, flattenedNodes);
 
   // Recalculate connection ports when flattened nodes change (expand/collapse) or the tree is rebuilt, for example
   // when a schema is attached again: its fields get new IDs, so the node paths change while the node count may not

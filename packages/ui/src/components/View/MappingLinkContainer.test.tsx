@@ -70,7 +70,7 @@ describe('MappingLinksContainer', () => {
       nodesConnectionPorts: {},
       nodesConnectionPortsArray: {},
       expansionState: {},
-      expansionStateArray: {},
+      documentRowPaths: {},
     });
   });
 
@@ -136,6 +136,25 @@ describe('MappingLinksContainer', () => {
     const link = container.querySelector('[data-testid^="mapping-link-"]');
     expect(link).toHaveClass('mapping-link--out-of-view');
     expect(link).not.toHaveClass('mapping-link--complete');
+  });
+
+  it('should connect an out-of-view source above the viewport to the top edge', () => {
+    mappingLinks = [buildLink(sourcePath('header', 'orderId'), targetPath('target1'), false)];
+    useDocumentTreeStore.getState().setNodesConnectionPorts(SOURCE_DOCUMENT_NODE_ID, {
+      nodes: { [sourcePath('phone')]: [10, 500] },
+      edges: { top: [0, 111], bottom: [0, 999] },
+    });
+    useDocumentTreeStore.setState({
+      documentRowPaths: { [SOURCE_DOCUMENT_NODE_ID]: [sourcePath('header'), sourcePath('phone')] },
+    });
+    registerPorts(TARGET_DOCUMENT_NODE_ID, { [targetPath('target1')]: [300, 400] });
+
+    const { container } = renderContainer();
+    const link = container.querySelector('[data-testid^="mapping-link-"]');
+    expect(link).toHaveClass('mapping-link--out-of-view');
+    const lineEnds = (link as SVGElement).getAttribute('d') ?? '';
+    expect(lineEnds).toMatch(/\b111\b/);
+    expect(lineEnds).not.toMatch(/\b999\b/);
   });
 
   it('should override lineStyle to OUT_OF_VIEW when target port is at edge', () => {

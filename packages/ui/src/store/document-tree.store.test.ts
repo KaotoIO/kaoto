@@ -41,7 +41,7 @@ describe('useDocumentTreeStore', () => {
     expect(state).toMatchObject({ expansionState: {} });
   });
   describe('setTreeExpansion', () => {
-    it('should set expansion state and array for a document', () => {
+    it('should set expansion state for a document', () => {
       const documentNodeId = 'test-doc-id';
       const expansionState = { path1: true, path2: false, path3: true };
 
@@ -49,7 +49,6 @@ describe('useDocumentTreeStore', () => {
       const state = useDocumentTreeStore.getState();
 
       expect(state.expansionState[documentNodeId]).toEqual(expansionState);
-      expect(state.expansionStateArray[documentNodeId]).toEqual(['path1', 'path2', 'path3']);
     });
 
     it('should overwrite previous expansion state for the same document', () => {
@@ -59,7 +58,6 @@ describe('useDocumentTreeStore', () => {
       const state = useDocumentTreeStore.getState();
 
       expect(state.expansionState[documentNodeId]).toEqual({ path3: true });
-      expect(state.expansionStateArray[documentNodeId]).toEqual(['path3']);
     });
 
     it('should move the selection to the given selected node path in the same write', () => {
@@ -189,6 +187,22 @@ describe('useDocumentTreeStore', () => {
       const state = useDocumentTreeStore.getState();
 
       expect(state.expansionState[documentNodeId][nodePath]).toBe(true);
+    });
+  });
+
+  describe('setDocumentRowPaths', () => {
+    it('should keep the published row order per document', () => {
+      useDocumentTreeStore.getState().setDocumentRowPaths('doc-a', ['a', 'a/b']);
+      useDocumentTreeStore.getState().setDocumentRowPaths('doc-b', ['c']);
+
+      expect(useDocumentTreeStore.getState().documentRowPaths).toEqual({ 'doc-a': ['a', 'a/b'], 'doc-b': ['c'] });
+    });
+
+    it('should replace the previous order of the same document', () => {
+      useDocumentTreeStore.getState().setDocumentRowPaths('doc-a', ['a', 'a/b']);
+      useDocumentTreeStore.getState().setDocumentRowPaths('doc-a', ['a']);
+
+      expect(useDocumentTreeStore.getState().documentRowPaths['doc-a']).toEqual(['a']);
     });
   });
 

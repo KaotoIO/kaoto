@@ -24,7 +24,7 @@ import {
   refreshTargetMappingTree,
   resetDocumentTrees,
 } from '../../stubs/datamapper/document-tree-test-helpers';
-import { processTreeNode } from '../../utils';
+import { getNearestVisiblePort, processTreeNode } from '../../utils';
 import { FieldOverrideService } from '../document/field-override.service';
 import { XmlSchemaDocumentService } from '../document/xml-schema/xml-schema-document.service';
 import { AbstractFieldService } from './abstract-field.service';
@@ -592,15 +592,29 @@ describe('TreeUIService — deep expansion preservation (issue #3811)', () => {
     expect(visiblePaths.has(newL2!.path)).toBe(true);
     expect(visiblePaths.has(newL3!.path)).toBe(true);
 
-    // Key order is a contract: getNearestVisiblePort resolves edges by position in
-    // expansionStateArray. The frontier walk emits DFS order; survivors are appended after it.
-    const dfsOrder: string[] = [];
-    for (const root of tree2.contentRoots) {
-      processTreeNode(root, (node) => {
-        dfsOrder.push(node.path);
-      });
-    }
-    expect(Object.keys(expansionAfter).slice(0, dfsOrder.length)).toEqual(dfsOrder);
+    // Row order comes from flatten(), not from the expansion keys, so the carried below-frontier rows keep their
+    // tree position after the rebuild and out-of-view lines resolve to the right edge.
+    const documentRowPaths = tree2.flatten(expansionAfter).map((row) => row.path);
+    const indexOf = (node: DocumentTreeNode | undefined) => documentRowPaths.indexOf(node!.path);
+    expect(indexOf(newDeepChain)).toBeGreaterThanOrEqual(0);
+    expect(indexOf(newL2)).toBe(indexOf(newDeepChain) + 1);
+    expect(indexOf(newL3)).toBe(indexOf(newL2) + 1);
+
+    const options = {
+      nodesConnectionPorts: {
+        nodes: { [newL3!.path]: [10, 20] as [number, number] },
+        edges: { top: [0, 1], bottom: [0, 9] },
+      },
+      nodesConnectionPortsArray: [newL3!.path],
+      expansionState: expansionAfter,
+      documentRowPaths,
+    } satisfies Parameters<typeof getNearestVisiblePort>[1];
+    expect(getNearestVisiblePort(newL2!.path, options)).toEqual({ connectionTarget: 'edge', position: [0, 1] });
+    expect(getNearestVisiblePort(newDeepChain!.path, options)).toEqual({ connectionTarget: 'edge', position: [0, 1] });
+    expect(getNearestVisiblePort(`${newL3!.path}/not-a-row`, options)).toEqual({
+      connectionTarget: 'edge',
+      position: [0, 9],
+    });
   });
 
   it('should preserve descendant expansion across mapping create and remove on substituted wrapper member', () => {

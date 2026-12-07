@@ -67,7 +67,7 @@ type FieldItemTransition = 'create' | 'remove';
  *    that is neither equal to, nor a `/`-descendant of, a live content-root path — to prevent
  *    unbounded memory growth across schema swaps. Keys for nodes that disappear underneath a
  *    surviving content root are not pruned. Finally it overlays the frontier walk's computed
- *    values on top, writing into a fresh object so the resulting key order is DFS/visual order.
+ *    values on top.
  *
  * NOTE: `reparseExpandedNodes` runs before `reconcileExpansion` so that the frontier overlay
  * sees nodes that were expanded-but-unparsed.
@@ -235,9 +235,9 @@ export class TreeUIService {
   /**
    * Verbatim carry-over + prune + frontier overlay reconciliation.
    *
-   * Builds the result into a **fresh object** walked in DFS order so that
-   * `Object.keys()` — and therefore `expansionStateArray` — is in visual order.
-   * Survivors that were not emitted by the DFS walk are appended afterwards.
+   * The result is keyed by path and its key order carries no meaning: the frontier walk is
+   * bounded, so survivors it never reaches are appended wherever they land. Document order
+   * comes from the rows the panels render, never from these keys.
    *
    * @param newTree - The freshly built tree.
    * @param migratedExpansion - The already segment-migrated expansion snapshot. Entries that
@@ -255,9 +255,7 @@ export class TreeUIService {
       }
     }
 
-    // Step 2b: build the result in DFS order (frontier walk), then append any survivors
-    // the walk did not emit. Writing into a fresh object preserves DFS/visual key order,
-    // which is what expansionStateArray must reflect for getNearestVisiblePort edge selection.
+    // Step 2b: overlay the frontier walk, then keep any survivors the walk did not emit.
     const newExpansionState: TreeExpansionState = {};
 
     for (const contentRoot of newTree.contentRoots) {

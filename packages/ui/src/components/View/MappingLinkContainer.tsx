@@ -36,7 +36,7 @@ export const MappingLinksContainer: FunctionComponent = () => {
   const nodesConnectionPorts = useDocumentTreeStore((state) => state.nodesConnectionPorts);
   const nodesConnectionPortsArray = useDocumentTreeStore((state) => state.nodesConnectionPortsArray);
   const expansionState = useDocumentTreeStore((state) => state.expansionState);
-  const expansionStateArray = useDocumentTreeStore((state) => state.expansionStateArray);
+  const documentRowPaths = useDocumentTreeStore((state) => state.documentRowPaths);
 
   const { getMappingLinks } = useMappingLinks();
   const svgRef = useReactRef<SVGSVGElement | null>(null);
@@ -49,7 +49,7 @@ export const MappingLinksContainer: FunctionComponent = () => {
     const left = rect?.left ?? 0;
     const top = rect?.top ?? 0;
     setSvgOffset((previous) => (previous.left === left && previous.top === top ? previous : { left, top }));
-  }, [svgRef, mappingLinks, nodesConnectionPorts, nodesConnectionPortsArray, expansionState, expansionStateArray]);
+  }, [svgRef, mappingLinks, nodesConnectionPorts, nodesConnectionPortsArray, expansionState, documentRowPaths]);
   const { left: svgOffsetLeft, top: svgOffsetTop } = svgOffset;
 
   const lineCoordList: LineProps[] = mappingLinks
@@ -60,14 +60,14 @@ export const MappingLinksContainer: FunctionComponent = () => {
         nodesConnectionPorts: nodesConnectionPorts[sourceDocumentNodeId] ?? {},
         nodesConnectionPortsArray: nodesConnectionPortsArray[sourceDocumentNodeId] ?? [],
         expansionState: expansionState[sourceDocumentNodeId] ?? {},
-        expansionStateArray: expansionStateArray[sourceDocumentNodeId] ?? [],
+        documentRowPaths: documentRowPaths[sourceDocumentNodeId] ?? [],
         sectionAnchorPort: resolveConnectionPort(nodesConnectionPorts, link.sourceSectionAnchor),
       });
       const targetPort = getNearestVisiblePort(targetNodePath, {
         nodesConnectionPorts: nodesConnectionPorts[targetDocumentNodeId] ?? {},
         nodesConnectionPortsArray: nodesConnectionPortsArray[targetDocumentNodeId] ?? [],
         expansionState: expansionState[targetDocumentNodeId] ?? {},
-        expansionStateArray: expansionStateArray[targetDocumentNodeId] ?? [],
+        documentRowPaths: documentRowPaths[targetDocumentNodeId] ?? [],
       });
       const isSourceEdge = sourcePort.connectionTarget === 'edge';
       const isTargetEdge = targetPort.connectionTarget === 'edge';

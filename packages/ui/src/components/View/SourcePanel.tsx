@@ -6,6 +6,7 @@ import { Virtuoso } from 'react-virtuoso';
 
 import { useConnectionPortSync } from '../../hooks/useConnectionPortSync.hook';
 import { useDataMapper } from '../../hooks/useDataMapper';
+import { usePublishDocumentRowPaths } from '../../hooks/usePublishDocumentRowPaths.hook';
 import { DocumentType } from '../../models/datamapper/document';
 import { DocumentNodeData } from '../../models/datamapper/visualization';
 import { TreeUIService } from '../../services/visualization/tree-ui.service';
@@ -51,6 +52,8 @@ export const SourcePanel: FunctionComponent<SourcePanelProps> = ({ isReadOnly = 
     if (!sourceBodyTree) return [];
     return sourceBodyTree.flatten(documentExpansionState);
   }, [sourceBodyTree, documentExpansionState]);
+
+  usePublishDocumentRowPaths(sourceBodyNodeData.id, flattenedNodes);
 
   // Recalculate connection ports when flattened nodes change (expand/collapse) or the tree is rebuilt, for example
   // when a schema is attached again: its fields get new IDs, so the node paths change while the node count may not
