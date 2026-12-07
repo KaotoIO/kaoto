@@ -12973,9 +12973,9 @@ __metadata:
   linkType: hard
 
 "hotkeys-js@npm:^4.0.0":
-  version: 4.1.2
-  resolution: "hotkeys-js@npm:4.1.2"
-  checksum: 10/30cc5eb816b53dfa2479f711e6ee6f89233930de7b9111d9a169ce1b0db5e47e1f2613a5c08840440166068f1188a28082a879c96905d483debacf4417e42f41
+  version: 4.1.4
+  resolution: "hotkeys-js@npm:4.1.4"
+  checksum: 10/0e75560c46cdcca8fd7ec8bd799b2223e81e26d3395405698d33b5d87996cb2b5ea99c5ea96b788ef5875512db0db24c4049b11fcb9179765462f56b23ba7fea
   languageName: node
   linkType: hard
 
