@@ -20,6 +20,7 @@ import { XmlSchemaDocumentService } from './document/xml-schema/xml-schema-docum
 import { XmlSchemaDocumentUtilService } from './document/xml-schema/xml-schema-document-util.service';
 import { XmlSchemaWrapperGeneratorService } from './document/xml-schema/xml-schema-wrapper-generator.service';
 import { EMPTY_XSL } from './mapping/mapping-serializer.service';
+import { computeSchemaFingerprint } from './schema-fingerprint';
 
 /**
  * Service for managing DataMapper metadata  {@link IDataMapperMetadata} stored in the .kaoto file.
@@ -197,6 +198,7 @@ export class DataMapperMetadataService {
           documentMetadata.fieldSubstitutions,
           documentMetadata.entrySchemaFile,
         );
+        answer.schemaFingerprint = documentMetadata.schemaFingerprint;
         resolve(answer);
       });
     });
@@ -318,6 +320,11 @@ export class DataMapperMetadataService {
       fieldTypeOverrides: definition.fieldTypeOverrides,
       choiceSelections: definition.choiceSelections,
       fieldSubstitutions: definition.fieldSubstitutions,
+      // Recorded from the files being saved, not carried over from the definition: the overrides
+      // above were just resolved against these, so this is the schema they are known to match.
+      // An entry that failed to restore carries its own `unverified` mark, so the fingerprint
+      // stays truthful for the rest and only that entry forgoes the trust it grants.
+      schemaFingerprint: computeSchemaFingerprint(definition.definitionFiles),
     };
     const filePromises =
       api.shouldSaveSchema && definition.definitionFiles
