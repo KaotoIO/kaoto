@@ -15,6 +15,7 @@ import {
   IField,
 } from '../models/datamapper/document';
 import { FieldItem, ForEachItem, MappingTree, ValueOfSelector, ValueSelector } from '../models/datamapper/mapping';
+import { FieldOverrideVariant } from '../models/datamapper/types';
 import { CanvasView } from '../models/datamapper/view';
 import { TargetDocumentNodeData } from '../models/datamapper/visualization';
 import { DocumentService } from '../services/document/document.service';
@@ -352,6 +353,105 @@ describe('DataMapperProvider', () => {
     });
 
     expect(mockOnUpdateDocument).toHaveBeenCalledWith(docDef);
+  });
+
+  /**
+   * The far end of the override-restoration chain. Everything upstream can be correct and the
+   * user still learns nothing if the warning never reaches an alert — and an alert that clears
+   * itself after a few seconds is no report of configuration that has to be reapplied by hand.
+   */
+  describe('warnings raised while building the documents', () => {
+    const schema = `<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="urn:t" targetNamespace="urn:t" elementFormDefault="qualified">
+  <xs:element name="Root">
+    <xs:complexType><xs:sequence><xs:element name="kept" type="xs:string"/></xs:sequence></xs:complexType>
+  </xs:element>
+</xs:schema>`;
+
+    const definitionWithOverride = (documentType: DocumentType, schemaPath: string) => {
+      const definition = new DocumentDefinition(documentType, DocumentDefinitionType.XML_SCHEMA, BODY_DOCUMENT_ID, {
+        'root.xsd': schema,
+      });
+      definition.fieldTypeOverrides = [
+        { schemaPath, type: 'xs:int', originalType: 'xs:string', variant: FieldOverrideVariant.FORCE },
+      ];
+      return definition;
+    };
+
+    /** Addresses a field the schema does not have, so restoration reports it. */
+    const brokenOverrideModel = () => {
+      const model = new DocumentInitializationModel();
+      model.sourceBody = definitionWithOverride(DocumentType.SOURCE_BODY, '/ns0:Root/ns0:gone');
+      model.namespaceMap = { ns0: 'urn:t' };
+      return model;
+    };
+
+    const renderWithModel = (model: DocumentInitializationModel) => {
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <DataMapperProvider documentInitializationModel={model}>{children}</DataMapperProvider>
+      );
+      return renderHook(() => useDataMapper(), { wrapper });
+    };
+
+    it('surfaces an unrestorable override as an alert that does not expire', async () => {
+      const { result } = renderWithModel(brokenOverrideModel());
+
+      await waitFor(() => {
+        expect(result.current.alerts.length).toBeGreaterThan(0);
+      });
+      const alert = result.current.alerts[0];
+      expect(alert.variant).toBe('warning');
+      expect(alert.description).toContain('no longer contains those fields');
+      expect(alert.timeout).toBe(false);
+    });
+
+    it('raises no alert when every override restores', async () => {
+      const model = brokenOverrideModel();
+      model.sourceBody.fieldTypeOverrides![0].schemaPath = '/ns0:Root/ns0:kept';
+
+      const { result } = renderWithModel(model);
+
+      expect(result.current.alerts).toHaveLength(0);
+    });
+
+    it('keeps the rendered alert on screen well past the default toast timeout', async () => {
+      // Asserted on the DOM rather than on the props: `timeout` is only honoured if the provider
+      // passes it through to `<Alert>`, and a hardcoded `timeout` there would expire this one.
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        render(
+          <DataMapperProvider documentInitializationModel={brokenOverrideModel()}>
+            <div />
+          </DataMapperProvider>,
+        );
+        expect(await screen.findByText(/no longer contains those fields/)).toBeInTheDocument();
+
+        await act(async () => {
+          vi.advanceTimersByTime(60_000);
+        });
+
+        expect(screen.getByText(/no longer contains those fields/)).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('gives two documents that produce the same message distinct keys', async () => {
+      // Source and target built from one schema word their warnings identically. Alerts are
+      // rendered by key, so a shared key would silently drop one of the two.
+      const model = brokenOverrideModel();
+      model.targetBody = definitionWithOverride(DocumentType.TARGET_BODY, '/ns0:Root/ns0:gone');
+
+      const { result } = renderWithModel(model);
+
+      await waitFor(() => {
+        expect(result.current.alerts).toHaveLength(2);
+      });
+      const [first, second] = result.current.alerts;
+      expect(first.description).toBe(second.description);
+      expect(first.key).not.toBe(second.key);
+    });
   });
 
   it('sendAlert() should add alert to alerts array', async () => {
