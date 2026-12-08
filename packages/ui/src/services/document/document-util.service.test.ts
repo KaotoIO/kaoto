@@ -18,6 +18,7 @@ import {
   TestUtil,
 } from '../../stubs/datamapper/data-mapper';
 import { QName } from '../../xml-schema-ts/QName';
+import { SchemaPathService } from '../schema-path.service';
 import { TreeParsingService } from '../visualization/tree-parsing.service';
 import { VisualizationUtilService } from '../visualization/visualization-util.service';
 import { DocumentUtilService } from './document-util.service';
@@ -1019,15 +1020,10 @@ describe('DocumentUtilService', () => {
         { schemaPath: '/ns0:ShipOrder/{choice:0}', selectedMemberIndex: 0 },
       ];
 
-      DocumentUtilService.processOverrides(
-        doc,
-        typeOverrides,
-        choiceSelections,
-        [],
-        namespaceMap,
-        XmlSchemaTypesService.parseTypeOverride,
-        () => undefined,
-      );
+      DocumentUtilService.processOverrides(doc, { fieldTypeOverrides: typeOverrides, choiceSelections }, namespaceMap, {
+        parseTypeOverride: XmlSchemaTypesService.parseTypeOverride,
+        resolveSubstituteFn: () => undefined,
+      });
 
       expect(choiceField.selectedMemberIndex).toBe(0);
       expect(emailAddressField.type).toBe(Types.Integer);
@@ -1057,26 +1053,25 @@ describe('DocumentUtilService', () => {
         { schemaPath: '/ns0:ShipOrder/{choice:0}', selectedMemberIndex: 1 },
       ];
 
-      const typeSpy = vi.spyOn(DocumentUtilService, 'processTypeOverride');
-      const choiceSpy = vi.spyOn(DocumentUtilService, 'processChoiceSelection');
+      // Observed at the resolution seam every kind goes through, so the assertion is about the
+      // order the overrides are processed in rather than which helper happens to carry them.
+      const navigateSpy = vi.spyOn(SchemaPathService, 'navigateToField');
 
       try {
         DocumentUtilService.processOverrides(
           doc,
-          typeOverrides,
-          choiceSelections,
-          [],
+          { fieldTypeOverrides: typeOverrides, choiceSelections },
           namespaceMap2,
-          XmlSchemaTypesService.parseTypeOverride,
-          () => undefined,
+          { parseTypeOverride: XmlSchemaTypesService.parseTypeOverride, resolveSubstituteFn: () => undefined },
         );
 
-        expect(typeSpy).toHaveBeenCalled();
-        expect(choiceSpy).toHaveBeenCalled();
-        expect(typeSpy.mock.invocationCallOrder[0]).toBeLessThan(choiceSpy.mock.invocationCallOrder[0]);
+        const resolvedPaths = navigateSpy.mock.calls.map(([, schemaPath]) => schemaPath);
+        expect(resolvedPaths.indexOf('/ns0:ShipOrder/ns0:OrderPerson')).toBeGreaterThanOrEqual(0);
+        expect(resolvedPaths.indexOf('/ns0:ShipOrder/ns0:OrderPerson')).toBeLessThan(
+          resolvedPaths.indexOf('/ns0:ShipOrder/{choice:0}'),
+        );
       } finally {
-        typeSpy.mockRestore();
-        choiceSpy.mockRestore();
+        navigateSpy.mockRestore();
       }
     });
 
@@ -1084,15 +1079,10 @@ describe('DocumentUtilService', () => {
       const doc = TestUtil.createSourceOrderDoc();
 
       expect(() => {
-        DocumentUtilService.processOverrides(
-          doc,
-          [],
-          [],
-          [],
-          namespaceMap,
-          XmlSchemaTypesService.parseTypeOverride,
-          () => undefined,
-        );
+        DocumentUtilService.processOverrides(doc, {}, namespaceMap, {
+          parseTypeOverride: XmlSchemaTypesService.parseTypeOverride,
+          resolveSubstituteFn: () => undefined,
+        });
       }).not.toThrow();
     });
   });
@@ -1818,26 +1808,23 @@ describe('DocumentUtilService', () => {
           variant: FieldOverrideVariant.FORCE,
         },
       ];
-      const substitutionSpy = vi.spyOn(DocumentUtilService, 'processFieldSubstitution');
-      const typeSpy = vi.spyOn(DocumentUtilService, 'processTypeOverride');
+      const navigateSpy = vi.spyOn(SchemaPathService, 'navigateToField');
 
       try {
         DocumentUtilService.processOverrides(
           doc,
-          typeOverrides,
-          [],
-          substitutions,
+          { fieldTypeOverrides: typeOverrides, fieldSubstitutions: substitutions },
           namespaceMap,
-          XmlSchemaTypesService.parseTypeOverride,
-          () => undefined,
+          { parseTypeOverride: XmlSchemaTypesService.parseTypeOverride, resolveSubstituteFn: () => undefined },
         );
 
-        expect(substitutionSpy).toHaveBeenCalled();
-        expect(typeSpy).toHaveBeenCalled();
-        expect(substitutionSpy.mock.invocationCallOrder[0]).toBeLessThan(typeSpy.mock.invocationCallOrder[0]);
+        const resolvedPaths = navigateSpy.mock.calls.map(([, schemaPath]) => schemaPath);
+        expect(resolvedPaths.indexOf('/ns0:ShipOrder/ns0:OrderPerson')).toBeGreaterThanOrEqual(0);
+        expect(resolvedPaths.indexOf('/ns0:ShipOrder/ns0:OrderPerson')).toBeLessThan(
+          resolvedPaths.indexOf('/ns0:ShipOrder/ShipTo'),
+        );
       } finally {
-        substitutionSpy.mockRestore();
-        typeSpy.mockRestore();
+        navigateSpy.mockRestore();
       }
     });
   });
