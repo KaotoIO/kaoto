@@ -246,7 +246,7 @@ export class SchemaPathService {
       DocumentUtilService.resolveTypeFragment(parent);
     }
 
-    const pathExpressions = XPathService.extractFieldPaths(`/${elementSegment}`);
+    const pathExpressions = XPathService.extractReferencedFieldPaths(`/${elementSegment}`);
     if (pathExpressions.length === 0 || pathExpressions[0].pathSegments.length === 0) return undefined;
 
     const segment = pathExpressions[0].pathSegments[0];

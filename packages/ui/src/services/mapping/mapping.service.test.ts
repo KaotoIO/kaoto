@@ -347,9 +347,9 @@ describe('MappingService', () => {
       expect(paramForEach.children[0].children).toHaveLength(3);
     });
 
-    it('should handle XPath extractFieldPaths throwing in hasStaleSourceDocument', () => {
+    it('should handle XPath extractReferencedFieldPaths throwing in hasStaleSourceDocument', () => {
       const consoleSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
-      const extractSpy = vi.spyOn(XPathService, 'extractFieldPaths').mockImplementation(() => {
+      const extractSpy = vi.spyOn(XPathService, 'extractReferencedFieldPaths').mockImplementation(() => {
         throw new Error('Unexpected XPath error');
       });
 
@@ -800,9 +800,9 @@ describe('MappingService', () => {
       expect(ifConditionItem.expression).toBe('invalid[[xpath]]syntax');
     });
 
-    it('should handle XPath extractFieldPaths throwing in hasStaleSourceField', () => {
+    it('should handle XPath extractReferencedFieldPaths throwing in hasStaleSourceField', () => {
       const consoleSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
-      const extractSpy = vi.spyOn(XPathService, 'extractFieldPaths').mockImplementation(() => {
+      const extractSpy = vi.spyOn(XPathService, 'extractReferencedFieldPaths').mockImplementation(() => {
         throw new Error('Unexpected XPath error');
       });
 

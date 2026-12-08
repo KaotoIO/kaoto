@@ -1148,7 +1148,7 @@ export class CstVisitor {
   /**
    * Visits one side of a comparison like any other operand, so arithmetic, ranges and atomic operators keep all
    * their operands. A bare literal (`… = 'x'`) is then lifted out of the path that wraps it, since predicate
-   * consumers such as `XPathService.extractPredicate` read the literal's value directly.
+   * consumers such as `XPathFieldPathService.extractPredicate` read the literal's value directly.
    */
   private static visitComparisonOperand(rangeExpr: CstElement): ExprSingleNode | undefined {
     const operand = CstVisitor.visitRangeExpr(rangeExpr);

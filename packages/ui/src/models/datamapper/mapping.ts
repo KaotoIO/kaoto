@@ -299,7 +299,7 @@ export class OtherwiseItem extends InstructionItem {
  */
 const resolveContextPath = (item: ForEachItem | ForEachGroupItem) => {
   const parentContextPath = item.parent.contextPath;
-  const selectPath = XPathService.extractFieldPaths(item.expression, parentContextPath)[0];
+  const selectPath = XPathService.getLoopContextPath(item.expression, parentContextPath);
   return selectPath ? XPathService.toAbsolutePath(selectPath) : parentContextPath;
 };
 

@@ -228,7 +228,7 @@ describe('mapping.ts', () => {
       const contextPath = item.contextPath;
       expect(contextPath?.pathSegments.map((segment) => segment.name)).toEqual(['Root', '_items']);
 
-      const bodyPath = XPathService.toAbsolutePath(XPathService.extractFieldPaths('_v', contextPath)[0]);
+      const bodyPath = XPathService.toAbsolutePath(XPathService.extractReferencedFieldPaths('_v', contextPath)[0]);
       expect(bodyPath.pathSegments.map((segment) => segment.name)).toEqual(['Root', '_items', '_v']);
     });
   });

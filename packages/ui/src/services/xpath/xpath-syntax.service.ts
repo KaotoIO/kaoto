@@ -18,7 +18,7 @@ import { XPathParserResult } from './xpath-model';
  */
 export class XPathSyntaxService {
   /** The shared XPath 2.0 parser instance. */
-  static readonly parser = new XPath2Parser();
+  private static readonly parser = new XPath2Parser();
 
   /**
    * Parses an XPath expression string into a parser result
