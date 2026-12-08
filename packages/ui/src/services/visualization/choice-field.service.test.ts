@@ -1,4 +1,4 @@
-import { DocumentDefinitionType, DocumentType, IField } from '../../models/datamapper/document';
+import { DocumentDefinition, DocumentDefinitionType, DocumentType, IField } from '../../models/datamapper/document';
 import { IChoiceMenuGroupsConfig, IWrapperCandidate } from '../../models/datamapper/field-action';
 import { FieldItem, MappingTree } from '../../models/datamapper/mapping';
 import { FieldOverrideVariant, IFieldSubstituteInfo, Types } from '../../models/datamapper/types';
@@ -8,11 +8,18 @@ import {
   TargetDocumentNodeData,
   TargetFieldNodeData,
 } from '../../models/datamapper/visualization';
-import { TestUtil } from '../../stubs/datamapper/data-mapper';
+import {
+  getChoiceWithAbstractXsd,
+  getChoiceWithNamedTypesXsd,
+  getSchemaTestXsd,
+  getTestDocumentXsd,
+  TestUtil,
+} from '../../stubs/datamapper/data-mapper';
 import { QName } from '../../xml-schema-ts/QName';
 import { DocumentUtilService } from '../document/document-util.service';
 import { FieldOverrideService } from '../document/field-override.service';
 import { WrapperSelectionService } from '../document/wrapper-selection.service';
+import { XmlSchemaDocumentService } from '../document/xml-schema/xml-schema-document.service';
 import { MappingService } from '../mapping/mapping.service';
 import { SchemaPathService } from '../schema-path.service';
 import { ChoiceFieldService } from './choice-field.service';
@@ -116,7 +123,7 @@ describe('ChoiceFieldService', () => {
       expect(result.label).toBe('fallbackName');
     });
 
-    it('should populate childrenPreview from first 3 children', () => {
+    it('should populate children with all direct children and their types', () => {
       const children = [
         mockField({ displayName: 'A', name: 'a' }),
         mockField({ displayName: 'B', name: 'b' }),
@@ -126,17 +133,18 @@ describe('ChoiceFieldService', () => {
       ];
       const field = mockField({ fields: children });
 
-      const result = ChoiceFieldService.fieldToCandidate(field, 'key1', 0);
+      const result = ChoiceFieldService.fieldToCandidate(field, 'key1', 0, {}, true);
 
-      expect(result.childrenPreview).toEqual(['A', 'B', 'C']);
+      expect(result.children?.map((c) => c.name)).toEqual(['A', 'B', 'C', 'D', 'E']);
+      expect(result.children?.[0].typeLabel).toBe(children[0].type);
     });
 
-    it('should return undefined childrenPreview for field with no children', () => {
+    it('should return undefined children for field with no children', () => {
       const field = mockField({ fields: [] });
 
-      const result = ChoiceFieldService.fieldToCandidate(field, 'key1', 0);
+      const result = ChoiceFieldService.fieldToCandidate(field, 'key1', 0, {}, true);
 
-      expect(result.childrenPreview).toBeUndefined();
+      expect(result.children).toBeUndefined();
     });
 
     it('should use getChoiceMemberLabel for sequence wrapper fields', () => {
@@ -191,7 +199,7 @@ describe('ChoiceFieldService', () => {
       });
       vi.spyOn(VisualizationService, 'getChoiceMemberLabel').mockReturnValue('(key | value)');
 
-      const result = ChoiceFieldService.dissolveChoiceMembers([sequenceMember], namespaceMap);
+      const result = ChoiceFieldService.buildChoiceCandidates([sequenceMember], namespaceMap);
 
       expect(result).toHaveLength(1);
       expect(result[0]).toEqual(
@@ -202,7 +210,7 @@ describe('ChoiceFieldService', () => {
           selection: { memberIndex: 0 },
         }),
       );
-      expect(result[0].childrenPreview).toEqual(['key', 'value']);
+      expect(result[0].children?.map((c) => c.name)).toEqual(['key', 'value']);
     });
 
     it('should pass through normal members via fieldToCandidate', () => {
@@ -246,20 +254,167 @@ describe('ChoiceFieldService', () => {
   });
 
   describe('dissolveChoiceMembers (additional)', () => {
-    it('should include children preview for complex members', () => {
+    it('should include children for complex members when details are requested', () => {
       const member = mockField({
         name: 'address',
         displayName: 'Address',
         type: Types.Container,
         fields: [mockField({ displayName: 'Street' }), mockField({ displayName: 'City' })],
       });
-      const result = ChoiceFieldService.dissolveChoiceMembers([member], namespaceMap);
+      const result = ChoiceFieldService.buildChoiceCandidates([member], namespaceMap);
 
-      expect(result[0].childrenPreview).toEqual(['Street', 'City']);
+      expect(result[0].children?.map((c) => c.name)).toEqual(['Street', 'City']);
     });
 
     it('should handle empty members list', () => {
       expect(ChoiceFieldService.dissolveChoiceMembers([], namespaceMap)).toEqual([]);
+    });
+  });
+
+  describe('dissolveChoiceMembers candidate details from schema', () => {
+    const NS_T = 'urn:candidate-details';
+    const NS_CHOICE_ABSTRACT = 'http://www.example.com/CHOICE_ABSTRACT';
+
+    function loadDocument(fileName: string, xsd: string, namespaceUri: string, rootName: string) {
+      const definition = new DocumentDefinition(
+        DocumentType.SOURCE_BODY,
+        DocumentDefinitionType.XML_SCHEMA,
+        'test-doc',
+        { [fileName]: xsd },
+        { namespaceUri, name: rootName },
+      );
+      const document = XmlSchemaDocumentService.createXmlSchemaDocument(definition).document;
+      if (!document) throw new Error(`Failed to create ${fileName}`);
+      return document;
+    }
+
+    function loadChoiceMembers(fileName: string, xsd: string, namespaceUri: string, rootName: string): IField[] {
+      const document = loadDocument(fileName, xsd, namespaceUri, rootName);
+      const findChoice = (field: IField): IField | undefined =>
+        field.wrapperKind === 'choice' ? field : field.fields.map(findChoice).find(Boolean);
+      const choice = document.fields.map(findChoice).find(Boolean);
+      if (!choice) throw new Error(`No choice found in ${fileName}`);
+      return choice.fields;
+    }
+
+    const detailsNamespaceMap = { t: NS_T, xs: 'http://www.w3.org/2001/XMLSchema' };
+
+    beforeEach(() => {
+      // These tests parse real schemas, so they need the real substitution lookup instead of the file-level stubs.
+      vi.restoreAllMocks();
+    });
+
+    it('should skip details in the default cheap path for inline context menus', () => {
+      const members = loadChoiceMembers('ChoiceWithNamedTypes.xsd', getChoiceWithNamedTypesXsd(), NS_T, 'Root');
+      const candidates = ChoiceFieldService.dissolveChoiceMembers(members, detailsNamespaceMap);
+      expect(candidates[0].typeLabel).toBeUndefined();
+      expect(candidates[0].children).toBeUndefined();
+    });
+
+    it('should read the children of a member declared with a named complex type without resolving it', () => {
+      const members = loadChoiceMembers('ChoiceWithNamedTypes.xsd', getChoiceWithNamedTypesXsd(), NS_T, 'Root');
+      const address = members.find((m) => m.name === 'Address')!;
+      expect(address.fields).toHaveLength(0);
+
+      const [candidate] = ChoiceFieldService.buildChoiceCandidates(members, detailsNamespaceMap);
+
+      expect(candidate.typeLabel).toBe('t:Address_t');
+      expect(candidate.children).toEqual([
+        { name: 'street', typeLabel: 'xs:string' },
+        { name: 'zip', typeLabel: 'xs:int' },
+      ]);
+      expect(address.fields).toHaveLength(0);
+    });
+
+    it('should read the children of a member declared as a global element ref', () => {
+      const members = loadChoiceMembers('ChoiceWithNamedTypes.xsd', getChoiceWithNamedTypesXsd(), NS_T, 'Root');
+
+      const candidates = ChoiceFieldService.buildChoiceCandidates(members, detailsNamespaceMap);
+
+      const phone = candidates.find((c) => c.label === 'Phone');
+      expect(phone?.children).toEqual([{ name: 'number', typeLabel: 'xs:string' }]);
+    });
+
+    it('should fall back to the type category for an anonymous inline type', () => {
+      const members = loadChoiceMembers('ChoiceWithNamedTypes.xsd', getChoiceWithNamedTypesXsd(), NS_T, 'Root');
+
+      const candidates = ChoiceFieldService.buildChoiceCandidates(members, detailsNamespaceMap);
+
+      const inline = candidates.find((c) => c.label === 'Inline');
+      expect(inline?.typeLabel).toBe(Types.Container);
+      expect(inline?.children).toEqual([{ name: 'value', typeLabel: 'xs:string' }]);
+    });
+
+    it('should give abstract-in-choice candidates the type and children of their substitute element', () => {
+      const members = loadChoiceMembers(
+        'ChoiceWithAbstract.xsd',
+        getChoiceWithAbstractXsd(),
+        NS_CHOICE_ABSTRACT,
+        'Notification',
+      );
+
+      const candidates = ChoiceFieldService.buildChoiceCandidates(members, { ca: NS_CHOICE_ABSTRACT });
+
+      const email = candidates.find((c) => c.label === 'Email');
+      const sms = candidates.find((c) => c.label === 'SMS');
+      expect(email?.typeLabel).toBe('ca:Email_t');
+      expect(email?.children?.map((c) => c.name)).toEqual(expect.arrayContaining(['content', 'subject']));
+      expect(sms?.typeLabel).toBe('ca:SMS_t');
+      expect(sms?.children?.map((c) => c.name)).toEqual(expect.arrayContaining(['content', 'phoneNumber']));
+    });
+
+    it('should show nested choices as single choice rows and prefix attributes on SchemaTest.xsd PersonType', () => {
+      const NS_SCHEMA_TEST = 'http://www.example.com/test';
+      const document = loadDocument('SchemaTest.xsd', getSchemaTestXsd(), NS_SCHEMA_TEST, 'Root');
+      const person = document.fields[0].fields.find((f) => f.name === 'person')!;
+      const schemaNsMap = { test: NS_SCHEMA_TEST, xs: 'http://www.w3.org/2001/XMLSchema' };
+
+      const candidate = ChoiceFieldService.fieldToCandidate(person, '0', 0, schemaNsMap, true);
+
+      expect(candidate.typeLabel).toBe('test:PersonType');
+      expect(candidate.children).toEqual([
+        { name: '@id', typeLabel: 'xs:string' },
+        { name: '@version', typeLabel: 'xs:string' },
+        { name: 'name', typeLabel: 'xs:string' },
+        { name: 'street', typeLabel: 'xs:string' },
+        { name: 'city', typeLabel: 'xs:string' },
+        { name: 'email | phone | fax', typeLabel: 'choice' },
+        { name: 'createdBy', typeLabel: 'xs:string' },
+        { name: 'createdDate', typeLabel: 'xs:string' },
+      ]);
+    });
+
+    it('should show nested choice as one choice row inside a sequence-in-choice branch from TestDocument.xsd', () => {
+      const NS_TEST_DOC = 'io.kaoto.datamapper.poc.test';
+      const document = loadDocument('TestDocument.xsd', getTestDocumentXsd(), NS_TEST_DOC, 'TestDocument');
+      const nestedChoiceInSeq = document.fields[0].fields.find((f) => f.name === 'NestedChoiceInSequenceElement')!;
+      const choiceWrapper = nestedChoiceInSeq.fields[0];
+      const testDocNsMap = { ns0: NS_TEST_DOC, xs: 'http://www.w3.org/2001/XMLSchema' };
+
+      const candidates = ChoiceFieldService.buildChoiceCandidates(choiceWrapper.fields, testDocNsMap);
+      const seqCandidate = candidates.find((c) => c.label === 'seqKey, (innerA | innerB)');
+
+      expect(seqCandidate?.children).toEqual([
+        { name: 'seqKey', typeLabel: 'xs:string' },
+        { name: 'innerA | innerB', typeLabel: 'choice' },
+      ]);
+    });
+
+    it('should show a nested sequence child inside a nested choice as one sequence row', () => {
+      const members = loadChoiceMembers(
+        'ChoiceWithNamedTypes.xsd',
+        getChoiceWithNamedTypesXsd(),
+        NS_T,
+        'ChoiceWithNestedSequence',
+      );
+
+      const candidates = ChoiceFieldService.buildChoiceCandidates(members, detailsNamespaceMap);
+      const nestedChoice = candidates.find((c) => c.label === '(a, b) | c');
+
+      expect(nestedChoice?.children).toEqual([
+        { name: 'a, b', typeLabel: 'sequence' },
+        { name: 'c', typeLabel: 'xs:string' },
+      ]);
     });
   });
 

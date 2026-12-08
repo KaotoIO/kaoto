@@ -505,7 +505,7 @@ export class MappingActionRegistryService {
               current.field.fields,
               current.mappingTree.namespaceMap,
               existingFieldItems,
-              forEachContext,
+              { forEachContext },
             );
             return result.candidates.length === 0;
           }
