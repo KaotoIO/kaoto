@@ -7,21 +7,16 @@ import {
   PathSegment,
   Predicate,
   PredicateOperator,
-  PredicateOperatorSymbol,
   XPathOutputKind,
 } from '../../models/datamapper/xpath';
-import { DocumentUtilService } from '../document/document-util.service';
-import { getPrefixForNamespaceURI } from '../namespace-util';
 import { XPATH_2_0_FUNCTIONS } from './2.0/xpath-2.0-functions';
 import { XPath2Parser } from './2.0/xpath-2.0-parser';
 import { XPathFunctionCatalogService } from './catalog/xpath-function-catalog.service';
-import { CstVisitor } from './syntaxtree/xpath-syntaxtree-cst-visitor';
+import { PathExpressionService } from './path-expression.service';
 import {
-  ComparisonExprNode,
   ExprNode,
   ExprSingleNode,
   FilterExprNode,
-  LiteralNode,
   PathExprNode,
   PredicateNode,
   StepExprNode,
@@ -30,25 +25,24 @@ import {
 } from './syntaxtree/xpath-syntaxtree-model';
 import { XPathUtil } from './syntaxtree/xpath-syntaxtree-util';
 import { FunctionGroup, ValidatedXPathParseResult, XPathParserResult } from './xpath-model';
+import { XPathSyntaxService } from './xpath-syntax.service';
 
 /**
  * The collection of logic to parse/unparse XPath expressions.
  * The parse() method parses the XPath string and returns a syntax tree representation.
  * The other methods are used to introspect the parsed syntax tree and convert between
  * XPath expressions and DataMapper mapping model objects.
+ * The path-expression algebra lives in {@link PathExpressionService} and parsing and the simple-path checks in {@link XPathSyntaxService}.
  */
 export class XPathService {
-  static readonly parser = new XPath2Parser();
-
   /**
-   * Parses an XPath expression string into a parser result
+   * Parses an XPath expression string into a parser result.
+   * Delegates to {@link XPathSyntaxService.parse}.
    * @param xpath XPath expression string to parse
    * @returns parser result with CST, errors, and expression node
    */
   static parse(xpath: string): XPathParserResult {
-    const cstResult = XPathService.parser.parseXPath(xpath);
-    const exprNode = cstResult.cst ? CstVisitor.visit(cstResult.cst) : undefined;
-    return { ...cstResult, exprNode };
+    return XPathSyntaxService.parse(xpath);
   }
 
   /**
@@ -81,91 +75,23 @@ export class XPathService {
   /**
    * Checks whether an XPath expression string is a simple path (a single PathExpr with no functions,
    * operators, arithmetic, or predicates on any of its steps) — except a step may carry exactly one
-   * `[@key='literal']` predicate, which {@link isJsonKeyPredicate} recognizes as JSON Schema's
+   * `[@key='literal']` predicate, which {@link XPathSyntaxService} recognizes as JSON Schema's
    * deterministic field-addressing convention (every `fn:map`/`fn:string`/etc. step generated for a
    * JSON field carries one) rather than an arbitrary, potentially ambiguous filter.
+   * Delegates to {@link XPathSyntaxService.isSimplePath}.
    * @param expression XPath expression string to check
    */
   static isSimplePath(expression: string): boolean {
-    if (!expression?.trim()) return false;
-    const parsed = XPathService.parse(expression);
-    if (parsed.lexErrors.length > 0 || parsed.parseErrors.length > 0 || !parsed.exprNode) return false;
-    if (parsed.exprNode.expressions.length !== 1) return false;
-
-    // A union/intersect/except combination parses to a CombineExpr, so this one check also
-    // rejects `/a | /b` without having to inspect the raw CST for operator tokens.
-    const singleExpr = parsed.exprNode.expressions[0];
-    if (singleExpr.type !== XPathNodeType.PathExpr) return false;
-
-    const pathNode = singleExpr as PathExprNode;
-    if (pathNode.steps.length === 0) return false;
-
-    return pathNode.steps.every(
-      (step) =>
-        (!step.axis || step.axis === 'child' || step.axis === 'attribute') &&
-        (!step.reverseStep || step.reverseStep.isParentReference) &&
-        !XPathService.isWildcardStep(step) &&
-        XPathService.hasOnlyAllowedPredicates(step) &&
-        XPathService.hasValidFilterExpr(step),
-    );
+    return XPathSyntaxService.isSimplePath(expression);
   }
 
   /**
    * Whether the step tests names with a wildcard: `*`, `@*`, `ns:*` or `*:name`. The parser leaves the local
    * name of such a step empty; a `*` in the name or the prefix is recognized as well.
+   * Delegates to {@link XPathSyntaxService.isWildcardStep}.
    */
   static isWildcardStep(step: StepExprNode): boolean {
-    if (!step.nodeTest) return false;
-    const { prefix, localName } = step.nodeTest;
-    return !localName || localName === PathSegment.WILDCARD || prefix === PathSegment.WILDCARD;
-  }
-
-  /**
-   * A step may carry no predicates, or exactly one `[@key='literal']` JSON key predicate
-   * (see {@link isJsonKeyPredicate}); anything else disqualifies {@link isSimplePath}.
-   */
-  private static hasOnlyAllowedPredicates(step: StepExprNode): boolean {
-    if (!step.predicates?.length) return true;
-    return step.predicates.length === 1 && XPathService.isJsonKeyPredicate(step.predicates[0]);
-  }
-
-  /**
-   * A step's filter expression (if any) must have no predicates of its own and must be
-   * a bare variable reference or context item (e.g. `$var[...]` or `.[...]`).
-   */
-  private static hasValidFilterExpr(step: StepExprNode): boolean {
-    if (!step.filterExpr) return true;
-    if (step.filterExpr.predicates?.length) return false;
-
-    return (
-      step.filterExpr.primary.type === XPathNodeType.VarRef ||
-      step.filterExpr.primary.type === XPathNodeType.ContextItemExpr
-    );
-  }
-
-  /**
-   * Recognizes a `[@key='literal']` predicate — the shape every JSON Schema field step carries
-   * (see `JsonSchemaField`'s constructor), used only to address an `fn:map` entry by key, not to
-   * filter among several candidates. Anything else (a non-literal RHS, a non-`key` attribute, a
-   * non-equality operator) is treated as a real filter and left to disqualify {@link isSimplePath}.
-   */
-  private static isJsonKeyPredicate(predicate: PredicateNode): boolean {
-    if (predicate.expr.expressions.length !== 1) return false;
-    const expr = predicate.expr.expressions[0];
-    if (expr.type !== XPathNodeType.ComparisonExpr) return false;
-    const comparison = expr as ComparisonExprNode;
-    if (comparison.operator !== PredicateOperator.Equal && comparison.operator !== PredicateOperator.Eq) return false;
-
-    const left = comparison.left;
-    if (left.type !== XPathNodeType.PathExpr) return false;
-    if (left.steps.length !== 1) return false;
-    const onlyStep = left.steps[0];
-    if (!onlyStep.isAttribute || onlyStep.predicates.length > 0) return false;
-    if (onlyStep.nodeTest?.localName !== 'key' || onlyStep.nodeTest.prefix) return false;
-
-    return (
-      comparison.right?.type === XPathNodeType.Literal && (comparison.right as LiteralNode).literalType === 'string'
-    );
+    return XPathSyntaxService.isWildcardStep(step);
   }
 
   /**
@@ -383,7 +309,7 @@ export class XPathService {
 
   private static tryAddUniquePath(paths: PathExpression[], pathNode: PathExprNode, contextPath?: PathExpression): void {
     const pathExpr = XPathService.extractPathExpression(pathNode, contextPath);
-    if (!paths.some((comp) => XPathService.matchPath(comp, pathExpr))) {
+    if (!paths.some((comp) => PathExpressionService.matchPath(comp, pathExpr))) {
       paths.push(pathExpr);
     }
   }
@@ -559,88 +485,21 @@ export class XPathService {
     return '';
   }
 
-  private static matchPath(path1: PathExpression, path2: PathExpression): boolean {
-    if (
-      path1.isRelative !== path2.isRelative ||
-      path1.documentReferenceName !== path2.documentReferenceName ||
-      path1.pathSegments.length !== path2.pathSegments.length
-    ) {
-      return false;
-    }
-
-    return !path1.pathSegments.some((path1Segment, index) => {
-      const path2Segment = path2.pathSegments[index];
-      if (
-        path1Segment.name !== path2Segment.name ||
-        path1Segment.prefix !== path2Segment.prefix ||
-        path1Segment.isAttribute !== path2Segment.isAttribute ||
-        path1Segment.predicates.length !== path2Segment.predicates.length
-      ) {
-        return true;
-      }
-
-      return path1Segment.predicates.find((path1Predicate, predicateIndex) => {
-        const path2Predicate = path2Segment.predicates[predicateIndex];
-        if (!path2Predicate) return false;
-
-        return !XPathService.matchPredicate(path1Predicate, path2Predicate);
-      });
-    });
-  }
-
-  private static matchPredicate(predicate1: Predicate, predicate2: Predicate): boolean {
-    if (predicate1.operator !== predicate2.operator) {
-      return false;
-    }
-
-    let left1Match: boolean;
-    if (typeof predicate1.left === 'string') {
-      left1Match =
-        (typeof predicate2.left === 'string' && predicate1.left === predicate2.left) ||
-        (typeof predicate2.right === 'string' && predicate1.left === predicate2.right);
-    } else {
-      left1Match =
-        (predicate2.left instanceof PathExpression && XPathService.matchPath(predicate1.left, predicate2.left)) ||
-        (predicate2.right instanceof PathExpression && XPathService.matchPath(predicate1.left, predicate2.right));
-    }
-
-    let right1Match: boolean;
-    if (typeof predicate1.right === 'string') {
-      right1Match =
-        (typeof predicate2.left === 'string' && predicate1.right === predicate2.left) ||
-        (typeof predicate2.right === 'string' && predicate1.right === predicate2.right);
-    } else {
-      right1Match =
-        (predicate2.left instanceof PathExpression && XPathService.matchPath(predicate1.right, predicate2.left)) ||
-        (predicate2.right instanceof PathExpression && XPathService.matchPath(predicate1.right, predicate2.right));
-    }
-
-    return left1Match && right1Match;
-  }
-
   /**
    * Tests if the field matches with the passed in PathSegment.
+   * Delegates to {@link PathExpressionService.matchSegment}.
    * @param namespaces Namespace prefix to URI mapping
    * @param field Field to test
    * @param segment PathSegment to match against
    */
   static matchSegment(namespaces: { [p: string]: string }, field: IField, segment: PathSegment): boolean {
-    const hasNamespace = !!segment.prefix;
-    const namespaceUri = namespaces[segment.prefix];
-    if ((hasNamespace && field.namespaceURI !== namespaceUri) || field.name !== segment.name) {
-      return false;
-    }
-
-    return field.predicates.every((fieldPredicate) => {
-      return segment.predicates.find((segmentPredicate) =>
-        XPathService.matchPredicate(fieldPredicate, segmentPredicate),
-      );
-    });
+    return PathExpressionService.matchSegment(namespaces, field, segment);
   }
 
   /**
    * Generates PathExpression object representing the passed in document or field.
    * If contextPath is specified, this will return a relative path from the context path.
+   * Delegates to {@link PathExpressionService.toPathExpression}.
    * @param namespaceMap Namespace prefix to URI mapping
    * @param source Document or field to convert to path expression
    * @param contextPath Optional context path for relative path generation
@@ -650,163 +509,40 @@ export class XPathService {
     source: PrimitiveDocument | IField,
     contextPath?: PathExpression,
   ): PathExpression {
-    const doc = source.ownerDocument;
-    const answer = new PathExpression(contextPath);
-    answer.documentReferenceName = doc.getReferenceId(namespaceMap) || undefined;
-
-    const parentAbsPath = contextPath && XPathService.toAbsolutePath(contextPath);
-    const fieldStack = DocumentUtilService.getFieldStack(source, true)
-      .reverse()
-      .filter((f) => !f.wrapperKind);
-
-    if (!parentAbsPath) {
-      return fieldStack.reduce((acc, field) => {
-        const segment = XPathService.extractSegmentFromField(namespaceMap, field);
-        acc.pathSegments.push(segment);
-        return acc;
-      }, answer);
-    }
-
-    const sourceAbsPath = new PathExpression();
-    sourceAbsPath.documentReferenceName = answer.documentReferenceName;
-    for (const field of fieldStack) {
-      const segment = XPathService.extractSegmentFromField(namespaceMap, field);
-      sourceAbsPath.pathSegments.push(segment);
-    }
-
-    if (parentAbsPath.documentReferenceName !== sourceAbsPath.documentReferenceName) {
-      answer.isRelative = false;
-      answer.pathSegments = sourceAbsPath.pathSegments;
-      return answer;
-    }
-
-    const contextSegments = parentAbsPath.pathSegments;
-    const sourceSegments = sourceAbsPath.pathSegments;
-
-    let commonLength = 0;
-    while (
-      commonLength < Math.min(contextSegments.length, sourceSegments.length) &&
-      contextSegments[commonLength].name === sourceSegments[commonLength].name
-    ) {
-      commonLength++;
-    }
-
-    const parentRefsNeeded = contextSegments.length - commonLength;
-    for (let i = 0; i < parentRefsNeeded; i++) {
-      answer.pathSegments.push(new PathSegment('..', false));
-    }
-
-    for (let i = commonLength; i < sourceSegments.length; i++) {
-      answer.pathSegments.push(sourceSegments[i]);
-    }
-
-    return answer;
-  }
-
-  private static extractSegmentFromField(namespaceMap: { [p: string]: string }, field: IField): PathSegment {
-    return new PathSegment(
-      field.name,
-      field.isAttribute,
-      getPrefixForNamespaceURI(field.namespaceURI, namespaceMap),
-      field.predicates,
-    );
+    return PathExpressionService.toPathExpression(namespaceMap, source, contextPath);
   }
 
   /**
    * Generates XPath string representation from the passed in PathExpression object.
    * This is used when drag and drop is performed in UI, so that the source field could be added into the XPath
    * expression. The ability to handle predicates is currently limited to supporting string literals.
+   * Delegates to {@link PathExpressionService.toXPathString}.
    * @param pathExpression PathExpression object to convert to XPath string
    */
   static toXPathString(pathExpression: PathExpression): string {
-    if (pathExpression.isRelative && pathExpression.pathSegments.length === 0) {
-      return '.';
-    }
-
-    let prefix = '';
-    if (!pathExpression.isRelative) {
-      prefix = pathExpression.documentReferenceName ? `$${pathExpression.documentReferenceName}` : '/';
-    }
-
-    return pathExpression.pathSegments.reduce((acc, segment, index) => {
-      const segmentString = XPathService.segmentToXPathString(segment);
-      const addSeparator =
-        index !== 0 || (index === 0 && !pathExpression.isRelative && pathExpression.documentReferenceName);
-      const separator = addSeparator ? '/' : '';
-      return `${acc}${separator}${segmentString}`;
-    }, prefix);
-  }
-
-  private static segmentToXPathString(segment: PathSegment): string {
-    const qName = segment.prefix ? `${segment.prefix}:${segment.name}` : segment.name;
-    const namePart = segment.isAttribute ? `@${qName}` : qName;
-
-    const predicatesPart = segment.predicates.reduce((acc, predicate) => {
-      const prefix = acc ? `${acc} and ` : '';
-      const leftString =
-        predicate.left instanceof PathExpression ? XPathService.toXPathString(predicate.left) : `'${predicate.left}'`;
-      const operatorString = PredicateOperatorSymbol[predicate.operator as keyof typeof PredicateOperatorSymbol];
-      const rightString =
-        predicate.right instanceof PathExpression
-          ? XPathService.toXPathString(predicate.right)
-          : `'${predicate.right}'`;
-
-      return `${prefix}${leftString}${operatorString}${rightString}`;
-    }, '');
-
-    return predicatesPart ? `${namePart}[${predicatesPart}]` : namePart;
+    return PathExpressionService.toXPathString(pathExpression);
   }
 
   /**
    * Adds a source field represented with the passed in PathExpression object into the expression.
    * For now it just adds it with a leading comma.
+   * Delegates to {@link PathExpressionService.addSource}.
    * @param expression Existing XPath expression string
    * @param source PathExpression to add to the expression
    */
   static addSource(expression: string, source: PathExpression): string {
-    const sourceString = XPathService.toXPathString(source);
-    return expression ? `${expression}, ${sourceString}` : sourceString;
+    return PathExpressionService.addSource(expression, source);
   }
 
   /**
    * Converts a relative path to an absolute path by resolving context paths, and normalizes its `..` steps.
    * A relative path without a context path is relative to the document root. An absolute path without `..`
    * steps is returned as is.
+   * Delegates to {@link PathExpressionService.toAbsolutePath}.
    * @param relativePath PathExpression to convert to absolute
    * @returns absolute PathExpression
    */
   static toAbsolutePath(relativePath: PathExpression): PathExpression {
-    if (!relativePath.isRelative && !relativePath.pathSegments.some((segment) => segment.name === '..')) {
-      return relativePath;
-    }
-
-    const answer = new PathExpression();
-    answer.documentReferenceName = relativePath.documentReferenceName;
-    answer.pathSegments = [...relativePath.pathSegments];
-
-    let targetParentPath: PathExpression | undefined = relativePath.contextPath;
-    while (targetParentPath) {
-      answer.documentReferenceName = targetParentPath.documentReferenceName;
-      answer.pathSegments.unshift(...targetParentPath.pathSegments);
-      targetParentPath = targetParentPath.contextPath;
-    }
-
-    answer.pathSegments = XPathService.handleParentReferences(answer.pathSegments);
-
-    return answer;
-  }
-
-  private static handleParentReferences(pathSegments: PathSegment[]): PathSegment[] {
-    const processedSegments: PathSegment[] = [];
-    for (const segment of pathSegments) {
-      if (segment.name === '..') {
-        if (processedSegments.length > 0) {
-          processedSegments.pop();
-        }
-      } else {
-        processedSegments.push(segment);
-      }
-    }
-    return processedSegments;
+    return PathExpressionService.toAbsolutePath(relativePath);
   }
 }
