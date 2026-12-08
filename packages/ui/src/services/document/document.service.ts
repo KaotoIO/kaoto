@@ -15,6 +15,7 @@ import {
   RootElementOption,
   Types,
 } from '../../models/datamapper';
+import { ReportMessage } from '../../models/datamapper/schema';
 import { NS_XML, STANDARD_NAMESPACE_MAP } from '../../models/datamapper/standard-namespaces';
 import { PathExpression } from '../../models/datamapper/xpath';
 import { IMetadataApi } from '../../providers';
@@ -29,6 +30,12 @@ interface InitialDocumentsSet {
   sourceBodyDocument?: IDocument;
   sourceParameterMap: Map<string, IDocument>;
   targetBodyDocument?: IDocument;
+  /**
+   * Warnings raised while rebuilding the documents, most importantly persisted overrides that
+   * could not be restored. Collected across every document so the caller can surface them —
+   * without this they would die with the per-document result and the loss would be invisible.
+   */
+  warnings: ReportMessage[];
 }
 
 /**
@@ -271,19 +278,24 @@ export class DocumentService {
     if (!initModel) return null;
     const answer: InitialDocumentsSet = {
       sourceParameterMap: new Map<string, IDocument>(),
+      warnings: [],
+    };
+    const collect = (result: CreateDocumentResult) => {
+      if (result.warnings?.length) answer.warnings.push(...result.warnings);
+      return result;
     };
     if (initModel.sourceBody) {
-      const result = DocumentService.doCreateDocumentFromDefinition(initModel.sourceBody, namespaceMap);
+      const result = collect(DocumentService.doCreateDocumentFromDefinition(initModel.sourceBody, namespaceMap));
       if (result.document) answer.sourceBodyDocument = result.document;
     }
     if (initModel.sourceParameters) {
       for (const [key, value] of Object.entries(initModel.sourceParameters)) {
-        const result = DocumentService.doCreateDocumentFromDefinition(value, namespaceMap);
+        const result = collect(DocumentService.doCreateDocumentFromDefinition(value, namespaceMap));
         answer.sourceParameterMap.set(key, result.document ?? new PrimitiveDocument(value));
       }
     }
     if (initModel.targetBody) {
-      const result = DocumentService.doCreateDocumentFromDefinition(initModel.targetBody, namespaceMap);
+      const result = collect(DocumentService.doCreateDocumentFromDefinition(initModel.targetBody, namespaceMap));
       if (result.document) answer.targetBodyDocument = result.document;
     }
     return answer;

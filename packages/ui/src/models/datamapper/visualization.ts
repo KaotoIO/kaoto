@@ -578,9 +578,15 @@ export type LineProps = LineCoord & {
   lineStyle: MappingLineStyle;
 };
 
-/** Props passed to the alert notification handler. */
+/**
+ * Props passed to the alert notification handler.
+ *
+ * `timeout` follows PatternFly: omitted means the alert dismisses itself after the default delay.
+ * Pass `false` for an alert the user must not miss — one reporting that something was dropped
+ * rather than something that merely happened, where a toast that expires unread is no report.
+ */
 export type SendAlertProps = Required<Pick<AlertProps, 'variant' | 'title'>> &
-  Partial<Pick<AlertProps, 'key'>> & { description?: string };
+  Partial<Pick<AlertProps, 'key' | 'timeout'>> & { description?: string };
 
 export enum NameValidationStatus {
   EMPTY,

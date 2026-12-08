@@ -173,17 +173,18 @@ export class XmlSchemaDocumentService {
     XmlSchemaDocumentService.populateNamedTypeFragments(document);
     XmlSchemaDocumentService.populateElement(document, document.fields, document.rootElement!);
 
-    DocumentUtilService.processOverrides(document, resolvedDefinition, namespaceMap, {
+    const restoration = DocumentUtilService.processOverrides(document, resolvedDefinition, namespaceMap, {
       parseTypeOverride: XmlSchemaTypesService.parseTypeOverride,
       resolveSubstituteFn: XmlSchemaTypesService.resolveSubstitution,
     });
 
     const rootElementOptions = XmlSchemaDocumentUtilService.collectRootElementOptions(collection, analysis.edges);
-    const validationStatus = analysis.warnings.length > 0 ? 'warning' : 'success';
+    const warnings = [...analysis.warnings, ...DocumentUtilService.describeRestorationReport(restoration)];
+    const validationStatus = warnings.length > 0 ? 'warning' : 'success';
 
     return {
       validationStatus,
-      warnings: analysis.warnings.length > 0 ? analysis.warnings : undefined,
+      warnings: warnings.length > 0 ? warnings : undefined,
       documentDefinition: resolvedDefinition,
       document,
       rootElementOptions,
