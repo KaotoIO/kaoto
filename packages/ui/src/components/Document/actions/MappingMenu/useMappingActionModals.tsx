@@ -77,7 +77,7 @@ export function useMappingActionModals(mapping: MappingItem | undefined, onUpdat
       ancestorFieldItem.field.fields,
       namespaceMap,
       existingFieldItems,
-      forEachContext,
+      { forEachContext, withDetails: isAddFieldOpen },
     );
   })();
 

@@ -99,15 +99,24 @@ export class ChoiceFieldService extends WrapperBaseService {
       : field.displayName || field.name;
   }
 
-  /** Converts a schema field into an {@link IWrapperCandidate} for inline menus and the selection modal. */
-  static fieldToCandidate(field: IField, key: string, memberIndex: number): IWrapperCandidate {
+  /**
+   * Converts a schema field into an {@link IWrapperCandidate} for inline menus and the selection modal.
+   * @param withDetails Also build the details pane data (`typeLabel`, `description`, `children`). Off by default:
+   * only the open selection modal shows it, and building it resolves named-type fragments.
+   */
+  static fieldToCandidate(
+    field: IField,
+    key: string,
+    memberIndex: number,
+    namespaceMap: Record<string, string> = {},
+    withDetails = false,
+  ): IWrapperCandidate {
     const label = ChoiceFieldService.getChoiceFieldDisplayName(field);
     return {
       key,
       label,
       typeBadge: field.type,
-      description: field.description,
-      childrenPreview: this.formatChildrenPreview(field),
+      ...(withDetails ? this.buildCandidateDetails(field, namespaceMap) : {}),
       selection: { memberIndex },
     };
   }
@@ -119,8 +128,15 @@ export class ChoiceFieldService extends WrapperBaseService {
    * Abstract-in-choice dissolution ensures users pick a concrete type directly
    * without navigating through the intermediate abstract element. On confirm,
    * both `selectedMemberIndex` and `selectedMemberQName` are set in one action.
+   *
+   * @param withDetails Also build the details pane data for each candidate. Off by default; pass `true` only while
+   * the selection modal is open.
    */
-  static dissolveChoiceMembers(members: IField[], namespaceMap: Record<string, string>): IWrapperCandidate[] {
+  static dissolveChoiceMembers(
+    members: IField[],
+    namespaceMap: Record<string, string>,
+    withDetails = false,
+  ): IWrapperCandidate[] {
     return members.flatMap((member, index) => {
       if (member.wrapperKind === 'abstract') {
         const candidates = FieldOverrideService.getFieldSubstitutionCandidates(member, namespaceMap);
@@ -128,13 +144,19 @@ export class ChoiceFieldService extends WrapperBaseService {
           key: `${index}:${qname}`,
           label: info.displayName,
           typeBadge: info.type,
+          ...(withDetails ? this.buildSubstituteDetails(member, qname, info, candidates, namespaceMap) : {}),
           selection: { memberIndex: index, substituteQName: qname },
         }));
       }
       // Plain elements and xs:sequence branches both map to a single candidate; fieldToCandidate
       // derives a dissolved "(child | child)" label for the sequence from its children.
-      return [this.fieldToCandidate(member, String(index), index)];
+      return [this.fieldToCandidate(member, String(index), index, namespaceMap, withDetails)];
     });
+  }
+
+  /** Builds {@link IWrapperCandidate} entries with full schema details for the choice selection modal. */
+  static buildChoiceCandidates(members: IField[], namespaceMap: Record<string, string>): IWrapperCandidate[] {
+    return this.dissolveChoiceMembers(members, namespaceMap, true);
   }
 
   static resolveChoiceWrapper(

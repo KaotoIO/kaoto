@@ -44,17 +44,29 @@ export interface IMemberSelection {
 
 /**
  * Display-ready candidate for the wrapper selection modal or inline menu.
- * Built by {@link ChoiceFieldService} from schema fields; consumed by
- * {@link WrapperSelectionModal} and inline menu builders without further
- * transformation.
+ * Built by {@link ChoiceFieldService}, {@link AbstractFieldService}, and {@link FieldCandidateService} from schema
+ * fields; consumed by {@link WrapperSelectionModal} and inline menu builders without further transformation.
  */
 export interface IWrapperCandidate {
   key: string;
   label: string;
   typeBadge: Types;
+  /** Qualified type name (e.g. `tns:Email_t`) for the details pane; the category from {@link typeBadge} when the type is anonymous. */
+  typeLabel?: string;
   description?: string;
-  childrenPreview?: string[];
+  /**
+   * Child fields of the candidate, shown in the selection modal's details pane. Nested `choice` and `sequence`
+   * compositors are each shown as one row; attribute names start with `@`.
+   */
+  children?: IWrapperCandidateChild[];
   selection: IMemberSelection;
+}
+
+/** A child field, or a nested choice/sequence compositor, of an {@link IWrapperCandidate}, for display only. */
+export interface IWrapperCandidateChild {
+  name: string;
+  /** Qualified type name (e.g. `xs:int`); the type category when the type is anonymous. */
+  typeLabel: string;
 }
 
 // ── Resolved-state contracts ──
