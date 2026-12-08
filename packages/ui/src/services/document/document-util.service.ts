@@ -350,9 +350,10 @@ export class DocumentUtilService {
    * Low level API to apply multiple field type overrides to a document.
    * UI component should use {@link FieldOverrideService.applyFieldTypeOverride()}.
    *
-   * Iterates through all provided overrides and applies them to the document.
-   * Each override modifies both the field in the document tree and updates
-   * the DocumentDefinition to keep them in sync.
+   * Routed through {@link processOverrides}, so the overrides are applied in the same depth order
+   * the load path uses. Each override modifies both the field in the document tree and updates
+   * the DocumentDefinition to keep them in sync. The restoration report is discarded; callers
+   * that need to know what could not be restored should call {@link processOverrides} directly.
    *
    * @param document - The document to apply overrides to
    * @param overrides - Array of field type overrides to apply
@@ -382,10 +383,22 @@ export class DocumentUtilService {
     namespaceMap: Record<string, string>,
     parseTypeOverride: ParseTypeOverrideFn,
   ): void {
-    for (const override of overrides) {
-      DocumentUtilService.restoreTypeOverride(document, override, namespaceMap, parseTypeOverride);
-    }
+    DocumentUtilService.processOverrides(document, { fieldTypeOverrides: overrides }, namespaceMap, {
+      parseTypeOverride,
+      resolveSubstituteFn: DocumentUtilService.NO_SUBSTITUTIONS,
+    });
   }
+
+  /** A substitute resolver for the single-kind entry points, which never carry substitutions. */
+  private static readonly NO_SUBSTITUTIONS: ResolveSubstituteFn = () => undefined;
+
+  /**
+   * A type override parser for the single-kind entry points that carry no type overrides.
+   * Reaching it would mean an override of a kind the caller never passed.
+   */
+  private static readonly NO_TYPE_OVERRIDES: ParseTypeOverrideFn = () => {
+    throw new Error('No type override parser was supplied');
+  };
 
   /**
    * Low level API to apply a field type override to a document.
@@ -600,7 +613,9 @@ export class DocumentUtilService {
 
   /**
    * Low level API to apply multiple choice selections to a document.
-   * Iterates through all provided selections and delegates to {@link processChoiceSelection} for each.
+   * Routed through {@link processOverrides}, so the selections are applied in the same depth order
+   * the load path uses. The restoration report is discarded; callers that need to know what could
+   * not be restored should call {@link processOverrides} directly.
    *
    * @param document - The document to apply selections to
    * @param selections - Array of choice selections to apply
@@ -614,9 +629,10 @@ export class DocumentUtilService {
     selections: IChoiceSelection[],
     namespaceMap: Record<string, string>,
   ): void {
-    for (const selection of selections) {
-      DocumentUtilService.processChoiceSelection(document, selection, namespaceMap);
-    }
+    DocumentUtilService.processOverrides(document, { choiceSelections: selections }, namespaceMap, {
+      parseTypeOverride: DocumentUtilService.NO_TYPE_OVERRIDES,
+      resolveSubstituteFn: DocumentUtilService.NO_SUBSTITUTIONS,
+    });
   }
 
   /**
