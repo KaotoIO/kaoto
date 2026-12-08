@@ -1,3 +1,4 @@
+import { cloneDeep } from 'lodash';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -7,7 +8,7 @@ import {
   DocumentType,
   Types,
 } from '../../models/datamapper';
-import { IFieldTypeOverride } from '../../models/datamapper/metadata';
+import { IChoiceSelection, IFieldSubstitution, IFieldTypeOverride } from '../../models/datamapper/metadata';
 import { NS_XML_SCHEMA } from '../../models/datamapper/standard-namespaces';
 import { FieldOverrideVariant } from '../../models/datamapper/types';
 import { TestUtil } from '../../stubs/datamapper/data-mapper';
@@ -25,14 +26,16 @@ import { XmlSchemaTypesService } from './xml-schema/xml-schema-types.service';
  * currently covered. These are characterisation tests: they record what happens today so that
  * a refactor which changes it fails loudly rather than silently.
  *
- * Deliberately absent: an assertion that a persisted override at a renumbered path is silently
- * discarded. That is a real defect and this fixture reproduces it, but such an assertion inverts
- * when the defect is fixed, and the fix is owned by a separate bug issue rather than by the
- * refactoring this file precedes. It lands with that fix, so the red test arrives for someone
- * who is reading the issue that explains it.
+ * The second half of the file covers what happens once a path stops resolving. An override at a
+ * renumbered path is still discarded — resolving it tolerantly is a separate change — but it is
+ * no longer discarded in silence, which is what the issue titled "are discarded silently" asks
+ * for first.
  */
 describe('DocumentUtilService — schema path stability for persisted overrides', () => {
   const namespaceMap = { ns0: 'io.kaoto.datamapper.poc.test', xs: NS_XML_SCHEMA };
+
+  const warningText = (result: { warnings?: { message: string }[] }) =>
+    (result.warnings ?? []).map((warning) => warning.message).join('\n');
 
   const buildDocWithChoice = () => {
     const doc = TestUtil.createSourceOrderDoc();
@@ -130,6 +133,223 @@ describe('DocumentUtilService — schema path stability for persisted overrides'
       expect(wrappersAfter).toHaveLength(2);
       expect(wrappersAfter[0].fields.map((f) => f.name)).toEqual(['fax', 'telex']);
       expect(wrappersAfter[1].fields.map((f) => f.name)).toEqual(['email', 'phone']);
+    });
+  });
+
+  describe('reporting overrides the schema no longer accommodates', () => {
+    const xsd = (body: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="io.kaoto.datamapper.poc.test"
+           targetNamespace="io.kaoto.datamapper.poc.test"
+           elementFormDefault="qualified">
+  <xs:element name="Root">
+    <xs:complexType>
+      <xs:sequence>${body}</xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>`;
+
+    const EMAIL_CHOICE = `
+        <xs:choice>
+          <xs:element name="email" type="xs:string"/>
+          <xs:element name="phone" type="xs:string"/>
+        </xs:choice>`;
+    const INSERTED_CHOICE = `
+        <xs:choice>
+          <xs:element name="fax" type="xs:string"/>
+          <xs:element name="telex" type="xs:string"/>
+        </xs:choice>`;
+
+    const EMAIL_OVERRIDE: IFieldTypeOverride = {
+      schemaPath: '/ns0:Root/{choice:0}/ns0:email',
+      type: 'xs:int',
+      originalType: 'xs:string',
+      variant: FieldOverrideVariant.FORCE,
+    };
+    const PHONE_SELECTION: IChoiceSelection = { schemaPath: '/ns0:Root/{choice:0}', selectedMemberIndex: 1 };
+
+    /** Rebuilds the document from `body` carrying `overrides`, as reopening the editor would. */
+    const reopen = (body: string, overrides: Partial<DocumentDefinition>) => {
+      const definition = new DocumentDefinition(
+        DocumentType.SOURCE_BODY,
+        DocumentDefinitionType.XML_SCHEMA,
+        BODY_DOCUMENT_ID,
+        { 'choices.xsd': xsd(body) },
+      );
+      Object.assign(definition, cloneDeep(overrides));
+
+      const result = XmlSchemaDocumentService.createXmlSchemaDocument(definition, namespaceMap);
+      const choices = result.document!.fields[0].fields.filter((f) => f.wrapperKind === 'choice');
+      return { result, choices };
+    };
+
+    it('applies overrides unchanged and silently when the schema did not change', () => {
+      const { result, choices } = reopen(EMAIL_CHOICE, {
+        fieldTypeOverrides: [EMAIL_OVERRIDE],
+        choiceSelections: [PHONE_SELECTION],
+      });
+
+      expect(choices[0].fields.find((f) => f.name === 'email')!.type).toBe(Types.Integer);
+      expect(choices[0].selectedMemberIndex).toBe(1);
+      expect(result.validationStatus).toBe('success');
+      expect(result.warnings).toBeUndefined();
+    });
+
+    it('reports a type override whose choice segment an inserted sibling renumbered', () => {
+      // The defect the issue opens with. Resolving the moved path is a later change; what must
+      // not happen either way is that the override disappears without a word.
+      const { result, choices } = reopen(INSERTED_CHOICE + EMAIL_CHOICE, { fieldTypeOverrides: [EMAIL_OVERRIDE] });
+
+      expect(choices[1].fields.find((f) => f.name === 'email')!.type).toBe(Types.String);
+      expect(result.validationStatus).toBe('warning');
+      expect(warningText(result)).toContain('no longer contains those fields');
+      expect(warningText(result)).toContain(EMAIL_OVERRIDE.schemaPath);
+    });
+
+    it('reports a type override whose field the schema no longer has', () => {
+      const { result } = reopen(EMAIL_CHOICE, {
+        fieldTypeOverrides: [{ ...EMAIL_OVERRIDE, schemaPath: '/ns0:Root/{choice:0}/ns0:pager' }],
+      });
+
+      expect(result.validationStatus).toBe('warning');
+      expect(warningText(result)).toContain('no longer contains those fields');
+    });
+
+    it('reports a type override whose path uses a namespace prefix the document does not register', () => {
+      // A second way to end up with an unresolvable path: `matchSegment` fails every element
+      // segment when the prefix has no URI in the map.
+      const { result, choices } = reopen(EMAIL_CHOICE, {
+        fieldTypeOverrides: [{ ...EMAIL_OVERRIDE, schemaPath: '/zzz:Root/{choice:0}/zzz:email' }],
+      });
+
+      expect(choices[0].fields.find((f) => f.name === 'email')!.type).toBe(Types.String);
+      expect(result.validationStatus).toBe('warning');
+      expect(warningText(result)).toContain('no longer contains those fields');
+    });
+
+    it('reports a type override whose recorded type cannot be read', () => {
+      // The swallowed `catch`: the field resolves, the recorded type does not.
+      const { result, choices } = reopen(EMAIL_CHOICE, {
+        fieldTypeOverrides: [{ ...EMAIL_OVERRIDE, type: 'nope:Missing' }],
+      });
+
+      expect(choices[0].fields.find((f) => f.name === 'email')!.type).toBe(Types.String);
+      expect(result.validationStatus).toBe('warning');
+      expect(warningText(result)).toContain('cannot be resolved against this schema');
+    });
+
+    it('reports a choice selection whose compositor the schema no longer has', () => {
+      const { result } = reopen(EMAIL_CHOICE, {
+        choiceSelections: [{ ...PHONE_SELECTION, schemaPath: '/ns0:Root/{choice:7}' }],
+      });
+
+      expect(result.validationStatus).toBe('warning');
+      expect(warningText(result)).toContain('no longer contains those fields');
+    });
+
+    it('reports a choice selection whose member index the compositor no longer offers', () => {
+      const { result, choices } = reopen(EMAIL_CHOICE, {
+        choiceSelections: [{ ...PHONE_SELECTION, selectedMemberIndex: 9 }],
+      });
+
+      expect(choices[0].selectedMemberIndex).toBeUndefined();
+      expect(result.validationStatus).toBe('warning');
+      expect(warningText(result)).toContain('no longer contains those fields');
+    });
+
+    it('reports a choice selection whose path uses a namespace prefix the document does not register', () => {
+      const { result, choices } = reopen(EMAIL_CHOICE, {
+        choiceSelections: [{ ...PHONE_SELECTION, schemaPath: '/zzz:Root/{choice:0}' }],
+      });
+
+      expect(choices[0].selectedMemberIndex).toBeUndefined();
+      expect(result.validationStatus).toBe('warning');
+      expect(warningText(result)).toContain('no longer contains those fields');
+    });
+
+    it('names every unrestored path, and caps the list so one broken schema stays readable', () => {
+      const { result } = reopen(EMAIL_CHOICE, {
+        fieldTypeOverrides: ['a', 'b', 'c', 'd'].map((name) => ({
+          ...EMAIL_OVERRIDE,
+          schemaPath: `/ns0:Root/{choice:0}/ns0:${name}`,
+        })),
+      });
+
+      const text = warningText(result);
+      expect(text).toContain('"/ns0:Root/{choice:0}/ns0:a"');
+      expect(text).toContain('"/ns0:Root/{choice:0}/ns0:c"');
+      expect(text).not.toContain('ns0:d');
+      expect(text).toContain('and 1 more');
+    });
+  });
+
+  describe('reporting substitutions the schema no longer accommodates', () => {
+    const xsd = (body: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="io.kaoto.datamapper.poc.test"
+           targetNamespace="io.kaoto.datamapper.poc.test"
+           elementFormDefault="qualified">
+  <xs:element name="Root">
+    <xs:complexType>
+      <xs:sequence>${body}</xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="AbstractAnimal" type="xs:string" abstract="true"/>
+  <xs:element name="Dog" type="xs:string" substitutionGroup="tns:AbstractAnimal"/>
+  <xs:element name="Cat" type="xs:string" substitutionGroup="tns:AbstractAnimal"/>
+
+  <xs:element name="AbstractPlant" type="xs:string" abstract="true"/>
+  <xs:element name="Tree" type="xs:string" substitutionGroup="tns:AbstractPlant"/>
+</xs:schema>`;
+
+    const ANIMAL_REF = '<xs:element ref="tns:AbstractAnimal"/>';
+    const PLANT_REF = '<xs:element ref="tns:AbstractPlant"/>';
+
+    const CAT_SUBSTITUTION: IFieldSubstitution = {
+      schemaPath: '/ns0:Root/{abstract:0}',
+      name: 'ns0:Cat',
+      originalName: 'ns0:AbstractAnimal',
+    };
+
+    const reopen = (body: string, substitutions: IFieldSubstitution[]) => {
+      const definition = new DocumentDefinition(
+        DocumentType.SOURCE_BODY,
+        DocumentDefinitionType.XML_SCHEMA,
+        BODY_DOCUMENT_ID,
+        { 'animals.xsd': xsd(body) },
+      );
+      definition.fieldSubstitutions = cloneDeep(substitutions);
+
+      const result = XmlSchemaDocumentService.createXmlSchemaDocument(definition, namespaceMap);
+      const wrappers = result.document!.fields[0].fields.filter((f) => f.wrapperKind === 'abstract');
+      return { result, wrappers };
+    };
+
+    it('applies a substitution unchanged and silently when the schema did not change', () => {
+      const { result, wrappers } = reopen(ANIMAL_REF, [CAT_SUBSTITUTION]);
+
+      expect(wrappers[0].selectedMemberQName?.getLocalPart()).toBe('Cat');
+      expect(result.validationStatus).toBe('success');
+      expect(result.warnings).toBeUndefined();
+    });
+
+    it('reports a substitution whose recorded substitute the schema no longer offers', () => {
+      // `{abstract:0}` now names the plant wrapper, which has never heard of a cat.
+      const { result, wrappers } = reopen(PLANT_REF + ANIMAL_REF, [CAT_SUBSTITUTION]);
+
+      expect(wrappers[0].selectedMemberQName).toBeUndefined();
+      expect(wrappers[1].selectedMemberQName).toBeUndefined();
+      expect(result.validationStatus).toBe('warning');
+      expect(warningText(result)).toContain('no longer among the available elements');
+    });
+
+    it('reports a substitution whose path uses a namespace prefix the document does not register', () => {
+      const { result, wrappers } = reopen(ANIMAL_REF, [{ ...CAT_SUBSTITUTION, schemaPath: '/zzz:Root/{abstract:0}' }]);
+
+      expect(wrappers[0].selectedMemberQName).toBeUndefined();
+      expect(result.validationStatus).toBe('warning');
+      expect(warningText(result)).toContain('no longer contains those fields');
     });
   });
 });

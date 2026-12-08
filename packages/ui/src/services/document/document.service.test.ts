@@ -2,6 +2,7 @@ import {
   BODY_DOCUMENT_ID,
   DocumentDefinition,
   DocumentDefinitionType,
+  DocumentInitializationModel,
   DocumentType,
   FieldCardinality,
   IDocument,
@@ -14,6 +15,7 @@ import {
   Types,
 } from '../../models/datamapper';
 import { IFieldSubstitution } from '../../models/datamapper/metadata';
+import { NS_XML_SCHEMA } from '../../models/datamapper/standard-namespaces';
 import { FieldOverrideVariant } from '../../models/datamapper/types';
 import { PathExpression } from '../../models/datamapper/xpath';
 import { IMetadataApi } from '../../providers';
@@ -1318,6 +1320,63 @@ describe('DocumentService', () => {
       // Should handle gracefully even if schema has issues
       expect(result.validationStatus).toBeDefined();
       expect(['success', 'error']).toContain(result.validationStatus);
+    });
+  });
+
+  describe('createInitialDocuments()', () => {
+    const namespaceMap = { ns0: 'io.kaoto.datamapper.poc.test', xs: NS_XML_SCHEMA };
+    const xsd = `<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="io.kaoto.datamapper.poc.test"
+           targetNamespace="io.kaoto.datamapper.poc.test"
+           elementFormDefault="qualified">
+  <xs:element name="Root">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="email" type="xs:string"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>`;
+
+    const definitionWith = (documentType: DocumentType, schemaPath: string) => {
+      const definition = new DocumentDefinition(documentType, DocumentDefinitionType.XML_SCHEMA, BODY_DOCUMENT_ID, {
+        'root.xsd': xsd,
+      });
+      definition.fieldTypeOverrides = [
+        { schemaPath, type: 'xs:int', originalType: 'xs:string', variant: FieldOverrideVariant.FORCE },
+      ];
+      return definition;
+    };
+
+    it('carries the warnings of every document it builds', () => {
+      // Without this the per-document result is discarded along with its warnings, which is why
+      // the load path used to drop persisted overrides in silence.
+      const initModel = new DocumentInitializationModel(
+        { param: definitionWith(DocumentType.PARAM, '/ns0:Root/ns0:gone-from-parameter') },
+        definitionWith(DocumentType.SOURCE_BODY, '/ns0:Root/ns0:gone-from-source'),
+        definitionWith(DocumentType.TARGET_BODY, '/ns0:Root/ns0:gone-from-target'),
+      );
+
+      const documents = DocumentService.createInitialDocuments(initModel, namespaceMap);
+
+      const text = documents!.warnings.map((warning) => warning.message).join('\n');
+      expect(documents!.warnings).toHaveLength(3);
+      expect(text).toContain('gone-from-source');
+      expect(text).toContain('gone-from-parameter');
+      expect(text).toContain('gone-from-target');
+    });
+
+    it('reports no warnings when every override was restored', () => {
+      const initModel = new DocumentInitializationModel(
+        {},
+        definitionWith(DocumentType.SOURCE_BODY, '/ns0:Root/ns0:email'),
+        definitionWith(DocumentType.TARGET_BODY, '/ns0:Root/ns0:email'),
+      );
+
+      const documents = DocumentService.createInitialDocuments(initModel, namespaceMap);
+
+      expect(documents!.warnings).toEqual([]);
     });
   });
 
