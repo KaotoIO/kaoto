@@ -182,3 +182,33 @@ suite('DeploymentsProvider — reachability poll uses 3-second timeout', functio
 		);
 	});
 });
+
+// ─── Integrations that run from a camel run --runtime=camel-main project ──────
+
+suite('DeploymentsProvider — integration of a camel run --runtime=camel-main project', function () {
+	const createProvider = useDeploymentsProviders();
+
+	test('is named after the file that its routes were copied from', async function () {
+		const { portManager } = makePortManager(true);
+		portManager.getUsedPorts().add(8080);
+		const source = 'nested:/work/.camel-jbang-run/1796772226785/target/CamelJBang-1.0-SNAPSHOT.jar/!BOOT-INF/classes/!/camel/sample2.camel.yaml:5';
+
+		const originalFetch = global.fetch;
+		global.fetch = async () =>
+			new Response(JSON.stringify({ route: { routes: [{ routeId: 'route-1151', source, from: 'timer://template', state: 'Started' }] } }));
+
+		try {
+			const provider = createProvider(portManager);
+			await provider.refresh();
+			const [localhost] = await provider.getChildren();
+			const integrations = await provider.getChildren(localhost);
+
+			assert.deepStrictEqual(
+				integrations.map((item) => [item.label, item.description, item.tooltip]),
+				[['sample2', 'sample2.camel.yaml', 'sample2.camel.yaml']],
+			);
+		} finally {
+			global.fetch = originalFetch;
+		}
+	});
+});
