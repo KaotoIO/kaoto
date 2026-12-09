@@ -45,12 +45,11 @@ import {
   PrimitiveDocument,
 } from '../models/datamapper/document';
 import { MappingTree, VariableItem } from '../models/datamapper/mapping';
-import { ReportMessage } from '../models/datamapper/schema';
 import { STANDARD_NAMESPACE_MAP } from '../models/datamapper/standard-namespaces';
 import { CanvasView } from '../models/datamapper/view';
 import { TargetRenderIndex } from '../models/datamapper/visualization';
 import { DataMapperSettingsService } from '../services/datamapper-settings.service';
-import { DocumentService } from '../services/document/document.service';
+import { DocumentLoadWarning, DocumentService } from '../services/document/document.service';
 import { MappingService } from '../services/mapping/mapping.service';
 import { MappingSerializerService } from '../services/mapping/mapping-serializer.service';
 import { TargetRenderService } from '../services/visualization/target-render.service';
@@ -129,6 +128,18 @@ const getStepSettingsAlerts = ({ warnings, error }: IStepSettingsResult): SendAl
   ...(error ? [createAlert(AlertVariant.danger, 'Could not update the DataMapper step', error)] : []),
 ];
 
+/** Names a document the way the user finds it on the canvas: by side, and a parameter by its name. */
+const getDocumentLabel = (documentType: DocumentType, documentId: string): string => {
+  switch (documentType) {
+    case DocumentType.SOURCE_BODY:
+      return 'Source body';
+    case DocumentType.TARGET_BODY:
+      return 'Target body';
+    case DocumentType.PARAM:
+      return `Parameter "${documentId}"`;
+  }
+};
+
 /**
  * Alerts for warnings raised while rebuilding the documents, most importantly persisted field
  * overrides that could not be restored after a schema edit. Raised here rather than in the
@@ -137,13 +148,17 @@ const getStepSettingsAlerts = ({ warnings, error }: IStepSettingsResult): SendAl
  * These do not expire. They name configuration the user has to reapply by hand, which an alert
  * that clears itself a few seconds after an editor opens would not deliver.
  */
-const getDocumentLoadAlerts = (warnings: ReportMessage[]): SendAlertProps[] =>
+const getDocumentLoadAlerts = (warnings: DocumentLoadWarning[]): SendAlertProps[] =>
   warnings.map((warning, index) => {
-    const alert = createAlert(AlertVariant.warning, 'Document warning', warning.message);
+    const alert = createAlert(
+      AlertVariant.warning,
+      `Document warning: ${getDocumentLabel(warning.documentType, warning.documentId)}`,
+      warning.message,
+    );
     return {
       ...alert,
-      // Source and target built from the same schema produce identical messages, and alerts are
-      // rendered by key — two with one key would collide in reconciliation.
+      // Alerts are rendered by key, and nothing guarantees one document never reports the same
+      // message twice — two with one key would collide in reconciliation and one would be lost.
       key: `${alert.key}|${index}`,
       timeout: false,
     };
