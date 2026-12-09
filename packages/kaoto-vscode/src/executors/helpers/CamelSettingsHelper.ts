@@ -1,10 +1,11 @@
 import { workspace, window, Uri, RelativePattern } from 'vscode';
 import { dirname } from 'path'; // NOSONAR
-import { satisfies } from 'compare-versions';
+import { satisfies, validate } from 'compare-versions';
 import { KaotoOutputChannel } from '../../extension/KaotoOutputChannel';
 import { ArgumentConflict, ArgumentConflictDetector } from '../../utils/ArgumentConflictDetector';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
 import { RuntimeType, ExecutorType } from '../types/ExecutorTypes';
+import { ExecutorConfig } from '../types/ExecutorConfig';
 import {
 	KAOTO_EXECUTOR_RUN_ARGUMENTS_SETTING_ID,
 	KAOTO_EXECUTOR_RUN_SOURCE_DIR_ARGUMENTS_SETTING_ID,
@@ -14,6 +15,7 @@ import {
 	KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID,
 	KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_GLOBAL_SETTING_ID,
 	KAOTO_EXECUTOR_TYPE_SETTING_ID,
+	DEFAULT_CAMEL_VERSION_FALLBACK,
 } from '../../constants';
 import { resolvePaths } from '../../utils/Path';
 import { isRedHatBuild, normalizeVersionForSemver } from '../../utils/Version';
@@ -25,10 +27,23 @@ export interface ProcessedArguments {
 
 interface CatalogContext {
 	camelVersion: string;
+	cliVersion: string;
 	camelSpringBootVersion: string;
 	runtime: RuntimeType | '';
 	frameworkVersion: string;
 	executorType: ExecutorType | undefined;
+}
+
+/**
+ * The runtime that runs Camel Main in a Camel CLI of the given version: `jbang` since Camel CLI 4.23, `camel-main`
+ * before, or undefined for a version that cannot be read.
+ */
+function getInProcessRuntime(cliVersion: string): string | undefined {
+	const version = normalizeVersionForSemver(cliVersion);
+	if (!validate(version)) {
+		return undefined;
+	}
+	return satisfies(version, '>=4.23') ? 'jbang' : RuntimeType.MAIN;
 }
 
 /**
@@ -54,6 +69,7 @@ export class CamelSettingsHelper {
 
 		return {
 			camelVersion: catalogService.getCamelVersionForCLI(catalog, executorType) || '',
+			cliVersion: catalogService.getCliVersionForJBang(catalog) || DEFAULT_CAMEL_VERSION_FALLBACK,
 			camelSpringBootVersion: catalogService.getCamelSpringBootVersionForCLI(catalog) || '',
 			runtime: catalogService.getRuntimeForCLI(catalog) || '',
 			frameworkVersion: catalog?.frameworkVersion || '',
@@ -195,6 +211,39 @@ export class CamelSettingsHelper {
 		return ctx.runtime ? `--runtime=${ctx.runtime}` : '';
 	}
 
+	/**
+	 * The runtime argument of `camel run` for the given executor. A Camel Main catalog runs in the Camel CLI itself, which
+	 * is the `camel-main` runtime before Camel CLI 4.23 and the `jbang` runtime since: there `--runtime=camel-main`
+	 * exports a Maven project into `.camel-jbang-run/`, builds it and runs it in a JVM of its own. The runtime is passed
+	 * when all the Camel CLIs that read the arguments take it, so that a runtime in the configuration of the Camel CLI
+	 * (`camel config set runtime=...`) does not apply. Camel CLIs on both sides of 4.23 take no runtime in common, so
+	 * then none is passed.
+	 */
+	getRunRuntimeArgument(executor: ExecutorConfig, userArgs: string[] = []): string {
+		if (this.getCatalogContextSync().runtime !== RuntimeType.MAIN || ArgumentConflictDetector.hasArgument(userArgs, 'runtime')) {
+			return this.getRuntimeArgument(userArgs);
+		}
+
+		const runtimes = new Set(this.getRunCliVersions(executor, userArgs).map(getInProcessRuntime));
+		const [runtime] = runtimes;
+		return runtimes.size === 1 && runtime ? `--runtime=${runtime}` : '';
+	}
+
+	/**
+	 * The versions of the Camel CLIs that read the arguments of `camel run`: the Camel Launcher that runs the command,
+	 * which comes from the catalog of the workspace and not from the one of the file or folder of the run, or the Camel
+	 * CLI of JBang and the one of the `--camel-version` that it hands the run over to.
+	 */
+	private getRunCliVersions(executor: ExecutorConfig, userArgs: string[]): string[] {
+		if (executor.type === 'camel-launcher') {
+			return [executor.version];
+		}
+
+		const ctx = this.getCatalogContextSync();
+		const camelVersion = ArgumentConflictDetector.getArgumentValue(userArgs, 'camel-version') ?? ctx.camelVersion;
+		return [ctx.cliVersion, camelVersion].filter(Boolean);
+	}
+
 	async getRedHatMavenRepositoryArgument(userArgs: string[] = []): Promise<string> {
 		if (ArgumentConflictDetector.hasArgument(userArgs, 'repos')) {
 			return '';
@@ -215,7 +264,9 @@ export class CamelSettingsHelper {
 	 * (guaranteed by getRunArguments/getRunSourceDirArguments/etc. calling it first).
 	 */
 	private getCatalogContextSync(): CatalogContext {
-		return this.catalogContext ?? { camelVersion: '', camelSpringBootVersion: '', runtime: '', frameworkVersion: '', executorType: undefined };
+		return (
+			this.catalogContext ?? { camelVersion: '', cliVersion: '', camelSpringBootVersion: '', runtime: '', frameworkVersion: '', executorType: undefined }
+		);
 	}
 
 	/**
