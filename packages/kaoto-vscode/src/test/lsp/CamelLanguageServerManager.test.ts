@@ -118,6 +118,14 @@ suite('CamelLanguageServerManager', () => {
 			expect(jarPath).to.equal(path.join(storageDir, 'camel-lsp-server', '1.2.3', 'camel-lsp-server-1.2.3.jar'));
 			expect(requestedUrls).to.deep.equal(['https://repo1.maven.org/maven2/com/github/camel-tooling/camel-lsp-server/1.2.3/camel-lsp-server-1.2.3.jar']);
 		});
+
+		test('runs the release when kaoto.lsp.serverJarPath is null', async () => {
+			settings[KAOTO_LSP_SERVER_JAR_SETTING_ID] = null;
+
+			const jarPath = await createManager().resolveJarPath();
+
+			expect(jarPath).to.equal(path.join(storageDir, 'camel-lsp-server', '1.2.3', 'camel-lsp-server-1.2.3.jar'));
+		});
 	});
 
 	suite('stop', () => {
@@ -301,6 +309,10 @@ suite('CamelLanguageServerManager', () => {
 		let storageDir: string;
 		let serverJar: string;
 		let manager: TestManager;
+		/** @returns the text of the status bar item, whose icon tells the state of the server */
+		const statusBarText = () => (manager as unknown as { statusBarItem: vscode.StatusBarItem }).statusBarItem.text;
+		// the manager checks one tick after the client stopped whether the client restarts the server
+		const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 		let settings: CamelLspSettings;
 		let readError: Error | undefined;
 		let reads: number;
@@ -407,11 +419,52 @@ suite('CamelLanguageServerManager', () => {
 		test('starts a new client when the client failed to restart its server', async () => {
 			await manager.start();
 			await manager.clients[0].restart(Promise.resolve(), State.StartFailed);
+			await tick();
+			expect(statusBarText(), 'restart failed').to.contain('$(warning)');
 
 			await manager.start();
 
 			expect(manager.clients).to.have.lengthOf(2);
 			expect(manager.isRunning()).to.be.true;
+			expect(statusBarText(), 'new client').to.contain('$(check)');
+		});
+
+		test('shows a server as failed when its client stopped restarting it', async () => {
+			await manager.start();
+			expect(statusBarText(), 'started').to.contain('$(check)');
+
+			// a client that gives up after a few stops in a row leaves the server stopped
+			await manager.clients[0].stop();
+			await tick();
+
+			expect(statusBarText()).to.contain('$(warning)');
+		});
+
+		test('shows a server as running while its client restarts it', async () => {
+			await manager.start();
+			let openRestartGate: () => void = () => undefined;
+			const restart = manager.clients[0].restart(
+				new Promise((resolve) => {
+					openRestartGate = resolve;
+				}),
+			);
+			await tick();
+			expect(statusBarText(), 'restarting').to.contain('$(check)');
+
+			openRestartGate();
+			await restart;
+
+			expect(statusBarText(), 'restarted').to.contain('$(check)');
+		});
+
+		test('shows a start that throws as failed, not as starting', async () => {
+			JavaVersionChecker.findJava = () => Promise.reject(new Error('cannot look for Java'));
+
+			let error: unknown;
+			await manager.start().catch((startError: unknown) => (error = startError));
+
+			expect((error as Error)?.message, 'the error reaches the caller').to.equal('cannot look for Java');
+			expect(statusBarText()).to.contain('$(warning)');
 		});
 
 		test('stops the server that the client restarts once it runs, instead of leaving it running', async () => {
