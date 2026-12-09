@@ -1,14 +1,5 @@
 @use '@carbon/react/scss/spacing' as *;
 
-// Prevent modal body scrolling
-.pf-v6-c-modal-box {
-  &__body {
-    display: flex;
-    flex-direction: column;
-    max-height: 100%;
-  }
-}
-
 // A virtualized list needs a definite height, so the catalog modal does not shrink to its content.
 // Carbon sizes the container by its `size` prop and caps it with a max height per breakpoint, so filling
 // the overlay lets that cap decide the height at every breakpoint.
