@@ -31,7 +31,7 @@ The server follows the **runtime catalog** you picked in Kaoto, so it offers the
     <img src="./camel-ls-kamelets.png" alt="Completion of Kamelet names for templateId, with the local greeting-source Kamelet and its description" width="60%">
 </p>
 
-The server starts when you open one of these files and stops about a minute after you close the last one. The **Camel LS** item in the status bar shows whether it is starting, running, or failed to start. It needs **Java 17 or newer**, and Kaoto finds one even when `JAVA_HOME` points to an older Java. Kaoto downloads the server from Maven Central the first time and checks its SHA-256.
+The server starts when you open one of these files and stops about a minute after you close the last one. The **Camel LS** item in the status bar shows whether it is starting, running, or failed to start. It needs **Java 17 or newer**. When `JAVA_HOME` points to an older Java, Kaoto falls back to the `java` on your PATH. Kaoto downloads the server from Maven Central the first time and checks its SHA-256.
 
 A new **Language Server** section in the settings has:
 
