@@ -102,6 +102,12 @@ export class CamelLanguageServerManager {
 			// a client whose restart failed does not start again: a new client replaces it
 			await this.disposeClient();
 			await this.startClient(abort.signal);
+		} catch (error) {
+			// a start that throws failed too, instead of showing a server that starts for good
+			if (!abort.signal.aborted) {
+				this.updateStatusBar('error');
+			}
+			throw error;
 		} finally {
 			this.startAbort = undefined;
 		}
@@ -156,12 +162,7 @@ export class CamelLanguageServerManager {
 		};
 
 		const client = this.createLanguageClient(serverOptions, clientOptions);
-		// settings changed while the client restarted a server that stopped are sent once it runs again
-		client.onDidChangeState((event) => {
-			if (event.newState === State.Running && client === this.languageClient) {
-				void this.sendSettings(client);
-			}
-		});
+		client.onDidChangeState((event) => this.followClientState(client, event.newState));
 		this.languageClient = client;
 
 		try {
@@ -182,6 +183,28 @@ export class CamelLanguageServerManager {
 		this.notifiedProblems.clear();
 		this.logServerInfo();
 		KaotoOutputChannel.logInfo('Camel Language Server started successfully.');
+	}
+
+	/**
+	 * Follows the current client after its start: it restarts a server that stops, and gives up after a few stops in a
+	 * row, or when a restart fails. A client that is dropped is not followed any more.
+	 */
+	private followClientState(client: LanguageClient, state: State): void {
+		if (client !== this.languageClient) {
+			return;
+		}
+		if (state === State.Running) {
+			this.updateStatusBar('running');
+			// settings changed while the client restarted a server that stopped are sent once it runs again
+			void this.sendSettings(client);
+		} else if (state === State.Stopped || state === State.StartFailed) {
+			// a client that restarts its server stops and starts it in the same run: one that is still stopped gave up
+			setTimeout(() => {
+				if (client === this.languageClient && client.state === state) {
+					this.updateStatusBar('error');
+				}
+			}, 0);
+		}
 	}
 
 	/**
@@ -312,7 +335,9 @@ export class CamelLanguageServerManager {
 	 * undefined, after reporting the problem, when there is no JAR to run
 	 */
 	async resolveJarPath(signal?: AbortSignal): Promise<string | undefined> {
-		const configuredJar = vscode.workspace.getConfiguration().get<string>(KAOTO_LSP_SERVER_JAR_SETTING_ID, '').trim();
+		// a null in settings.json, like an empty string, sets no JAR
+		const configuredValue = vscode.workspace.getConfiguration().get<unknown>(KAOTO_LSP_SERVER_JAR_SETTING_ID);
+		const configuredJar = typeof configuredValue === 'string' ? configuredValue.trim() : '';
 		if (configuredJar) {
 			if (fs.existsSync(configuredJar)) {
 				return configuredJar;
