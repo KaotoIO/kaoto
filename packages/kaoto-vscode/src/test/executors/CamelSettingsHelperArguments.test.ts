@@ -4,8 +4,11 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { CatalogLibraryEntry } from '@kaoto/camel-catalog/types';
+import { CamelCommandAPI } from '../../executors/api/CamelCommandAPI';
+import { CamelExecutorFactory } from '../../executors/CamelExecutorFactory';
 import { CamelSettingsHelper } from '../../executors/helpers/CamelSettingsHelper';
-import { ExecutorType } from '../../executors/types/ExecutorTypes';
+import { ExecutorConfig } from '../../executors/types/ExecutorConfig';
+import { CommandArguments, ExecutorType } from '../../executors/types/ExecutorTypes';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
 import { KaotoOutputChannel } from '../../extension/KaotoOutputChannel';
 import {
@@ -122,6 +125,159 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 
 		test('is empty before the catalog is resolved', () => {
 			expect(helper.getRuntimeArgument()).to.equal('');
+		});
+	});
+
+	suite('runtime argument of camel run', () => {
+		/** The catalog with another version of the Camel CLI of JBang */
+		const withCliVersion = (selected: CatalogLibraryEntry, cliVersion: string): CatalogLibraryEntry => ({ ...selected, cliVersion });
+
+		/** The executor that runs the command: JBang runs the Camel CLIs of the catalog of the run, whatever its version */
+		const jbang: ExecutorConfig = { type: 'jbang', version: '4.18.4' };
+		/** The Camel Launcher is one Camel CLI, of its own version */
+		const launcher = (version: string): ExecutorConfig => ({ type: 'camel-launcher', version });
+
+		const resolve = async (selected: CatalogLibraryEntry, type: ExecutorType) => {
+			select(selected, executor(type));
+			await helper.getRunSourceDirArguments(folder);
+		};
+
+		test('is camel-main for a Camel Main catalog when all the Camel CLIs of the run are older than 4.23', async () => {
+			// the Camel CLI 4.22.2 of JBang hands the run over to Camel 4.18.4
+			await resolve(catalog('Main', '4.18.4'), 'jbang');
+
+			expect(helper.getRunRuntimeArgument(jbang)).to.equal('--runtime=camel-main');
+		});
+
+		test('is camel-main for a Red Hat Camel Main catalog older than 4.23', async () => {
+			await resolve(catalog('Main', '4.18.3.redhat-00005'), 'jbang');
+
+			expect(helper.getRunRuntimeArgument(jbang)).to.equal('--runtime=camel-main');
+		});
+
+		test('is jbang for a Camel Main catalog when all the Camel CLIs of the run are 4.23 or later', async () => {
+			await resolve(withCliVersion(catalog('Main', '4.23.0'), '4.24.0'), 'jbang');
+
+			expect(helper.getRunRuntimeArgument(jbang)).to.equal('--runtime=jbang');
+		});
+
+		test('is left out for a Camel Main catalog when the Camel CLIs of the run are on both sides of 4.23', async () => {
+			// the Camel CLI 4.22.2 of JBang hands the run over to Camel 4.23.0
+			await resolve(catalog('Main', '4.23.0'), 'jbang');
+
+			expect(helper.getRunRuntimeArgument(jbang)).to.equal('');
+		});
+
+		test('goes by the --camel-version of the user', async () => {
+			await resolve(catalog('Main', '4.23.0'), 'jbang');
+
+			expect(helper.getRunRuntimeArgument(jbang, ['--camel-version=4.18.4'])).to.equal('--runtime=camel-main');
+		});
+
+		test('is left out when the version of a Camel CLI of the run cannot be read', async () => {
+			await resolve(catalog('Main', '4.18.4'), 'jbang');
+
+			expect(helper.getRunRuntimeArgument(jbang, ['--camel-version=next'])).to.equal('');
+		});
+
+		test('goes by the version of the Camel Launcher', async () => {
+			await resolve(catalog('Main', '4.23.0'), 'camel-launcher');
+			expect(helper.getRunRuntimeArgument(launcher('4.23.0'))).to.equal('--runtime=jbang');
+
+			helper = new CamelSettingsHelper();
+			await resolve(catalog('Main', '4.18.4'), 'camel-launcher');
+			expect(helper.getRunRuntimeArgument(launcher('4.18.4'))).to.equal('--runtime=camel-main');
+		});
+
+		test('goes by the Camel Launcher that runs the command when the catalog of the run has another version', async () => {
+			// the Camel Launcher comes from the catalog of the workspace, and a folder of a multi-root workspace can select
+			// another catalog for its files
+			await resolve(catalog('Main', '4.23.0'), 'camel-launcher');
+			expect(helper.getRunRuntimeArgument(launcher('4.18.4'))).to.equal('--runtime=camel-main');
+
+			helper = new CamelSettingsHelper();
+			await resolve(catalog('Main', '4.18.4'), 'camel-launcher');
+			expect(helper.getRunRuntimeArgument(launcher('4.23.0'))).to.equal('--runtime=jbang');
+		});
+
+		test('stays camel-main in the runtime argument of the other commands', async () => {
+			await resolve(catalog('Main', '4.23.0'), 'jbang');
+
+			expect(helper.getRuntimeArgument()).to.equal('--runtime=camel-main');
+		});
+
+		test('names the runtime of a Quarkus catalog', async () => {
+			await resolve(catalog('Quarkus', '3.33.3'), 'jbang');
+
+			expect(helper.getRunRuntimeArgument(jbang)).to.equal('--runtime=quarkus');
+		});
+
+		test('is left out when the user already passes a runtime', async () => {
+			for (const selected of [catalog('Main', '4.18.4'), catalog('Quarkus', '3.33.3')]) {
+				helper = new CamelSettingsHelper();
+				await resolve(selected, 'jbang');
+
+				expect(helper.getRunRuntimeArgument(jbang, ['--runtime=spring-boot'])).to.equal('');
+			}
+		});
+
+		suite('in the command lines of Run and Run: Folder', () => {
+			let commands: { command: string; args: string[] }[];
+			let executorConfig: ExecutorConfig;
+
+			setup(() => {
+				commands = [];
+				executorConfig = jbang;
+				stub(CamelExecutorFactory, 'createExecutor', async () => ({
+					getConfig: () => executorConfig,
+					execute: async (command: string, args: CommandArguments) => {
+						commands.push({ command, args: args.map((arg) => (typeof arg === 'string' ? arg : arg.value)) });
+						return { execution: new vscode.ShellExecution('camel') };
+					},
+				}));
+			});
+
+			const runFile = () => CamelCommandAPI.run(path.join(folder, 'hello.camel.yaml'), folder);
+			const runFolder = () => CamelCommandAPI.runSourceDir(folder);
+			const runtimeArguments = () => commands.map(({ args }) => args.filter((arg) => arg.startsWith('--runtime')));
+
+			test('is camel-main for a Camel Main catalog older than 4.23', async () => {
+				select(catalog('Main', '4.18.4'), executor('jbang'));
+				await runFile();
+				await runFolder();
+
+				expect(commands.map(({ command }) => command)).to.deep.equal(['run', 'run']);
+				expect(runtimeArguments()).to.deep.equal([['--runtime=camel-main'], ['--runtime=camel-main']]);
+			});
+
+			test('is left out for a Camel Main catalog when the Camel CLIs of the run are on both sides of 4.23', async () => {
+				select(catalog('Main', '4.23.0'), executor('jbang'));
+				await runFile();
+				await runFolder();
+
+				expect(commands.map(({ command }) => command)).to.deep.equal(['run', 'run']);
+				expect(runtimeArguments()).to.deep.equal([[], []]);
+			});
+
+			test('names the runtime of a Quarkus catalog', async () => {
+				select(catalog('Quarkus', '3.33.3'), executor('jbang'));
+				await runFile();
+				await runFolder();
+
+				expect(commands.map(({ command }) => command)).to.deep.equal(['run', 'run']);
+				expect(runtimeArguments()).to.deep.equal([['--runtime=quarkus'], ['--runtime=quarkus']]);
+			});
+
+			test('goes by the version of the Camel Launcher that runs them', async () => {
+				// the Camel Launcher of the catalog of the workspace, older than the catalog of the folder
+				select(catalog('Main', '4.23.0'), executor('camel-launcher'));
+				executorConfig = launcher('4.18.4');
+				await runFile();
+				await runFolder();
+
+				expect(commands.map(({ command }) => command)).to.deep.equal(['run', 'run']);
+				expect(runtimeArguments()).to.deep.equal([['--runtime=camel-main'], ['--runtime=camel-main']]);
+			});
 		});
 	});
 
