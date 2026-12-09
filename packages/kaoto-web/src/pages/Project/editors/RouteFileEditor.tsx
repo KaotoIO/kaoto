@@ -1,9 +1,9 @@
 import { RouteVisualization } from '@kaoto/kaoto/components';
 import { FunctionComponent, useCallback, useLayoutEffect } from 'react';
 
-import { CATALOG_URL } from '../../../catalog-url';
 import { useSettledContent } from '../../../hooks/useSettledContent';
 import { ViewMode } from '../../../providers/integration-header.provider';
+import { CATALOG_URL } from '../../../services/catalog/catalog-url';
 import { CodeEditor } from './CodeEditor';
 import { OpenFile } from './open-file';
 import { TextFileDocument } from './text-file-document';
