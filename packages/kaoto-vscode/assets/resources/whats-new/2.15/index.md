@@ -141,6 +141,8 @@ The Infrastructure view no longer needs the `kaoto.infrastructure.enabled` setti
 
 > **Language Support for Apache Camel:** if you also have this extension installed, two Camel language servers work on the same files, and you see their completions twice. Keep one of them: turn off the server in Kaoto with `kaoto.lsp.enabled`, or disable the other extension for the workspace.
 
+> **YAML extension:** while the Camel Language Server is on, Kaoto switches off the Camel YAML DSL schema that Red Hat's YAML extension applies to `*.camel.yaml` files, so their problems, completions and hovers no longer show up twice. The YAML extension still checks the YAML syntax and the basic route structure, and its status bar item shows the schema `kaoto-camel-lsp://schemas/camel-route.json` instead of **Camel YAML DSL**. Turn the server off with `kaoto.lsp.enabled` to get the Camel YAML DSL schema back.
+
 ---
 
 ### Camel Catalog
