@@ -164,7 +164,7 @@ describe('NodeTitle', () => {
 
     render(<NodeTitle nodeData={fieldNodeData} isDocument={false} rank={0} />);
 
-    const element = screen.getByRole('img', { name: 'Repeat0' });
+    const element = screen.getByRole('img', { name: 'Repeating, optional' });
     expect(element).toBeVisible();
   });
 
@@ -178,7 +178,7 @@ describe('NodeTitle', () => {
 
     render(<NodeTitle nodeData={fieldNodeData} isDocument={false} rank={0} />);
 
-    const element = screen.getByRole('img', { name: 'Repeat1' });
+    const element = screen.getByRole('img', { name: 'Repeating, required' });
     expect(element).toBeVisible();
   });
 
@@ -409,7 +409,7 @@ describe('NodeTitle', () => {
         expect(
           screen.getByRole('img', { name: 'Repeating, optional, written only when its source exists' }),
         ).toHaveClass('datamapper-marker-field--active-guard');
-        expect(screen.queryByRole('img', { name: 'Repeat1' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('img', { name: 'Repeating, required' })).not.toBeInTheDocument();
       });
 
       it('should show the guarded 0+ badge, not Repeat1, on a copy-of row', () => {
@@ -420,7 +420,7 @@ describe('NodeTitle', () => {
         expect(
           screen.getByRole('img', { name: 'Repeating, optional, written only when its source exists' }),
         ).toHaveClass('datamapper-marker-field--active-guard');
-        expect(screen.queryByRole('img', { name: 'Repeat1' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('img', { name: 'Repeating, required' })).not.toBeInTheDocument();
       });
 
       it('should not add an Opt badge to a row without a guard', () => {
@@ -438,7 +438,7 @@ describe('NodeTitle', () => {
         row.field.maxOccurs = 'unbounded';
         render(<NodeTitle nodeData={row} isDocument={false} rank={0} />);
 
-        expect(screen.getByRole('img', { name: 'Repeat1' })).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Repeating, required' })).toBeInTheDocument();
       });
     });
   });

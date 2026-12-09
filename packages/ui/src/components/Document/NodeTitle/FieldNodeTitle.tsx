@@ -116,12 +116,14 @@ export const FieldNodeTitle: FunctionComponent<FieldNodeTitleProps> = ({ classNa
           <Repeat0Icon
             className={occurrenceMarkerClassName}
             role="img"
-            aria-label={optionalGuard ? 'Repeating, optional, written only when its source exists' : 'Repeat0'}
+            aria-label={
+              optionalGuard ? 'Repeating, optional, written only when its source exists' : 'Repeating, optional'
+            }
           />
         </GuardTooltip>
       )}
       {repeatingField1 && (
-        <Repeat1Icon className="node__spacer datamapper-marker-field" role="img" aria-label="Repeat1" />
+        <Repeat1Icon className="node__spacer datamapper-marker-field" role="img" aria-label="Repeating, required" />
       )}
       {nodeData.field.nillable && <NullSign className="node__icon" aria-label="Nullable" />}
     </div>
