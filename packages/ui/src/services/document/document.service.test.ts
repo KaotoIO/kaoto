@@ -1367,6 +1367,25 @@ describe('DocumentService', () => {
       expect(text).toContain('gone-from-target');
     });
 
+    it('records which document each warning belongs to', () => {
+      // Source and target built from one schema word their warnings identically: the owner is the
+      // only thing that tells the user where the configuration has to be reapplied.
+      const initModel = new DocumentInitializationModel(
+        { param: definitionWith(DocumentType.PARAM, '/ns0:Root/ns0:gone') },
+        definitionWith(DocumentType.SOURCE_BODY, '/ns0:Root/ns0:gone'),
+        definitionWith(DocumentType.TARGET_BODY, '/ns0:Root/ns0:gone'),
+      );
+
+      const documents = DocumentService.createInitialDocuments(initModel, namespaceMap);
+
+      expect(documents!.warnings.map(({ documentType, documentId }) => ({ documentType, documentId }))).toEqual([
+        { documentType: DocumentType.SOURCE_BODY, documentId: BODY_DOCUMENT_ID },
+        { documentType: DocumentType.PARAM, documentId: 'param' },
+        { documentType: DocumentType.TARGET_BODY, documentId: BODY_DOCUMENT_ID },
+      ]);
+      expect(new Set(documents!.warnings.map((warning) => warning.message)).size).toBe(1);
+    });
+
     it('reports no warnings when every override was restored', () => {
       const initModel = new DocumentInitializationModel(
         {},
