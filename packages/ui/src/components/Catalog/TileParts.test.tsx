@@ -48,8 +48,10 @@ describe('TileParts', () => {
     it('applies the tag class name to every tag', () => {
       const { getByText } = render(<TileHeaderTags tile={tile} aria-label="tags" tagClassName="my-tag" showVersion />);
 
-      expect(getByText('header-tag1').closest('.pf-v6-c-label')).toHaveClass('my-tag');
-      expect(getByText('1.0').closest('.pf-v6-c-label')).toHaveClass('my-tag');
+      /* Asserted through the class itself rather than the design system's own, so this survives
+         the next framework change */
+      expect(getByText('header-tag1').closest('.my-tag')).toBeInTheDocument();
+      expect(getByText('1.0').closest('.my-tag')).toBeInTheDocument();
     });
   });
 

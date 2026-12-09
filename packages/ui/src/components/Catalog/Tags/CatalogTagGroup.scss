@@ -1,0 +1,35 @@
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/theme' as *;
+@use '@carbon/react/scss/type' as *;
+
+.catalog-tag-group {
+  display: inline-flex;
+  align-items: baseline;
+  gap: $spacing-03;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+
+  &__category {
+    @include type-style('label-01');
+
+    flex: none;
+    color: $text-secondary;
+  }
+
+  &__list {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: $spacing-02;
+    min-inline-size: 0;
+
+    // The list is a layout container, not a bulleted list
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+
+  &__item {
+    display: inline-flex;
+    max-inline-size: 100%;
+  }
+}

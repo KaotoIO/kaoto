@@ -1,4 +1,4 @@
-import { Label } from '@patternfly/react-core';
+import { Tag } from '@carbon/react';
 import { FunctionComponent } from 'react';
 
 import { getTagColor } from './tag-color-resolver';
@@ -6,20 +6,15 @@ import { getTagColor } from './tag-color-resolver';
 interface ICatalogTagProps {
   tag: string;
   className?: string;
+  /** `outline` renders a bordered tag with no fill, for secondary information such as a version */
   variant?: 'outline' | 'filled';
-  textMaxWidth?: string;
 }
 
-export const CatalogTag: FunctionComponent<ICatalogTagProps> = (props) => {
+/** Read-only catalog tag. Use `CatalogTagsPanel` for tags that filter the catalog when clicked. */
+export const CatalogTag: FunctionComponent<ICatalogTagProps> = ({ tag, className, variant = 'filled' }) => {
   return (
-    <Label
-      textMaxWidth={props.textMaxWidth ?? undefined}
-      isCompact
-      className={props.className ?? ''}
-      variant={props.variant ?? 'filled'}
-      color={getTagColor(props.tag)}
-    >
-      {props.tag}
-    </Label>
+    <Tag size="sm" type={variant === 'outline' ? 'outline' : getTagColor(tag)} className={className}>
+      {tag}
+    </Tag>
   );
 };

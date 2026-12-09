@@ -23,9 +23,10 @@
 .recently-used-bar {
   margin-bottom: var(--pf-t--global--spacer--sm);
 
-  &__label {
-    height: 24px;
-    display: inline-flex;
-    align-items: center;
+  // The 24px the PatternFly labels needed is the natural height of a Carbon `md` tag, so only the
+  // icon needs sizing here
+  &__tag img {
+    inline-size: 1rem;
+    block-size: 1rem;
   }
 }

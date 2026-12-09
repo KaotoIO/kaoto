@@ -49,4 +49,23 @@ describe('RecentlyUsedTiles', () => {
     expect(screen.getByText('timer-title')).toBeInTheDocument();
     expect(screen.getByText('log-title')).toBeInTheDocument();
   });
+
+  /* Carbon drops `renderIcon` on `size="sm"` tags without warning, which silently lost the icons */
+  it('renders the icon of each recent tile', () => {
+    const { container } = render(<RecentlyUsedTiles recentTiles={[makeTile('timer')]} onTileClick={vi.fn()} />);
+
+    const icon = container.querySelector('img');
+
+    expect(icon).toBeInTheDocument();
+    expect(icon).toHaveAttribute('src', 'timer-icon.svg');
+  });
+
+  it('keeps every recent tile visible instead of collapsing them', () => {
+    const tiles = ['a', 'b', 'c', 'd', 'e'].map((name) => makeTile(name));
+
+    render(<RecentlyUsedTiles recentTiles={tiles} onTileClick={vi.fn()} />);
+
+    expect(screen.getByTestId('recently-used-tile-e')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-tag-group-overflow')).not.toBeInTheDocument();
+  });
 });

@@ -1,7 +1,7 @@
-import { LabelGroup } from '@patternfly/react-core';
-import { FunctionComponent } from 'react';
+import { OperationalTag } from '@carbon/react';
+import { FunctionComponent, MouseEvent } from 'react';
 
-import { CatalogClickableLabel } from './CatalogClickableLabel';
+import { CatalogTagGroup } from './CatalogTagGroup';
 import { getTagColor } from './tag-color-resolver';
 
 interface ICatalogTagsPanelProps {
@@ -9,25 +9,26 @@ interface ICatalogTagsPanelProps {
   onTagClick: (_event: unknown, value: string) => void;
 }
 
-export const CatalogTagsPanel: FunctionComponent<ICatalogTagsPanelProps> = (props) => {
+/** Tags of a tile or list row. Clicking one adds it to the catalog filter. */
+export const CatalogTagsPanel: FunctionComponent<ICatalogTagsPanelProps> = ({ tags, onTagClick }) => {
   return (
-    <LabelGroup isCompact aria-label="data-list-item-tags">
-      {props.tags.map((tag) => (
-        <CatalogClickableLabel
+    <CatalogTagGroup aria-label="data-list-item-tags">
+      {tags.map((tag) => (
+        <OperationalTag
           key={tag}
-          color={getTagColor(tag)}
+          size="sm"
+          type={getTagColor(tag)}
+          text={tag}
           data-testid={'tag-' + tag}
-          onMouseDown={(ev) => {
-            ev.preventDefault();
+          onMouseDown={(event: MouseEvent) => {
+            event.preventDefault();
           }}
-          onClick={(ev) => {
-            ev.stopPropagation(); // ignore root click, e.g. click on tile
-            props.onTagClick(ev, tag);
+          onClick={(event: MouseEvent) => {
+            event.stopPropagation(); // ignore root click, e.g. click on tile
+            onTagClick(event, tag);
           }}
-        >
-          {tag}
-        </CatalogClickableLabel>
+        />
       ))}
-    </LabelGroup>
+    </CatalogTagGroup>
   );
 };

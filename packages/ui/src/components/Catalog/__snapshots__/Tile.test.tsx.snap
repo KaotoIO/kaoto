@@ -42,52 +42,45 @@ tile-description"
           src="test-icon-url"
         />
         <div
-          class="pf-v6-c-label-group"
+          class="catalog-tag-group"
         >
-          <div
-            class="pf-v6-c-label-group__main"
+          <ul
+            aria-label="tile-headers-tags"
+            class="catalog-tag-group__list"
           >
-            <ul
-              aria-label="tile-headers-tags"
-              class="pf-v6-c-label-group__list"
-              role="list"
+            <li
+              class="catalog-tag-group__item"
             >
-              <li
-                class="pf-v6-c-label-group__list-item"
+              <div
+                class="cds--tag cds--tag--sm cds--layout--size-sm cds--tag--gray"
+                id="tag-id-_r_ID_"
               >
                 <span
-                  class="pf-v6-c-label pf-m-filled pf-m-compact"
+                  class="cds--tag__label"
+                  dir="auto"
+                  title="header-tag1"
                 >
-                  <span
-                    class="pf-v6-c-label__content"
-                  >
-                    <span
-                      class="pf-v6-c-label__text"
-                    >
-                      header-tag1
-                    </span>
-                  </span>
+                  header-tag1
                 </span>
-              </li>
-              <li
-                class="pf-v6-c-label-group__list-item"
+              </div>
+            </li>
+            <li
+              class="catalog-tag-group__item"
+            >
+              <div
+                class="cds--tag cds--tag--sm cds--layout--size-sm cds--tag--gray"
+                id="tag-id-_r_ID_"
               >
                 <span
-                  class="pf-v6-c-label pf-m-filled pf-m-compact"
+                  class="cds--tag__label"
+                  dir="auto"
+                  title="header-tag2"
                 >
-                  <span
-                    class="pf-v6-c-label__content"
-                  >
-                    <span
-                      class="pf-v6-c-label__text"
-                    >
-                      header-tag2
-                    </span>
-                  </span>
+                  header-tag2
                 </span>
-              </li>
-            </ul>
-          </div>
+              </div>
+            </li>
+          </ul>
         </div>
       </div>
       <div
@@ -126,56 +119,61 @@ tile-description"
     class="pf-v6-c-card__footer"
   >
     <div
-      class="pf-v6-c-label-group"
+      class="catalog-tag-group"
     >
-      <div
-        class="pf-v6-c-label-group__main"
+      <ul
+        aria-label="data-list-item-tags"
+        class="catalog-tag-group__list"
       >
-        <ul
-          aria-label="data-list-item-tags"
-          class="pf-v6-c-label-group__list"
-          role="list"
+        <li
+          class="catalog-tag-group__item"
         >
-          <li
-            class="pf-v6-c-label-group__list-item"
+          <button
+            class="cds--tag cds--tag--operational cds--tag--sm cds--layout--size-sm cds--tag--gray"
+            data-testid="tag-tag1"
+            id="tag-id-_r_ID_"
+            type="button"
           >
             <span
-              class="pf-v6-c-label pf-m-filled pf-m-compact pf-m-clickable"
+              class=""
+              dir="auto"
+              title=""
             >
-              <button
-                class="pf-v6-c-label__content"
-                data-testid="tag-tag1"
-                type="button"
+              <span
+                class="cds--tag__label"
+                dir="auto"
+                title="tag1"
               >
-                <span
-                  class="pf-v6-c-label__text"
-                >
-                  tag1
-                </span>
-              </button>
+                tag1
+              </span>
             </span>
-          </li>
-          <li
-            class="pf-v6-c-label-group__list-item"
+          </button>
+        </li>
+        <li
+          class="catalog-tag-group__item"
+        >
+          <button
+            class="cds--tag cds--tag--operational cds--tag--sm cds--layout--size-sm cds--tag--gray"
+            data-testid="tag-tag2"
+            id="tag-id-_r_ID_"
+            type="button"
           >
             <span
-              class="pf-v6-c-label pf-m-filled pf-m-compact pf-m-clickable"
+              class=""
+              dir="auto"
+              title=""
             >
-              <button
-                class="pf-v6-c-label__content"
-                data-testid="tag-tag2"
-                type="button"
+              <span
+                class="cds--tag__label"
+                dir="auto"
+                title="tag2"
               >
-                <span
-                  class="pf-v6-c-label__text"
-                >
-                  tag2
-                </span>
-              </button>
+                tag2
+              </span>
             </span>
-          </li>
-        </ul>
-      </div>
+          </button>
+        </li>
+      </ul>
     </div>
   </div>
 </div>
