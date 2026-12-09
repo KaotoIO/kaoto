@@ -437,20 +437,27 @@ describe('DataMapperProvider', () => {
       }
     });
 
-    it('gives two documents that produce the same message distinct keys', async () => {
-      // Source and target built from one schema word their warnings identically. Alerts are
-      // rendered by key, so a shared key would silently drop one of the two.
+    it('names the document each alert belongs to', async () => {
+      // Source and target built from one schema word their warnings identically. Without the
+      // document in the alert the user cannot tell where to reapply the configuration, and since
+      // alerts are rendered by key, a shared key would silently drop one of the two.
       const model = brokenOverrideModel();
+      model.sourceParameters = { orderId: definitionWithOverride(DocumentType.PARAM, '/ns0:Root/ns0:gone') };
       model.targetBody = definitionWithOverride(DocumentType.TARGET_BODY, '/ns0:Root/ns0:gone');
 
       const { result } = renderWithModel(model);
 
       await waitFor(() => {
-        expect(result.current.alerts).toHaveLength(2);
+        expect(result.current.alerts).toHaveLength(3);
       });
-      const [first, second] = result.current.alerts;
-      expect(first.description).toBe(second.description);
-      expect(first.key).not.toBe(second.key);
+      const alerts = result.current.alerts;
+      expect(alerts.map((alert) => alert.title)).toEqual([
+        'Document warning: Source body',
+        'Document warning: Parameter "orderId"',
+        'Document warning: Target body',
+      ]);
+      expect(new Set(alerts.map((alert) => alert.description)).size).toBe(1);
+      expect(new Set(alerts.map((alert) => alert.key)).size).toBe(3);
     });
   });
 
