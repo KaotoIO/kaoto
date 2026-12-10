@@ -147,7 +147,7 @@ The Infrastructure view no longer needs the `kaoto.infrastructure.enabled` setti
 
 ### Camel Catalog
 
-This release ships `@kaoto/camel-catalog` 0.10.14, with the **Apache Camel 4.23.0**, 4.22.2, 4.18.4, 4.14.9 and 4.10.7 catalogs, the Red Hat builds of Apache Camel 4.18 and 4.10, **Kamelets 4.23.0** and the new **Citrus 5.2.0** catalog.
+This release ships `@kaoto/camel-catalog` 0.10.21, with the **Apache Camel 4.23.0**, 4.22.2, 4.18.4, 4.14.9 and 4.10.7 catalogs, the Red Hat builds of Apache Camel **4.22**, 4.18 and 4.10, **Kamelets 4.23.0** and the new **Citrus 5.2.0** catalog.
 
 ---
 
