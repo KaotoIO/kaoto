@@ -3,6 +3,7 @@ import { JSONSchema7Definition } from 'json-schema';
 import { DocumentDefinition } from '../../../models/datamapper';
 import { Types } from '../../../models/datamapper/types';
 import { QName } from '../../../xml-schema-ts/QName';
+import { canTrustStoredPaths } from '../../schema-fingerprint';
 import { DocumentUtilService } from '../document-util.service';
 import type { JsonSchemaAnalysisReport } from './json-schema-analysis.service';
 import { JsonSchemaAnalysisService } from './json-schema-analysis.service';
@@ -122,17 +123,22 @@ export class JsonSchemaDocumentService {
 
     const document = jsonDocument;
 
-    DocumentUtilService.processOverrides(
+    const restoration = DocumentUtilService.processOverrides(
       document,
-      definition.fieldTypeOverrides ?? [],
-      definition.choiceSelections ?? [],
-      [],
+      // JSON Schema has no element substitution, so only two of the three kinds are restored.
+      { fieldTypeOverrides: definition.fieldTypeOverrides, choiceSelections: definition.choiceSelections },
       namespaceMap,
-      JsonSchemaTypesService.parseTypeOverride,
-      () => undefined,
+      {
+        parseTypeOverride: JsonSchemaTypesService.parseTypeOverride,
+        resolveSubstituteFn: () => undefined,
+        strict: !canTrustStoredPaths(definition, definition.definitionFiles),
+      },
     );
 
-    const validationWarnings = analysisResult.warnings;
+    const validationWarnings = [
+      ...analysisResult.warnings,
+      ...DocumentUtilService.describeRestorationReport(restoration),
+    ];
     const validationStatus = validationWarnings.length > 0 ? 'warning' : 'success';
 
     return {

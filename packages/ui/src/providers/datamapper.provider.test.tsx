@@ -15,6 +15,7 @@ import {
   IField,
 } from '../models/datamapper/document';
 import { FieldItem, ForEachItem, MappingTree, ValueOfSelector, ValueSelector } from '../models/datamapper/mapping';
+import { FieldOverrideVariant } from '../models/datamapper/types';
 import { CanvasView } from '../models/datamapper/view';
 import { TargetDocumentNodeData } from '../models/datamapper/visualization';
 import { DocumentService } from '../services/document/document.service';
@@ -352,6 +353,70 @@ describe('DataMapperProvider', () => {
     });
 
     expect(mockOnUpdateDocument).toHaveBeenCalledWith(docDef);
+  });
+
+  /**
+   * The far end of the override-restoration chain. Everything upstream can be correct and the
+   * user still learns nothing if the warning never reaches an alert — and an alert that clears
+   * itself after a few seconds is no report of configuration that has to be reapplied by hand.
+   */
+  describe('warnings raised while building the documents', () => {
+    const brokenOverrideModel = () => {
+      const schema = `<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="urn:t" targetNamespace="urn:t" elementFormDefault="qualified">
+  <xs:element name="Root">
+    <xs:complexType><xs:sequence><xs:element name="kept" type="xs:string"/></xs:sequence></xs:complexType>
+  </xs:element>
+</xs:schema>`;
+      const sourceBody = new DocumentDefinition(
+        DocumentType.SOURCE_BODY,
+        DocumentDefinitionType.XML_SCHEMA,
+        BODY_DOCUMENT_ID,
+        { 'root.xsd': schema },
+      );
+      // Addresses a field the schema does not have, so restoration reports it.
+      sourceBody.fieldTypeOverrides = [
+        {
+          schemaPath: '/ns0:Root/ns0:gone',
+          type: 'xs:int',
+          originalType: 'xs:string',
+          variant: FieldOverrideVariant.FORCE,
+        },
+      ];
+      const model = new DocumentInitializationModel();
+      model.sourceBody = sourceBody;
+      model.namespaceMap = { ns0: 'urn:t' };
+      return model;
+    };
+
+    it('surfaces an unrestorable override as an alert that does not expire', async () => {
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <DataMapperProvider documentInitializationModel={brokenOverrideModel()}>{children}</DataMapperProvider>
+      );
+
+      const { result } = renderHook(() => useDataMapper(), { wrapper });
+
+      await waitFor(() => {
+        expect(result.current.alerts.length).toBeGreaterThan(0);
+      });
+      const alert = result.current.alerts[0];
+      expect(alert.variant).toBe('warning');
+      expect(alert.description).toContain('no longer contains those fields');
+      expect(alert.timeout).toBe(false);
+    });
+
+    it('raises no alert when every override restores', async () => {
+      const model = brokenOverrideModel();
+      model.sourceBody.fieldTypeOverrides![0].schemaPath = '/ns0:Root/ns0:kept';
+
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <DataMapperProvider documentInitializationModel={model}>{children}</DataMapperProvider>
+      );
+      const { result } = renderHook(() => useDataMapper(), { wrapper });
+
+      expect(result.current.alerts).toHaveLength(0);
+    });
   });
 
   it('sendAlert() should add alert to alerts array', async () => {

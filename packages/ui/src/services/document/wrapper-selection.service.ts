@@ -76,7 +76,11 @@ export class WrapperSelectionService {
     }
 
     const schemaPath = SchemaPathService.build(choiceField, namespaceMap);
-    const selection: IChoiceSelection = { schemaPath, selectedMemberIndex };
+    const selection: IChoiceSelection = {
+      schemaPath,
+      selectedMemberIndex,
+      selectedMemberName: SchemaPathService.describeMember(choiceField.fields[selectedMemberIndex], namespaceMap),
+    };
 
     DocumentUtilService.processChoiceSelection(document, selection, namespaceMap);
   }
