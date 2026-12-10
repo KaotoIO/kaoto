@@ -111,6 +111,7 @@ const WORKSPACES: Record<string, Record<string, string>> = {
 
 suite('IntegrationsProvider', () => {
 	const originalFindFiles = vscode.workspace.findFiles;
+	const originalCreateFileSystemWatcher = vscode.workspace.createFileSystemWatcher;
 	const originalCommands = { executeCommand: vscode.commands.executeCommand };
 	const originalWorkspaceFolders = Object.getOwnPropertyDescriptor(vscode.workspace, 'workspaceFolders')!;
 	const originalOnDidChangeConfiguration = Object.getOwnPropertyDescriptor(vscode.workspace, 'onDidChangeConfiguration')!;
@@ -183,6 +184,20 @@ suite('IntegrationsProvider', () => {
 			findFilesCalls.push({ include, exclude });
 			return files;
 		};
+		// Other suites write Camel files into the test workspace, and a late event of the real watcher would clear the
+		// provider's cache in the middle of a test, so a watcher that never fires stands in for it
+		vscode.workspace.createFileSystemWatcher = () => {
+			const never = new vscode.EventEmitter<vscode.Uri>().event;
+			return {
+				ignoreCreateEvents: false,
+				ignoreChangeEvents: false,
+				ignoreDeleteEvents: false,
+				onDidCreate: never,
+				onDidChange: never,
+				onDidDelete: never,
+				dispose: () => {},
+			};
+		};
 		(vscode.commands as unknown as Record<string, unknown>).executeCommand = async (command: string, ...args: unknown[]) => {
 			if (command === 'setContext' && args[0] === CONTEXT_INTEGRATION_EXISTS) {
 				integrationExists.push(args[1] as boolean);
@@ -195,6 +210,7 @@ suite('IntegrationsProvider', () => {
 	teardown(() => {
 		providers.splice(0).forEach((provider) => provider.dispose());
 		vscode.workspace.findFiles = originalFindFiles;
+		vscode.workspace.createFileSystemWatcher = originalCreateFileSystemWatcher;
 		Object.assign(vscode.commands, originalCommands);
 		Object.defineProperty(vscode.workspace, 'workspaceFolders', originalWorkspaceFolders);
 		Object.defineProperty(vscode.workspace, 'onDidChangeConfiguration', originalOnDidChangeConfiguration);
