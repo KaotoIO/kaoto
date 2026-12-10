@@ -4,5 +4,8 @@ dist/
 # Java Build outputs
 target/
 
+# flatten-maven-plugin output, regenerated on every build
+.flattened-pom.xml
+
 # Orval-generated TypeScript source
 build/
