@@ -36,6 +36,21 @@ export class Occurrence {
 }
 
 /**
+ * The occurrence category a field row's marker shows. It is a category, not a bound: the field popover shows the
+ * exact bounds.
+ */
+export enum FieldCardinalityType {
+  /** Required and single: no marker. */
+  Required = 'required',
+  /** Optional and single: the `Opt` marker. */
+  Optional = 'optional',
+  /** Optional and repeating: the `0+` marker. */
+  Repeat0 = 'repeat0',
+  /** Required and repeating: the `1+` marker. */
+  Repeat1 = 'repeat1',
+}
+
+/**
  * The cardinality of one field as two separate occurrences and a target minimum, so every reader names which one
  * it means.
  *
@@ -52,8 +67,9 @@ export class Occurrence {
  *   separately.
  *
  * Keeping the values apart lets the popover show `own` and `effective`, while the collection icon and the
- * collection-gated mapping actions read only the effective one. The target side of the optional guard reads
- * `targetMinOccurs`, and its source side reads `effective`. Instances are built by `DocumentService.getCardinality`.
+ * collection-gated mapping actions read only the effective one. The optional guard and the occurrence marker both
+ * read the minimum of their document side through {@link FieldCardinality.getMinOccurs}. Instances are built by
+ * `DocumentService.getCardinality`.
  */
 export class FieldCardinality {
   constructor(
@@ -68,5 +84,32 @@ export class FieldCardinality {
    */
   get isRepeating(): boolean {
     return this.effective.isCollection;
+  }
+
+  /**
+   * The minimum number of occurrences on one document side, the "may be absent" minimum. The source side reads the
+   * effective minimum, which is 0 through a choice or substitution group with two or more alternatives, because
+   * another alternative may be present instead. The target side reads `targetMinOccurs`, because the selected
+   * alternative is the one that is written. The optional guard (`WrapperAutoDetectionService.isOptionalSourcePath`
+   * and `isOptionalTarget`) and {@link FieldCardinality.getType} read this value.
+   * @param isSource - `true` for a source document field, `false` for a target body field
+   * @returns the minimum for that side
+   */
+  getMinOccurs(isSource: boolean): number {
+    return isSource ? this.effective.minOccurs : this.targetMinOccurs;
+  }
+
+  /**
+   * The occurrence category of the field on one document side, which the field row's marker shows. The repeat half
+   * is {@link FieldCardinality.isRepeating} and the optional half is {@link FieldCardinality.getMinOccurs}, so on the
+   * target a row below a choice or substitution group with two or more alternatives can read as required beside an
+   * effective minimum of 0. An undefined or `NaN` minimum is never 0, so such a field is never `Optional` or `Repeat0`.
+   * @param isSource - `true` for a source document field, `false` for a target body field
+   * @returns the occurrence category for that side
+   */
+  getType(isSource: boolean): FieldCardinalityType {
+    const isOptional = this.getMinOccurs(isSource) === 0;
+    if (this.isRepeating) return isOptional ? FieldCardinalityType.Repeat0 : FieldCardinalityType.Repeat1;
+    return isOptional ? FieldCardinalityType.Optional : FieldCardinalityType.Required;
   }
 }

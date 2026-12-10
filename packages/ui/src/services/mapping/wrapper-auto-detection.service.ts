@@ -355,7 +355,8 @@ export class WrapperAutoDetectionService {
    * counts as an optional source.
    *
    * A source is optional when its path selects at most one node in its context and that node may be
-   * absent from its parent element: the field the path ends on has an `effective.minOccurs` of 0 (its own
+   * absent from its parent element: the field the path ends on has a source-side minimum
+   * (`FieldCardinality.getMinOccurs(true)`, the effective minimum) of 0 (its own
    * `minOccurs`, or that of a wrapper above it, or a choice or substitution group with two or more
    * alternatives; see {@link DocumentService.getCardinality}), and no step the path evaluates repeats
    * ({@link DocumentService.isCollectionField}). A relative path evaluates only its own steps, from
@@ -373,7 +374,7 @@ export class WrapperAutoDetectionService {
    */
   static isOptionalSourcePath(sourceField: PrimitiveDocument | IField, path: PathExpression): boolean {
     if (sourceField instanceof PrimitiveDocument) return false;
-    if (DocumentService.getCardinality(sourceField).effective.minOccurs !== 0) return false;
+    if (DocumentService.getCardinality(sourceField).getMinOccurs(true) !== 0) return false;
     if (XPathService.toAbsolutePath(path).pathSegments.some((segment) => segment.isWildcard)) return false;
     const evaluatedStepCount = WrapperAutoDetectionService.countEvaluatedSteps(path);
     return !!evaluatedStepCount && !WrapperAutoDetectionService.hasRepeatingStep(sourceField, evaluatedStepCount);
@@ -401,12 +402,12 @@ export class WrapperAutoDetectionService {
   }
 
   /**
-   * Whether the target field may be left out of its parent element: its
-   * `FieldCardinality.targetMinOccurs` is 0, which includes an own `minOccurs` of 0 and a
-   * `minOccurs` of 0 on a wrapper above it.
+   * Whether the target field may be left out of its parent element: its target-side minimum
+   * (`FieldCardinality.getMinOccurs(false)`, the `targetMinOccurs`) is 0, which includes an own
+   * `minOccurs` of 0 and a `minOccurs` of 0 on a wrapper above it.
    */
   private static isOptionalTarget(field: IField): boolean {
-    return DocumentService.getCardinality(field).targetMinOccurs === 0;
+    return DocumentService.getCardinality(field).getMinOccurs(false) === 0;
   }
 
   /**

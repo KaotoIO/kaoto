@@ -3,10 +3,11 @@ import {
   DocumentDefinition,
   DocumentDefinitionType,
   DocumentType,
+  IDocument,
   IField,
   RootElementOption,
 } from '../../models/datamapper/document';
-import { ForEachItem, MappingTree } from '../../models/datamapper/mapping';
+import { FieldItem, ForEachItem, MappingTree } from '../../models/datamapper/mapping';
 import {
   DocumentNodeData,
   FieldItemNodeData,
@@ -60,7 +61,7 @@ export const createTargetTree = (document: XmlSchemaDocument, namespaceMap: Reco
   return tree;
 };
 
-export const documentRows = (document: XmlSchemaDocument, tree?: MappingTree): NodeData[] =>
+export const documentRows = (document: IDocument, tree?: MappingTree): NodeData[] =>
   VisualizationService.generateStructuredDocumentChildren(
     tree ? new TargetDocumentNodeData(document, tree) : new DocumentNodeData(document),
   );
@@ -136,9 +137,10 @@ export const selectFirstChoiceMember = (
 };
 
 /**
- * Selects the member named `memberName` of the choice drawn as `choiceRow`, as the Field Context Menu does.
+ * Selects the member of the choice drawn as `choiceRow`, as the Field Context Menu does. A member is named by its
+ * element name, or by its wrapper kind (`sequence`) for a compositor alternative.
  * @param choiceRow - the row of the unselected choice wrapper
- * @param memberName - the name of the member to select
+ * @param memberName - the element name or wrapper kind of the member to select
  * @param namespaceMap - the namespace map of the target mapping tree
  */
 export const selectChoiceMember = (
@@ -147,9 +149,40 @@ export const selectChoiceMember = (
   namespaceMap: Record<string, string>,
 ): void => {
   const choiceWrapper = VisualizationUtilService.getField(choiceRow);
-  const memberIndex = choiceWrapper?.fields.findIndex((member) => member.name === memberName) ?? -1;
+  const memberIndex =
+    choiceWrapper?.fields.findIndex((member) => member.name === memberName || member.wrapperKind === memberName) ?? -1;
   if (!choiceWrapper || memberIndex < 0) throw new Error(`No choice member named ${memberName}`);
   ChoiceFieldService.dispatchChoiceSelection(choiceRow, choiceWrapper, { memberIndex }, namespaceMap, true);
+};
+
+/**
+ * Maps the root and `elementName` of `document` in `tree`, then selects `memberName` of the non-repeating choice
+ * under `elementName`, as the Field Context Menu does.
+ *
+ * Selecting the member already adds a field item for it, so that item is removed again: each caller maps the
+ * member itself, with or without an optional guard.
+ * @param document - the target document
+ * @param tree - its mapping tree
+ * @param elementName - the element holding the choice
+ * @param memberName - the choice member to select
+ * @returns the field item of `elementName` and the selected member field
+ */
+export const selectTargetChoiceMemberItem = (
+  document: XmlSchemaDocument,
+  tree: MappingTree,
+  elementName: string,
+  memberName: string,
+): { elementItem: FieldItem; member: IField } => {
+  const rootItem = MappingService.createFieldItem(tree, document.fields[0]);
+  const elementItem = MappingService.createFieldItem(rootItem, findField(document, elementName));
+  const choiceRow = rowWhere(
+    rowNamed(documentRows(document, tree)[0], elementName),
+    (row) => row instanceof TargetChoiceFieldNodeData,
+    'for the choice',
+  );
+  selectChoiceMember(choiceRow, memberName, tree.namespaceMap);
+  elementItem.children.length = 0;
+  return { elementItem, member: findField(elementItem.field, memberName) };
 };
 
 /**

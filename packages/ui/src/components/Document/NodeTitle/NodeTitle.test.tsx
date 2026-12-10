@@ -6,6 +6,8 @@ import {
   DocumentDefinition,
   DocumentDefinitionType,
   DocumentType,
+  IDocument,
+  IField,
   PrimitiveDocument,
 } from '../../../models/datamapper/document';
 import {
@@ -18,20 +20,62 @@ import {
 } from '../../../models/datamapper/mapping';
 import {
   AbstractFieldNodeData,
+  AddMappingNodeData,
   ChoiceFieldNodeData,
   CopyOfFieldNodeData,
   DocumentNodeData,
   FieldItemNodeData,
   FieldNodeData,
   MappingNodeData,
+  NodeData,
   SequenceFieldNodeData,
+  TargetChoiceFieldNodeData,
   TargetDocumentNodeData,
   UnknownMappingNodeData,
 } from '../../../models/datamapper/visualization';
+import { JsonSchemaField } from '../../../services/document/json-schema/json-schema-document.model';
+import { XmlSchemaDocument } from '../../../services/document/xml-schema/xml-schema-document.model';
+import { MappingService } from '../../../services/mapping/mapping.service';
+import { AbstractFieldService } from '../../../services/visualization/abstract-field.service';
+import { TargetRenderService } from '../../../services/visualization/target-render.service';
 import { VisualizationService } from '../../../services/visualization/visualization.service';
-import { TestUtil } from '../../../stubs/datamapper/data-mapper';
+import { VisualizationUtilService } from '../../../services/visualization/visualization-util.service';
+import {
+  createTargetTree,
+  descendantRow,
+  documentRows,
+  findField,
+  NS_POC,
+  parseXsdDocument,
+  rowsOf,
+  rowWhere,
+  selectChoiceMember,
+  selectTargetChoiceMemberItem,
+} from '../../../stubs/datamapper/cardinality-test-helpers';
+import {
+  getChoiceRepeatingAbstractXsd,
+  getOptionalWrapperMembersXsd,
+  getRestrictionInheritanceXsd,
+  getX12850DfdlXsd,
+  TestUtil,
+} from '../../../stubs/datamapper/data-mapper';
 import { createGuardedCsvCopyOfRow, createGuardedCsvRows } from '../../../stubs/datamapper/target-render-test-helpers';
+import { addGuard, appendCopyOf, mapField } from '../../../stubs/datamapper/target-row-test-helpers';
 import { NodeTitle } from './NodeTitle';
+
+const OPTIONAL_MEMBER_SOURCE = '/ns0:Root/ns0:OptionalChoice/ns0:Required';
+
+const parseMembersDoc = (documentType: DocumentType): XmlSchemaDocument =>
+  parseXsdDocument(documentType, 'OptionalWrapperMembers.xsd', getOptionalWrapperMembersXsd(), {
+    namespaceUri: NS_POC,
+    name: 'Root',
+  });
+
+const parseChoiceRepeatingDoc = (documentType: DocumentType): XmlSchemaDocument =>
+  parseXsdDocument(documentType, 'ChoiceRepeatingAbstract.xsd', getChoiceRepeatingAbstractXsd(), {
+    namespaceUri: NS_POC,
+    name: 'Root',
+  });
 
 describe('NodeTitle', () => {
   const createMockField = () => {
@@ -384,14 +428,50 @@ describe('NodeTitle', () => {
       await expect(screen.findByRole('tooltip', undefined, { timeout: 600 })).rejects.toThrow();
     });
 
-    describe('a declared minimum of 1 on a guarded row', () => {
-      // The guard comes from a bound on a wrapper above the field, so the field itself declares minOccurs 1.
-      // FieldNodeTitle reads the field at render time, so the minimum is set after the row is built.
+    describe('the guard changes only the tooltip, the class and the aria label, never whether a marker shows', () => {
+      const renderTarget = (targetDoc: XmlSchemaDocument, tree: MappingTree) => {
+        const renderIndex = TargetRenderService.buildIndex(tree, {
+          sourceParameterMap: new Map(),
+          sourceBody: parseMembersDoc(DocumentType.SOURCE_BODY),
+        });
+        const [rootRow] = VisualizationService.generateStructuredDocumentChildren(
+          new TargetDocumentNodeData(targetDoc, tree, renderIndex),
+        );
+        return { rootRow, renderIndex };
+      };
 
-      it('should show the guarded Opt badge on a field item row', async () => {
+      const guardedRowWhere = (
+        targetDoc: XmlSchemaDocument,
+        tree: MappingTree,
+        predicate: (row: NodeData) => boolean,
+      ): NodeData => descendantRow(renderTarget(targetDoc, tree).rootRow, predicate, 'for the mapped member');
+
+      const createChoiceRepeatingTarget = (elementName: string) => {
+        const targetDoc = parseChoiceRepeatingDoc(DocumentType.TARGET_BODY);
+        const tree = createTargetTree(targetDoc, { ns0: NS_POC });
+        const rootItem = MappingService.createFieldItem(tree, targetDoc.fields[0]);
+        const elementItem = MappingService.createFieldItem(rootItem, findField(targetDoc, elementName));
+        return { targetDoc, tree, elementItem, member: findField(elementItem.field, 'Required') };
+      };
+
+      it('should show the guarded Opt badge on a member of an optional choice', async () => {
         const user = userEvent.setup();
-        const row = createGuardedCsvRows().guardedOptional;
-        row.field.minOccurs = 1;
+        const targetDoc = parseMembersDoc(DocumentType.TARGET_BODY);
+        const tree = createTargetTree(targetDoc, { ns0: NS_POC });
+        const { elementItem: optionalChoiceItem, member } = selectTargetChoiceMemberItem(
+          targetDoc,
+          tree,
+          'OptionalChoice',
+          'Required',
+        );
+        expect(member.minOccurs).toBe(1);
+        const { guard } = addGuard(optionalChoiceItem, member, OPTIONAL_MEMBER_SOURCE);
+
+        const row = guardedRowWhere(
+          targetDoc,
+          tree,
+          (node) => node instanceof FieldItemNodeData && node.autoOptionalIfItem === guard,
+        );
         render(<NodeTitle nodeData={row} isDocument={false} rank={0} />);
 
         const badge = screen.getByRole('img', { name: 'Optional, written only when its source exists' });
@@ -400,21 +480,54 @@ describe('NodeTitle', () => {
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Optional guard');
       });
 
-      it('should show the guarded 0+ badge on a field item row whose maximum is unbounded', () => {
-        const row = createGuardedCsvRows().guardedOptional;
-        row.field.minOccurs = 1;
-        row.field.maxOccurs = 'unbounded';
+      it('should show the guarded 0+ badge, not Repeat1, on a member of an optional repeating choice', () => {
+        const { targetDoc, tree, elementItem, member } = createChoiceRepeatingTarget('RequiredMemberInOptionalChoice');
+        expect(member.minOccurs).toBe(1);
+        const { guard } = addGuard(elementItem, member, OPTIONAL_MEMBER_SOURCE);
+
+        const row = guardedRowWhere(
+          targetDoc,
+          tree,
+          (node) => node instanceof FieldItemNodeData && node.autoOptionalIfItem === guard,
+        );
         render(<NodeTitle nodeData={row} isDocument={false} rank={0} />);
 
         expect(
           screen.getByRole('img', { name: 'Repeating, optional, written only when its source exists' }),
         ).toHaveClass('datamapper-marker-field--active-guard');
         expect(screen.queryByRole('img', { name: 'Repeating, required' })).not.toBeInTheDocument();
+      });
+
+      it('should show the plain 0+ badge on that member without a guard', () => {
+        const { targetDoc, tree, elementItem, member } = createChoiceRepeatingTarget('RequiredMemberInOptionalChoice');
+        const { fieldItem } = mapField(elementItem, member, OPTIONAL_MEMBER_SOURCE);
+
+        const row = guardedRowWhere(
+          targetDoc,
+          tree,
+          (node) => node instanceof FieldItemNodeData && node.mapping === fieldItem,
+        );
+        render(<NodeTitle nodeData={row} isDocument={false} rank={0} />);
+
+        expect(screen.getByRole('img', { name: 'Repeating, optional' })).not.toHaveClass(
+          'datamapper-marker-field--active-guard',
+        );
       });
 
       it('should show the guarded 0+ badge, not Repeat1, on a copy-of row', () => {
-        const row = createGuardedCsvCopyOfRow();
-        row.field.minOccurs = 1;
+        const { targetDoc, tree, elementItem } = createChoiceRepeatingTarget('RequiredMemberInOptionalChoice');
+        const guard = new IfItem(elementItem);
+        guard.expression = OPTIONAL_MEMBER_SOURCE;
+        elementItem.children.push(guard);
+        appendCopyOf(guard, OPTIONAL_MEMBER_SOURCE);
+
+        const { rootRow, renderIndex } = renderTarget(targetDoc, tree);
+        expect(renderIndex.isAbsorbed(guard)).toBe(true);
+        const row = descendantRow(
+          rootRow,
+          (node) => node instanceof CopyOfFieldNodeData && node.autoOptionalIfItem === guard,
+          'for the guarded copy-of',
+        );
         render(<NodeTitle nodeData={row} isDocument={false} rank={0} />);
 
         expect(
@@ -423,22 +536,309 @@ describe('NodeTitle', () => {
         expect(screen.queryByRole('img', { name: 'Repeating, required' })).not.toBeInTheDocument();
       });
 
-      it('should not add an Opt badge to a row without a guard', () => {
-        const row = createGuardedCsvRows().unguardedOptional;
-        row.field.minOccurs = 1;
+      it('should not add an Opt badge to a required member without a guard', () => {
+        const targetDoc = parseMembersDoc(DocumentType.TARGET_BODY);
+        const tree = createTargetTree(targetDoc, { ns0: NS_POC });
+        const { elementItem, member } = selectTargetChoiceMemberItem(
+          targetDoc,
+          tree,
+          'SingleAlternativeChoice',
+          'Only',
+        );
+        const { fieldItem } = mapField(elementItem, member, OPTIONAL_MEMBER_SOURCE);
+
+        const row = guardedRowWhere(
+          targetDoc,
+          tree,
+          (node) => node instanceof TargetChoiceFieldNodeData && node.mapping === fieldItem,
+        );
         render(<NodeTitle nodeData={row} isDocument={false} rank={0} />);
 
         expect(screen.queryByRole('img', { name: 'Optional' })).not.toBeInTheDocument();
         expect(screen.queryByRole('img', { name: /written only when its source exists/ })).not.toBeInTheDocument();
       });
 
-      it('should keep the Repeat1 badge on a row without a guard', () => {
-        const row = createGuardedCsvRows().unguardedOptional;
-        row.field.minOccurs = 1;
-        row.field.maxOccurs = 'unbounded';
+      it('should keep the Repeat1 badge on a required member of a required repeating choice without a guard', () => {
+        const { targetDoc, tree, elementItem, member } = createChoiceRepeatingTarget('OptionalMemberInRequiredChoice');
+        const { fieldItem } = mapField(elementItem, member, OPTIONAL_MEMBER_SOURCE);
+
+        const row = guardedRowWhere(
+          targetDoc,
+          tree,
+          (node) => node instanceof FieldItemNodeData && node.mapping === fieldItem,
+        );
         render(<NodeTitle nodeData={row} isDocument={false} rank={0} />);
 
         expect(screen.getByRole('img', { name: 'Repeating, required' })).toBeInTheDocument();
+      });
+    });
+  });
+
+  describe('occurrence markers from the field cardinality', () => {
+    const MARKERS: Record<string, string> = {
+      Optional: 'Opt',
+      'Repeating, optional': '0+',
+      'Repeating, required': '1+',
+      'Optional, written only when its source exists': 'Opt',
+      'Repeating, optional, written only when its source exists': '0+',
+    };
+
+    const markerOf = (nodeData: NodeData): string => {
+      const { unmount } = render(<NodeTitle nodeData={nodeData} isDocument={false} rank={0} />);
+      const markers = screen
+        .queryAllByRole('img')
+        .map((element) => MARKERS[element.getAttribute('aria-label') ?? ''])
+        .filter((marker) => marker !== undefined);
+      unmount();
+      return markers.join(',') || 'none';
+    };
+
+    const isStep = (row: NodeData, step: string): boolean => {
+      const field = VisualizationUtilService.getField(row);
+      if (!field) return false;
+      return (
+        field.wrapperKind === step || field.name === step || (field instanceof JsonSchemaField && field.key === step)
+      );
+    };
+
+    const rowAt = (start: NodeData, ...steps: string[]): NodeData =>
+      steps.reduce((row, step) => rowWhere(row, (child) => isStep(child, step), step), start);
+
+    const sourceRoot = (doc: IDocument): NodeData => documentRows(doc)[0];
+
+    const targetRoot = (doc: IDocument, tree: MappingTree): NodeData => documentRows(doc, tree)[0];
+
+    const createTarget = (doc: XmlSchemaDocument) => {
+      const tree = createTargetTree(doc, { ns0: NS_POC });
+      const rootItem = MappingService.createFieldItem(tree, doc.fields[0]);
+      return { tree, rootItem };
+    };
+
+    const perInstanceTargetRow = (elementName: string, memberName: string): NodeData => {
+      const doc = parseChoiceRepeatingDoc(DocumentType.TARGET_BODY);
+      const { tree, rootItem } = createTarget(doc);
+      const elementItem = MappingService.createFieldItem(rootItem, findField(doc, elementName));
+      const member = findField(elementItem.field, '__choice__').fields.find(
+        (field) => field.name === memberName || field.wrapperKind === memberName,
+      );
+      if (!member) throw new Error(`No member ${memberName} under ${elementName}`);
+      MappingService.createFieldItem(elementItem, member);
+      return rowAt(targetRoot(doc, tree), elementName, memberName);
+    };
+
+    const selectedTargetRow = (
+      doc: XmlSchemaDocument,
+      elementName: string,
+      wrapperKind: 'choice' | 'abstract',
+      memberName: string,
+      ...rowPath: string[]
+    ): NodeData => {
+      const { tree } = createTarget(doc);
+      const wrapperRow = rowAt(targetRoot(doc, tree), elementName, wrapperKind);
+      const wrapper = VisualizationUtilService.getField(wrapperRow) as IField;
+      if (wrapperKind === 'choice') {
+        selectChoiceMember(wrapperRow, memberName, tree.namespaceMap);
+      } else {
+        AbstractFieldService.applyAbstractSubstitution(
+          wrapperRow,
+          wrapper,
+          `ns0:${memberName}`,
+          {},
+          wrapper,
+          tree.namespaceMap,
+          true,
+        );
+      }
+      return rowAt(targetRoot(doc, tree), elementName, ...rowPath);
+    };
+
+    describe('numeric maxOccurs', () => {
+      const x12 = (type: DocumentType) =>
+        parseXsdDocument(type, 'X12-850.dfdl.xsd', getX12850DfdlXsd(), { namespaceUri: '', name: 'X12_850' });
+      const restriction = (type: DocumentType) =>
+        parseXsdDocument(type, 'RestrictionInheritance.xsd', getRestrictionInheritanceXsd(), {
+          namespaceUri: 'http://www.example.com/INHERIT',
+          name: 'Data',
+        });
+
+      it.each([true, false])('should show 0+ on an optional field bounded at 2, source %s', (isSource) => {
+        const doc = x12(isSource ? DocumentType.SOURCE_BODY : DocumentType.TARGET_BODY);
+        const root = isSource ? sourceRoot(doc) : targetRoot(doc, createTargetTree(doc, {}));
+        expect(markerOf(rowAt(root, 'Header', 'N1Loop'))).toBe('0+');
+      });
+
+      it.each([true, false])('should show 1+ on a required field bounded at 3, source %s', (isSource) => {
+        const doc = restriction(isSource ? DocumentType.SOURCE_BODY : DocumentType.TARGET_BODY);
+        const root = isSource ? sourceRoot(doc) : targetRoot(doc, createTargetTree(doc, {}));
+        expect(markerOf(rowAt(root, 'optional'))).toBe('1+');
+      });
+
+      it('should show 0+ on the add-mapping row of a mapped field bounded at 2', () => {
+        const doc = x12(DocumentType.TARGET_BODY);
+        const tree = createTargetTree(doc, {});
+        const rootItem = MappingService.createFieldItem(tree, doc.fields[0]);
+        const headerItem = MappingService.createFieldItem(rootItem, findField(doc, 'Header'));
+        MappingService.createFieldItem(headerItem, findField(headerItem.field, 'N1Loop'));
+
+        const addRow = rowWhere(
+          rowAt(targetRoot(doc, tree), 'Header'),
+          (row) => row instanceof AddMappingNodeData,
+          'for the add-mapping row',
+        );
+        expect((addRow as AddMappingNodeData).field.name).toBe('N1Loop');
+        expect(markerOf(addRow)).toBe('0+');
+      });
+    });
+
+    describe('JSON array', () => {
+      it.each([
+        ['source', TestUtil.createJSONSourceBodyOrderDoc],
+        ['target', TestUtil.createJSONTargetOrderDoc],
+      ])('should show 0+ on the array item and keep Opt on the array row, %s', (side, createDoc) => {
+        const doc = createDoc();
+        const tree = new MappingTree(doc.documentType, doc.documentId, DocumentDefinitionType.JSON_SCHEMA);
+        const root = side === 'source' ? sourceRoot(doc) : targetRoot(doc, tree);
+        const itemRow = rowAt(root, 'Item');
+
+        expect(markerOf(itemRow)).toBe('Opt');
+        expect(markerOf(rowsOf(itemRow)[0])).toBe('0+');
+      });
+    });
+
+    describe('members of wrappers', () => {
+      const sourceRowOf = (parse: (type: DocumentType) => XmlSchemaDocument, ...path: string[]) =>
+        rowAt(sourceRoot(parse(DocumentType.SOURCE_BODY)), ...path);
+
+      it.each<[string, string[], string]>([
+        [
+          'a required member of a required repeating choice',
+          ['OptionalMemberInRequiredChoice', 'choice', 'Required'],
+          '0+',
+        ],
+        [
+          'an optional member of a required repeating choice',
+          ['OptionalMemberInRequiredChoice', 'choice', 'Optional'],
+          '0+',
+        ],
+        [
+          'a required member of an optional repeating choice',
+          ['RequiredMemberInOptionalChoice', 'choice', 'Required'],
+          '0+',
+        ],
+        ['the sequence row under a repeating choice', ['SequenceInRepeatingChoice', 'choice', 'sequence'], '0+'],
+        ['the child of that sequence', ['SequenceInRepeatingChoice', 'choice', 'sequence', 'Key'], '0+'],
+        ['a member of a multi-alternative choice', ['SequenceInSingleChoice', 'choice', 'sequence', 'Key'], 'Opt'],
+        ['the sequence row in a single choice', ['SequenceInSingleChoice', 'choice', 'sequence'], 'Opt'],
+        ['a required unbounded member below an optional choice', ['OptionalSingleChoice', 'choice', 'Lone'], '0+'],
+      ])('should show on the source, for %s, the marker %s', (_label, path, expected) => {
+        expect(markerOf(sourceRowOf(parseChoiceRepeatingDoc, ...path))).toBe(expected);
+      });
+
+      it.each<[string, string[], string]>([
+        ['a member of a two-member substitution group', ['RequiredAbstract', 'abstract', 'Apple'], 'Opt'],
+        [
+          'a substitution member under a ref with minOccurs 0',
+          ['OptionalOneMemberAbstract', 'abstract', 'Carrot'],
+          'Opt',
+        ],
+        ['a required member of an optional choice', ['OptionalChoice', 'choice', 'Required'], 'Opt'],
+      ])('should show on the source, for %s, the marker %s', (_label, path, expected) => {
+        expect(markerOf(sourceRowOf(parseMembersDoc, ...path))).toBe(expected);
+      });
+
+      it.each<[string, string, string, string]>([
+        ['a required member of a required repeating choice', 'OptionalMemberInRequiredChoice', 'Required', '1+'],
+        ['an optional member of a required repeating choice', 'OptionalMemberInRequiredChoice', 'Optional', '0+'],
+        ['a required member of an optional repeating choice', 'RequiredMemberInOptionalChoice', 'Required', '0+'],
+        ['a required unbounded member below an optional choice', 'OptionalSingleChoice', 'Lone', '0+'],
+        ['the sequence row under a repeating choice', 'SequenceInRepeatingChoice', 'sequence', '1+'],
+      ])('should show on the target, for %s, the marker %s', (_label, elementName, memberName, expected) => {
+        expect(markerOf(perInstanceTargetRow(elementName, memberName))).toBe(expected);
+      });
+
+      it('should show 1+ on the target for the child of a sequence under a repeating choice', () => {
+        const sequenceRow = perInstanceTargetRow('SequenceInRepeatingChoice', 'sequence');
+        expect(markerOf(rowAt(sequenceRow, 'Key'))).toBe('1+');
+      });
+
+      it.each<[string, () => NodeData, string]>([
+        [
+          'a member of a multi-alternative choice',
+          () =>
+            selectedTargetRow(
+              parseChoiceRepeatingDoc(DocumentType.TARGET_BODY),
+              'SequenceInSingleChoice',
+              'choice',
+              'sequence',
+              'sequence',
+              'Key',
+            ),
+          'none',
+        ],
+        [
+          'the sequence row in a single choice',
+          () =>
+            selectedTargetRow(
+              parseChoiceRepeatingDoc(DocumentType.TARGET_BODY),
+              'SequenceInSingleChoice',
+              'choice',
+              'sequence',
+              'sequence',
+            ),
+          'none',
+        ],
+        [
+          'a member of a two-member substitution group',
+          () =>
+            selectedTargetRow(
+              parseMembersDoc(DocumentType.TARGET_BODY),
+              'RequiredAbstract',
+              'abstract',
+              'Apple',
+              'Apple',
+            ),
+          'none',
+        ],
+        [
+          'a substitution member under a ref with minOccurs 0',
+          () =>
+            selectedTargetRow(
+              parseMembersDoc(DocumentType.TARGET_BODY),
+              'OptionalOneMemberAbstract',
+              'abstract',
+              'Carrot',
+              'Carrot',
+            ),
+          'Opt',
+        ],
+        [
+          'a required member of an optional choice',
+          () =>
+            selectedTargetRow(
+              parseMembersDoc(DocumentType.TARGET_BODY),
+              'OptionalChoice',
+              'choice',
+              'Required',
+              'Required',
+            ),
+          'Opt',
+        ],
+      ])('should show on the target, for %s, the marker %s', (_label, createRow, expected) => {
+        expect(markerOf(createRow())).toBe(expected);
+      });
+
+      it('should show 1+ on an unguarded copy-of row under a required repeating choice', () => {
+        const doc = parseChoiceRepeatingDoc(DocumentType.TARGET_BODY);
+        const { tree, rootItem } = createTarget(doc);
+        const elementItem = MappingService.createFieldItem(rootItem, findField(doc, 'OptionalMemberInRequiredChoice'));
+        appendCopyOf(elementItem, OPTIONAL_MEMBER_SOURCE);
+
+        const copyOfRow = descendantRow(
+          targetRoot(doc, tree),
+          (row) => row instanceof CopyOfFieldNodeData,
+          'for the copy-of',
+        );
+        expect(markerOf(copyOfRow)).toBe('1+');
       });
     });
   });

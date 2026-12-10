@@ -7,14 +7,7 @@ import {
 } from '../../models/datamapper/document';
 import { DocumentTree, FlattenedNode } from '../../models/datamapper/document-tree';
 import { DocumentTreeNode } from '../../models/datamapper/document-tree-node';
-import {
-  CopyOfSelector,
-  FieldItem,
-  IfItem,
-  MappingItem,
-  MappingParentType,
-  MappingTree,
-} from '../../models/datamapper/mapping';
+import { CopyOfSelector, FieldItem, MappingItem, MappingTree } from '../../models/datamapper/mapping';
 import {
   FieldItemNodeData,
   ISourceDocumentContext,
@@ -27,6 +20,7 @@ import { MappingActionService } from '../../services/visualization/mapping-actio
 import { TargetRenderService } from '../../services/visualization/target-render.service';
 import { TreeParsingService } from '../../services/visualization/tree-parsing.service';
 import { TestUtil } from '../../stubs/datamapper/data-mapper';
+import { addGuard, mapField } from '../../stubs/datamapper/target-row-test-helpers';
 import { getTargetRowKeys } from './target-row-keys';
 
 const SHIP_ORDER_NS = 'io.kaoto.datamapper.poc.test';
@@ -36,21 +30,6 @@ const findField = (parent: IDocument | IField, name: string): IField => {
   const field = parent.fields.find((child) => child.name === name);
   if (!field) throw new Error(`No field named '${name}'`);
   return field;
-};
-
-const mapField = (parent: MappingParentType, field: IField, expression: string) => {
-  const fieldItem = MappingService.createFieldItem(parent, field);
-  const selector = MappingService.createValueOfSelector(fieldItem);
-  selector.expression = expression;
-  fieldItem.children.push(selector);
-  return { fieldItem, selector };
-};
-
-const addGuard = (parent: MappingParentType, field: IField, test: string, expression = test) => {
-  const guard = new IfItem(parent);
-  guard.expression = test;
-  parent.children.push(guard);
-  return { guard, ...mapField(guard, field, expression) };
 };
 
 const expandAll = (node: DocumentTreeNode, expansionState: Record<string, boolean>): void => {

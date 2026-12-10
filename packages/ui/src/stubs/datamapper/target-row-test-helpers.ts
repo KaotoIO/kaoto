@@ -7,6 +7,7 @@ import {
   MappingNodeData,
   NodeData,
 } from '../../models/datamapper/visualization';
+import { MappingService } from '../../services/mapping/mapping.service';
 
 /**
  * One label per target row, so row order can be asserted as a list: a field row by its title, an "Add" row as
@@ -66,4 +67,33 @@ export const appendIf = (parent: MappingParentType): IfItem => {
   ifItem.expression = 'true()';
   parent.children.push(ifItem);
   return ifItem;
+};
+
+/**
+ * Appends a field item for `field` to `parent`, holding a `xsl:value-of` with `expression`.
+ * @param parent - the item or tree the field item is added to
+ * @param field - the target field it writes
+ * @param expression - the `select` of its value-of
+ */
+export const mapField = (parent: MappingParentType, field: IField, expression: string) => {
+  const fieldItem = MappingService.createFieldItem(parent, field);
+  const selector = MappingService.createValueOfSelector(fieldItem);
+  selector.expression = expression;
+  fieldItem.children.push(selector);
+  return { fieldItem, selector };
+};
+
+/**
+ * Appends an `xsl:if` with the test `test` to `parent`, holding a field item for `field` that is mapped from
+ * `expression`, the shape of an optional guard.
+ * @param parent - the item or tree the `if` is added to
+ * @param field - the target field the guarded field item writes
+ * @param test - the `test` of the `if`
+ * @param expression - the `select` of the value-of; the guard's test by default
+ */
+export const addGuard = (parent: MappingParentType, field: IField, test: string, expression = test) => {
+  const guard = new IfItem(parent);
+  guard.expression = test;
+  parent.children.push(guard);
+  return { guard, ...mapField(guard, field, expression) };
 };
