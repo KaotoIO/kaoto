@@ -4,7 +4,7 @@ import { DocumentService } from '../../services/document/document.service';
 import { TestUtil } from '../../stubs/datamapper/data-mapper';
 import { MaxOccursType } from '../../xml-schema-ts/constants';
 import { IField } from './document';
-import { FieldCardinality, Occurrence } from './field-cardinality';
+import { FieldCardinality, FieldCardinalityType, Occurrence } from './field-cardinality';
 
 describe('Occurrence', () => {
   it('should keep the minOccurs and maxOccurs it is given', () => {
@@ -76,6 +76,80 @@ describe('FieldCardinality', () => {
     it('should be false for a single field', () => {
       const single = new Occurrence(1, 1);
       expect(new FieldCardinality(single, single, 1).isRepeating).toBe(false);
+    });
+  });
+
+  describe('getMinOccurs', () => {
+    const cardinality = new FieldCardinality(new Occurrence(1, 1), new Occurrence(0, 1), 1);
+
+    it.each([
+      [true, 0],
+      [false, 1],
+    ])('should return for isSource %s the minimum %s', (isSource, expected) => {
+      expect(cardinality.getMinOccurs(isSource)).toBe(expected);
+    });
+  });
+
+  describe('getType', () => {
+    it.each<[string, FieldCardinalityType, FieldCardinalityType, Occurrence, number]>([
+      ['required single', FieldCardinalityType.Required, FieldCardinalityType.Required, new Occurrence(1, 1), 1],
+      ['optional single', FieldCardinalityType.Optional, FieldCardinalityType.Optional, new Occurrence(0, 1), 0],
+      [
+        'optional unbounded',
+        FieldCardinalityType.Repeat0,
+        FieldCardinalityType.Repeat0,
+        new Occurrence(0, 'unbounded'),
+        0,
+      ],
+      [
+        'required unbounded',
+        FieldCardinalityType.Repeat1,
+        FieldCardinalityType.Repeat1,
+        new Occurrence(1, 'unbounded'),
+        1,
+      ],
+      ['optional numeric bound', FieldCardinalityType.Repeat0, FieldCardinalityType.Repeat0, new Occurrence(0, 2), 0],
+      ['required numeric bound', FieldCardinalityType.Repeat1, FieldCardinalityType.Repeat1, new Occurrence(1, 3), 1],
+      [
+        'JSON array item',
+        FieldCardinalityType.Repeat0,
+        FieldCardinalityType.Repeat0,
+        new Occurrence(0, Number.MAX_SAFE_INTEGER),
+        0,
+      ],
+      [
+        'repeating member of a choice with alternatives',
+        FieldCardinalityType.Repeat0,
+        FieldCardinalityType.Repeat1,
+        new Occurrence(0, 'unbounded'),
+        1,
+      ],
+      [
+        'single member of a choice with alternatives',
+        FieldCardinalityType.Optional,
+        FieldCardinalityType.Required,
+        new Occurrence(0, 1),
+        1,
+      ],
+    ])(
+      'should return for a %s the source type %s and the target type %s',
+      (_label, source, target, effective, targetMin) => {
+        const cardinality = new FieldCardinality(new Occurrence(1, effective.maxOccurs), effective, targetMin);
+
+        expect(cardinality.getType(true)).toBe(source);
+        expect(cardinality.getType(false)).toBe(target);
+      },
+    );
+
+    it('should never return an optional type for a NaN minimum', () => {
+      const cardinality = new FieldCardinality(
+        new Occurrence(Number.NaN, 'unbounded'),
+        new Occurrence(Number.NaN, 'unbounded'),
+        Number.NaN,
+      );
+
+      expect(cardinality.getType(true)).toBe(FieldCardinalityType.Repeat1);
+      expect(cardinality.getType(false)).toBe(FieldCardinalityType.Repeat1);
     });
   });
 });

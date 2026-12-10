@@ -16,7 +16,6 @@ import {
   ForEachItem,
   IfItem,
   MappingItem,
-  MappingParentType,
   MappingTree,
 } from '../../models/datamapper/mapping';
 import { NS_XPATH_FUNCTIONS } from '../../models/datamapper/standard-namespaces';
@@ -26,7 +25,6 @@ import {
   ISourceDocumentContext,
   MappingNodeData,
   NodeData,
-  TargetChoiceFieldNodeData,
   TargetDocumentNodeData,
   TargetNodeData,
   TargetRenderIndex,
@@ -35,12 +33,9 @@ import { XPathOutputKind } from '../../models/datamapper/xpath';
 import {
   createTargetTree,
   descendantRow,
-  documentRows,
-  findField as findDeepField,
   parseXsdDocument,
   rowNamed,
-  rowWhere,
-  selectChoiceMember,
+  selectTargetChoiceMemberItem,
 } from '../../stubs/datamapper/cardinality-test-helpers';
 import {
   getAccountJsonSchema,
@@ -51,7 +46,7 @@ import {
   TestUtil,
 } from '../../stubs/datamapper/data-mapper';
 import { createGuardedCsvRows } from '../../stubs/datamapper/target-render-test-helpers';
-import { appendCopyOf, appendIf } from '../../stubs/datamapper/target-row-test-helpers';
+import { addGuard, appendCopyOf, appendIf, mapField } from '../../stubs/datamapper/target-row-test-helpers';
 import { DocumentService } from '../document/document.service';
 import { JsonSchemaField } from '../document/json-schema/json-schema-document.model';
 import { XmlSchemaDocument } from '../document/xml-schema/xml-schema-document.model';
@@ -83,21 +78,6 @@ const findJsonField = (parent: IField, key: string): IField => {
   const field = parent.fields.find((child) => child instanceof JsonSchemaField && child.key === key);
   if (!field) throw new Error(`No JSON field keyed '${key}'`);
   return field;
-};
-
-const mapField = (parent: MappingParentType, field: IField, expression: string) => {
-  const fieldItem = MappingService.createFieldItem(parent, field);
-  const selector = MappingService.createValueOfSelector(fieldItem);
-  selector.expression = expression;
-  fieldItem.children.push(selector);
-  return { fieldItem, selector };
-};
-
-const addGuard = (parent: MappingParentType, field: IField, test: string, expression = test) => {
-  const guard = new IfItem(parent);
-  guard.expression = test;
-  parent.children.push(guard);
-  return { guard, ...mapField(guard, field, expression) };
 };
 
 const collectIfItems = (item: MappingTree | MappingItem): IfItem[] => {
@@ -421,17 +401,12 @@ describe('TargetRenderService', () => {
         sourceParameterMap: new Map<string, IDocument>(),
         sourceBody: TestUtil.createSingleItemSourceOrderDoc(),
       };
-      const rootItem = MappingService.createFieldItem(membersTree, optionalMembers.fields[0]);
-      optionalChoiceItem = MappingService.createFieldItem(rootItem, findDeepField(rootItem.field, 'OptionalChoice'));
-      const choiceRow = rowWhere(
-        rowNamed(documentRows(optionalMembers, membersTree)[0], 'OptionalChoice'),
-        (row) => row instanceof TargetChoiceFieldNodeData,
-        'for the choice',
-      );
-      selectChoiceMember(choiceRow, 'Required', membersTree.namespaceMap);
-      requiredMember = findDeepField(optionalChoiceItem.field, 'Required');
-      // Selecting the member already added a field item for it; each test maps the member itself.
-      optionalChoiceItem.children.length = 0;
+      ({ elementItem: optionalChoiceItem, member: requiredMember } = selectTargetChoiceMemberItem(
+        optionalMembers,
+        membersTree,
+        'OptionalChoice',
+        'Required',
+      ));
     });
 
     it('should allow a guard on a member of an optional choice whose own bound is 1', () => {
