@@ -86,7 +86,7 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 		});
 
 		test('also pass the Red Hat Quarkus group id for a Red Hat Quarkus catalog', async () => {
-			const quarkus = catalog('Quarkus', '3.33.0.redhat-00010');
+			const quarkus = catalog('Quarkus', '3.33.0.redhat-00011');
 			select(quarkus, executor('jbang'));
 
 			expect(await helper.getQuarkusArguments()).to.deep.equal([
@@ -96,7 +96,7 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 		});
 
 		test('leave out what the user already passes', async () => {
-			select(catalog('Quarkus', '3.33.0.redhat-00010'), executor('jbang'));
+			select(catalog('Quarkus', '3.33.0.redhat-00011'), executor('jbang'));
 
 			expect(await helper.getQuarkusArguments(['--quarkus-version=3.0.0', '--quarkus-group-id=io.quarkus'])).to.deep.equal([]);
 		});
@@ -150,7 +150,7 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 		});
 
 		test('is camel-main for a Red Hat Camel Main catalog older than 4.23', async () => {
-			await resolve(catalog('Main', '4.18.3.redhat-00005'), 'jbang');
+			await resolve(catalog('Main', '4.18.4.redhat-00007'), 'jbang');
 
 			expect(helper.getRunRuntimeArgument(jbang)).to.equal('--runtime=camel-main');
 		});
@@ -302,7 +302,7 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 
 	suite('Red Hat Maven repository argument', () => {
 		test('adds the Red Hat repository to the global repositories for a Red Hat catalog', async () => {
-			select(catalog('Main', '4.18.3.redhat-00005'), {
+			select(catalog('Main', '4.18.4.redhat-00007'), {
 				[KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID]: RED_HAT_REPOSITORY,
 				[KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_GLOBAL_SETTING_ID]: true,
 			});
@@ -311,7 +311,7 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 		});
 
 		test('passes only the Red Hat repository when it should not be added to the global ones', async () => {
-			select(catalog('Main', '4.18.3.redhat-00005'), {
+			select(catalog('Main', '4.18.4.redhat-00007'), {
 				[KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID]: RED_HAT_REPOSITORY,
 				[KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_GLOBAL_SETTING_ID]: false,
 			});
@@ -320,7 +320,7 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 		});
 
 		test('is left out when no Red Hat repository is configured', async () => {
-			select(catalog('Main', '4.18.3.redhat-00005'), { [KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID]: '' });
+			select(catalog('Main', '4.18.4.redhat-00007'), { [KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID]: '' });
 
 			expect(await helper.getRedHatMavenRepositoryArgument()).to.equal('');
 		});
