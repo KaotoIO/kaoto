@@ -16,7 +16,7 @@ At the start of each task, decide whether wiki context is needed. If needed, che
 
 ## Critical workspace rules
 
-- **Never hand-edit generated files**: `yarn.lock`, generated Camel catalog assets, or anything under `lib/`. Regenerate them with the project tooling.
+- **Never hand-edit generated files**: `yarn.lock`, `*.snap` snapshots, generated Camel catalog assets, or anything under `lib/`. Regenerate them with the project tooling. On a conflict in `*.snap` files, take one side and regenerate the snapshots with `yarn workspace <pkg> test -u <test file>`; never resolve snapshot conflicts by hand.
 - **Never skip, disable, or delete a failing test** to get a green run. Fix the code or report the failure.
 - **Never upgrade or add dependencies** unless the issue explicitly requires it.
 - **Never reformat or refactor files unrelated to the change.** Keep diffs minimal and reviewable.
