@@ -134,10 +134,32 @@ suite('IntegrationsProvider', () => {
 		Object.defineProperty(vscode.workspace, 'workspaceFolders', { get: () => folders, configurable: true });
 	};
 
+	// Other suites write Camel files into the test workspace, and a late event of the real watcher would clear the
+	// provider's cache in the middle of a test, so a watcher that never fires stands in for it. The stand-in is only
+	// installed while the provider is built: a registered provider of the extension host, which also reacts to the
+	// setting changes of the tests, must keep its real watcher.
+	const createInertFileSystemWatcher = (): vscode.FileSystemWatcher => {
+		const never = new vscode.EventEmitter<vscode.Uri>().event;
+		return {
+			ignoreCreateEvents: false,
+			ignoreChangeEvents: false,
+			ignoreDeleteEvents: false,
+			onDidCreate: never,
+			onDidChange: never,
+			onDidDelete: never,
+			dispose: () => {},
+		};
+	};
+
 	const createProvider = () => {
-		const provider = new IntegrationsProvider(vscode.Uri.file(path.join(root, 'extension')).path);
-		providers.push(provider);
-		return provider;
+		vscode.workspace.createFileSystemWatcher = createInertFileSystemWatcher;
+		try {
+			const provider = new IntegrationsProvider(vscode.Uri.file(path.join(root, 'extension')).path);
+			providers.push(provider);
+			return provider;
+		} finally {
+			vscode.workspace.createFileSystemWatcher = originalCreateFileSystemWatcher;
+		}
 	};
 
 	const childrenOf = async (provider: IntegrationsProvider, ...labels: string[]): Promise<vscode.TreeItem[]> => {
@@ -184,20 +206,6 @@ suite('IntegrationsProvider', () => {
 			findFilesCalls.push({ include, exclude });
 			return files;
 		};
-		// Other suites write Camel files into the test workspace, and a late event of the real watcher would clear the
-		// provider's cache in the middle of a test, so a watcher that never fires stands in for it
-		vscode.workspace.createFileSystemWatcher = () => {
-			const never = new vscode.EventEmitter<vscode.Uri>().event;
-			return {
-				ignoreCreateEvents: false,
-				ignoreChangeEvents: false,
-				ignoreDeleteEvents: false,
-				onDidCreate: never,
-				onDidChange: never,
-				onDidDelete: never,
-				dispose: () => {},
-			};
-		};
 		(vscode.commands as unknown as Record<string, unknown>).executeCommand = async (command: string, ...args: unknown[]) => {
 			if (command === 'setContext' && args[0] === CONTEXT_INTEGRATION_EXISTS) {
 				integrationExists.push(args[1] as boolean);
@@ -210,7 +218,6 @@ suite('IntegrationsProvider', () => {
 	teardown(() => {
 		providers.splice(0).forEach((provider) => provider.dispose());
 		vscode.workspace.findFiles = originalFindFiles;
-		vscode.workspace.createFileSystemWatcher = originalCreateFileSystemWatcher;
 		Object.assign(vscode.commands, originalCommands);
 		Object.defineProperty(vscode.workspace, 'workspaceFolders', originalWorkspaceFolders);
 		Object.defineProperty(vscode.workspace, 'onDidChangeConfiguration', originalOnDidChangeConfiguration);
