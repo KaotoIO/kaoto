@@ -45,7 +45,7 @@ export const Tile: FunctionComponent<TileProps> = memo(({ tile, onClick, onTagCl
         <CardTitle className="tile__title">
           <span className="tile__title-text">{tile.title}</span>
           <span className="tile__name">({tile.name})</span>
-          {tile.version && <CatalogTag tag={tile.version} variant="outline" />}
+          {tile.version && <CatalogTag tag={tile.version} variant="outline" data-testid="catalog-tag-version" />}
         </CardTitle>
       </CardHeader>
 

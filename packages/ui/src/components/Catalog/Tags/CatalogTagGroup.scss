@@ -31,5 +31,11 @@
   &__item {
     display: inline-flex;
     max-inline-size: 100%;
+
+    // A clickable tile covers itself with an absolutely positioned overlay to capture the click
+    // (PatternFly's `__clickable-action`, and Carbon tiles do the same). A static tag paints below
+    // that overlay and stops receiving clicks, so the tags are positioned to paint above it, which
+    // is what the PatternFly labels did through their own `position: relative`.
+    position: relative;
   }
 }

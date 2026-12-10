@@ -82,6 +82,7 @@ exports[`DataListItem > renders correctly 1`] = `
                   >
                     <div
                       class="cds--tag catalog-data-list-item__tags cds--tag--sm cds--layout--size-sm cds--tag--outline"
+                      data-testid="catalog-tag-version"
                       id="tag-id-_r_ID_"
                     >
                       <span

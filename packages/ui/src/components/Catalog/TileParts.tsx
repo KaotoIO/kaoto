@@ -39,7 +39,13 @@ export const TileHeaderTags: FunctionComponent<TileHeaderTagsProps> = ({
         <CatalogTag key={`${tile.name}-${tag}-${index}`} tag={tag} className={tagClassName} />
       ))}
       {showVersion && tile.version && (
-        <CatalogTag key={tile.version} tag={tile.version} className={tagClassName} variant="outline" />
+        <CatalogTag
+          key={tile.version}
+          tag={tile.version}
+          className={tagClassName}
+          variant="outline"
+          data-testid="catalog-tag-version"
+        />
       )}
     </CatalogTagGroup>
   );
