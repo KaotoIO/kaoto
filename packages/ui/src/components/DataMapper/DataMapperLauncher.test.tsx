@@ -458,7 +458,7 @@ describe('DataMapperLauncher', () => {
           return vizNode;
         };
 
-        /** The Validate output checkbox is only shown for a schema target */
+        /** The Validate output toggle is only shown for a schema target */
         const useXmlTarget = () => {
           mockMetadataContext.getMetadata = vi.fn().mockResolvedValue({
             sourceBody: { type: DocumentDefinitionType.Primitive, filePath: [] },
@@ -563,7 +563,7 @@ describe('DataMapperLauncher', () => {
           );
 
           const vizNode = await startRename({ 'test-document.xsl': 'mock xslt content' }, useXmlTarget, async () => {
-            fireEvent.click(await screen.findByTestId('validate-output-checkbox'));
+            fireEvent.click(await screen.findByTestId('validate-output-toggle'));
           });
 
           try {
@@ -577,7 +577,7 @@ describe('DataMapperLauncher', () => {
           }
         });
 
-        it('should disable the validation checkbox while the renamed document is being saved', async () => {
+        it('should disable the validation toggle while the renamed document is being saved', async () => {
           let finishSave: () => void = () => {};
           await startRename(
             { 'test-document.xsl': 'mock xslt content' },
@@ -588,13 +588,13 @@ describe('DataMapperLauncher', () => {
                 .mockImplementation(() => new Promise<void>((resolve) => (finishSave = resolve)));
             },
             async () => {
-              expect(await screen.findByTestId('validate-output-checkbox')).toBeEnabled();
+              expect(await screen.findByTestId('validate-output-toggle')).toBeEnabled();
             },
           );
 
           try {
             await waitFor(() => {
-              expect(screen.getByTestId('validate-output-checkbox')).toBeDisabled();
+              expect(screen.getByTestId('validate-output-toggle')).toBeDisabled();
             });
           } finally {
             finishSave();
@@ -688,19 +688,19 @@ describe('DataMapperLauncher', () => {
         getDataMapperMetadataIdSpy.mockReturnValue('test-node-id');
       });
 
-      it('should show an enabled Validate Output checkbox when file exists and target is not Primitive', async () => {
+      it('should show an enabled Validate Output toggle when file exists and target is not Primitive', async () => {
         const vizNode = createMockVizNode('test-document.xsl');
         getXsltFileNameSpy.mockReturnValue('test-document.xsl');
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
         await waitFor(() => {
-          expect(screen.getByTestId('validate-output-checkbox')).toBeEnabled();
+          expect(screen.getByTestId('validate-output-toggle')).toBeEnabled();
         });
-        expect(screen.getByText('Output validation')).toBeInTheDocument();
+        expect(screen.getByText('Validate output')).toBeInTheDocument();
       });
 
-      it('should show a disabled Validate Output checkbox, with the attach-schema reason, when target is Primitive', async () => {
+      it('should show a disabled Validate Output toggle, with the attach-schema reason, when target is Primitive', async () => {
         const vizNode = createMockVizNode('test-document.xsl');
         getXsltFileNameSpy.mockReturnValue('test-document.xsl');
         const primitiveMeta: IDataMapperMetadata = {
@@ -714,12 +714,12 @@ describe('DataMapperLauncher', () => {
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
         await waitFor(() => {
-          expect(screen.getByTestId('validate-output-checkbox')).toBeDisabled();
+          expect(screen.getByTestId('validate-output-toggle')).toBeDisabled();
         });
         expect(screen.getByText('Attach a target schema to enable validation.')).toBeInTheDocument();
       });
 
-      it('should show a disabled Validate Output checkbox, with the JSON reason, when target is JSON', async () => {
+      it('should show a disabled Validate Output toggle, with the JSON reason, when target is JSON', async () => {
         const vizNode = createMockVizNode('test-document.xsl');
         getXsltFileNameSpy.mockReturnValue('test-document.xsl');
         const jsonMeta: IDataMapperMetadata = {
@@ -733,12 +733,12 @@ describe('DataMapperLauncher', () => {
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
         await waitFor(() => {
-          expect(screen.getByTestId('validate-output-checkbox')).toBeDisabled();
+          expect(screen.getByTestId('validate-output-toggle')).toBeDisabled();
         });
         expect(screen.getByText('Output validation for JSON schemas is not supported yet.')).toBeInTheDocument();
       });
 
-      it('should keep the Validate Output checkbox visible, but disabled, when the XSLT file does not exist', async () => {
+      it('should keep the Validate Output toggle visible, but disabled, when the XSLT file does not exist', async () => {
         const vizNode = createMockVizNode('test-document.xsl');
         getXsltFileNameSpy.mockReturnValue('test-document.xsl');
         mockMetadataContext.isResourceExist = vi.fn().mockResolvedValue(false);
@@ -746,33 +746,33 @@ describe('DataMapperLauncher', () => {
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
         await waitFor(() => {
-          expect(screen.getByTestId('validate-output-checkbox')).toBeDisabled();
+          expect(screen.getByTestId('validate-output-toggle')).toBeDisabled();
         });
       });
 
-      it('should render checkbox as unchecked when validation is disabled', async () => {
+      it('should render toggle as unchecked when validation is disabled', async () => {
         const vizNode = createMockVizNode('test-document.xsl');
         getXsltFileNameSpy.mockReturnValue('test-document.xsl');
         isValidationEnabledSpy.mockReturnValue(false);
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
-        const checkbox = (await screen.findByTestId('validate-output-checkbox')) as HTMLInputElement;
-        expect(checkbox.checked).toBe(false);
+        const toggle = await screen.findByTestId('validate-output-toggle');
+        expect(toggle).toHaveAttribute('aria-checked', 'false');
       });
 
-      it('should render checkbox as checked when validation is enabled', async () => {
+      it('should render toggle as checked when validation is enabled', async () => {
         const vizNode = createMockVizNode('test-document.xsl');
         getXsltFileNameSpy.mockReturnValue('test-document.xsl');
         isValidationEnabledSpy.mockReturnValue(true);
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
-        const checkbox = (await screen.findByTestId('validate-output-checkbox')) as HTMLInputElement;
-        expect(checkbox.checked).toBe(true);
+        const toggle = await screen.findByTestId('validate-output-toggle');
+        expect(toggle).toHaveAttribute('aria-checked', 'true');
       });
 
-      it('should call addValidationStep when checkbox is toggled ON', async () => {
+      it('should call addValidationStep when toggle is toggled ON', async () => {
         vi.spyOn(DataMapperValidationStepService, 'canAddValidationStep').mockReturnValue(true);
         const vizNode = createMockVizNode('test-document.xsl');
         getXsltFileNameSpy.mockReturnValue('test-document.xsl');
@@ -780,8 +780,8 @@ describe('DataMapperLauncher', () => {
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
-        const checkbox = await screen.findByTestId('validate-output-checkbox');
-        fireEvent.click(checkbox);
+        const toggle = await screen.findByTestId('validate-output-toggle');
+        fireEvent.click(toggle);
 
         await waitFor(() => {
           expect(addValidationStepSpy).toHaveBeenCalledTimes(1);
@@ -795,7 +795,7 @@ describe('DataMapperLauncher', () => {
         expect(removeValidationStepSpy).not.toHaveBeenCalled();
       });
 
-      it('should render the checkbox disabled until the async checks are done', async () => {
+      it('should render the toggle disabled until the async checks are done', async () => {
         let resolveExists: (exists: boolean) => void = () => {};
         mockMetadataContext.isResourceExist = vi.fn().mockReturnValue(
           new Promise<boolean>((resolve) => {
@@ -807,16 +807,16 @@ describe('DataMapperLauncher', () => {
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
-        expect(screen.getByTestId('validate-output-checkbox')).toBeDisabled();
+        expect(screen.getByTestId('validate-output-toggle')).toBeDisabled();
 
         resolveExists(true);
         await waitFor(() => {
-          expect(screen.getByTestId('validate-output-checkbox')).toBeEnabled();
+          expect(screen.getByTestId('validate-output-toggle')).toBeEnabled();
         });
       });
 
-      it('should render the checkbox checked from first paint when validation is enabled, before the async checks resolve', () => {
-        // isResourceExist never resolves in this test: the checkbox must show the real model state (checked,
+      it('should render the toggle checked from first paint when validation is enabled, before the async checks resolve', () => {
+        // isResourceExist never resolves in this test: the toggle must show the real model state (checked,
         // disabled) synchronously, not force it unchecked while the target type is still unknown.
         mockMetadataContext.isResourceExist = vi.fn().mockReturnValue(new Promise(() => {}));
         const vizNode = createMockVizNode('test-document.xsl');
@@ -825,12 +825,12 @@ describe('DataMapperLauncher', () => {
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
-        const checkbox = screen.getByTestId('validate-output-checkbox') as HTMLInputElement;
-        expect(checkbox.checked).toBe(true);
-        expect(checkbox).toBeDisabled();
+        const toggle = screen.getByTestId('validate-output-toggle');
+        expect(toggle).toHaveAttribute('aria-checked', 'true');
+        expect(toggle).toBeDisabled();
       });
 
-      it('should show the warnings of the validation setup under the checkbox', async () => {
+      it('should show the warnings of the validation setup under the toggle', async () => {
         vi.spyOn(DataMapperOutputValidationService, 'setOutputValidation').mockResolvedValue([
           'No unreferenced schema found, validating against "a.xsd" only',
         ]);
@@ -840,31 +840,31 @@ describe('DataMapperLauncher', () => {
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
         expect(screen.queryByTestId('validate-output-helper-text')).not.toBeInTheDocument();
-        const checkbox = await screen.findByTestId('validate-output-checkbox');
-        await waitFor(() => expect(checkbox).toBeEnabled());
-        fireEvent.click(checkbox);
+        const toggle = await screen.findByTestId('validate-output-toggle');
+        await waitFor(() => expect(toggle).toBeEnabled());
+        fireEvent.click(toggle);
 
         const helperText = await screen.findByTestId('validate-output-helper-text');
         expect(helperText).toHaveTextContent('No unreferenced schema found, validating against "a.xsd" only');
       });
 
-      it('should not bring back old warnings when the checkbox is enabled again', async () => {
+      it('should not bring back old warnings when the toggle is enabled again', async () => {
         vi.spyOn(DataMapperOutputValidationService, 'setOutputValidation').mockResolvedValue(['old warning']);
         const vizNode = createMockVizNode('test-document.xsl');
         getXsltFileNameSpy.mockReturnValue('test-document.xsl');
 
         const { rerender } = render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
-        const checkbox = await screen.findByTestId('validate-output-checkbox');
-        await waitFor(() => expect(checkbox).toBeEnabled());
-        fireEvent.click(checkbox);
+        const toggle = await screen.findByTestId('validate-output-toggle');
+        await waitFor(() => expect(toggle).toBeEnabled());
+        fireEvent.click(toggle);
         expect(await screen.findByText('old warning')).toBeInTheDocument();
 
-        // The XSLT file goes away: the checkbox stays visible but disabled, and its message is cleared ...
+        // The XSLT file goes away: the toggle stays visible but disabled, and its message is cleared ...
         mockMetadataContext.isResourceExist = vi.fn().mockResolvedValue(false);
         getXsltFileNameSpy.mockReturnValue('other.xsl');
         rerender(<DataMapperLauncher vizNode={createMockVizNode('other.xsl')} />);
         await waitFor(() => {
-          expect(screen.getByTestId('validate-output-checkbox')).toBeDisabled();
+          expect(screen.getByTestId('validate-output-toggle')).toBeDisabled();
         });
         expect(screen.queryByText('old warning')).not.toBeInTheDocument();
 
@@ -872,11 +872,11 @@ describe('DataMapperLauncher', () => {
         mockMetadataContext.isResourceExist = vi.fn().mockResolvedValue(true);
         getXsltFileNameSpy.mockReturnValue('third.xsl');
         rerender(<DataMapperLauncher vizNode={createMockVizNode('third.xsl')} />);
-        await waitFor(() => expect(screen.getByTestId('validate-output-checkbox')).toBeEnabled());
+        await waitFor(() => expect(screen.getByTestId('validate-output-toggle')).toBeEnabled());
         expect(screen.queryByText('old warning')).not.toBeInTheDocument();
       });
 
-      it('should revert the checkbox, tell the user and not throw when enabling the validation is rejected', async () => {
+      it('should revert the toggle, tell the user and not throw when enabling the validation is rejected', async () => {
         const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
         vi.spyOn(DataMapperOutputValidationService, 'setOutputValidation').mockRejectedValue(new Error('no access'));
         const vizNode = createMockVizNode('test-document.xsl');
@@ -886,17 +886,17 @@ describe('DataMapperLauncher', () => {
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
-        const checkbox = (await screen.findByTestId('validate-output-checkbox')) as HTMLInputElement;
-        await waitFor(() => expect(checkbox).toBeEnabled());
-        fireEvent.click(checkbox);
+        const toggle = await screen.findByTestId('validate-output-toggle');
+        await waitFor(() => expect(toggle).toBeEnabled());
+        fireEvent.click(toggle);
 
         await waitFor(() => {
           expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('enable output validation'), expect.any(Error));
         });
         await waitFor(() => {
-          expect(checkbox).toBeEnabled();
+          expect(toggle).toBeEnabled();
         });
-        expect(checkbox.checked).toBe(false);
+        expect(toggle).toHaveAttribute('aria-checked', 'false');
         expect(await screen.findByTestId('validate-output-helper-text')).toHaveTextContent(
           'Could not enable output validation: no access',
         );
@@ -915,19 +915,19 @@ describe('DataMapperLauncher', () => {
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
-        const checkbox = (await screen.findByTestId('validate-output-checkbox')) as HTMLInputElement;
-        await waitFor(() => expect(checkbox).toBeEnabled());
-        expect(checkbox.checked).toBe(false);
-        fireEvent.click(checkbox);
+        const toggle = await screen.findByTestId('validate-output-toggle');
+        await waitFor(() => expect(toggle).toBeEnabled());
+        expect(toggle).toHaveAttribute('aria-checked', 'false');
+        fireEvent.click(toggle);
 
         expect(await screen.findByTestId('validate-output-helper-text')).toHaveTextContent(
           'Could not enable output validation: late failure',
         );
-        await waitFor(() => expect(checkbox).toBeEnabled());
-        expect(checkbox.checked).toBe(true);
+        await waitFor(() => expect(toggle).toBeEnabled());
+        expect(toggle).toHaveAttribute('aria-checked', 'true');
       });
 
-      it('should keep the checkbox checked and tell the user when disabling the validation is rejected', async () => {
+      it('should keep the toggle checked and tell the user when disabling the validation is rejected', async () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         vi.spyOn(DataMapperOutputValidationService, 'setOutputValidation').mockRejectedValue(new Error('locked'));
         const vizNode = createMockVizNode('test-document.xsl');
@@ -937,16 +937,16 @@ describe('DataMapperLauncher', () => {
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
-        const checkbox = (await screen.findByTestId('validate-output-checkbox')) as HTMLInputElement;
-        await waitFor(() => expect(checkbox).toBeEnabled());
-        expect(checkbox.checked).toBe(true);
-        fireEvent.click(checkbox);
+        const toggle = await screen.findByTestId('validate-output-toggle');
+        await waitFor(() => expect(toggle).toBeEnabled());
+        expect(toggle).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(toggle);
 
         expect(await screen.findByTestId('validate-output-helper-text')).toHaveTextContent(
           'Could not disable output validation: locked',
         );
-        await waitFor(() => expect(checkbox).toBeEnabled());
-        expect(checkbox.checked).toBe(true);
+        await waitFor(() => expect(toggle).toBeEnabled());
+        expect(toggle).toHaveAttribute('aria-checked', 'true');
       });
 
       it('should point to the log when the step settings service itself rejects', async () => {
@@ -957,16 +957,16 @@ describe('DataMapperLauncher', () => {
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
-        const checkbox = (await screen.findByTestId('validate-output-checkbox')) as HTMLInputElement;
-        await waitFor(() => expect(checkbox).toBeEnabled());
-        fireEvent.click(checkbox);
+        const toggle = await screen.findByTestId('validate-output-toggle');
+        await waitFor(() => expect(toggle).toBeEnabled());
+        fireEvent.click(toggle);
 
         expect(await screen.findByTestId('validate-output-helper-text')).toHaveTextContent(
           'Could not enable output validation, see the log for details.',
         );
         expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('[DataMapperLauncher]'), expect.any(Error));
-        await waitFor(() => expect(checkbox).toBeEnabled());
-        expect(checkbox.checked).toBe(false);
+        await waitFor(() => expect(toggle).toBeEnabled());
+        expect(toggle).toHaveAttribute('aria-checked', 'false');
       });
 
       it('should name the disable in the message when the step settings service rejects a disable', async () => {
@@ -978,9 +978,9 @@ describe('DataMapperLauncher', () => {
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
-        const checkbox = (await screen.findByTestId('validate-output-checkbox')) as HTMLInputElement;
-        await waitFor(() => expect(checkbox).toBeEnabled());
-        fireEvent.click(checkbox);
+        const toggle = await screen.findByTestId('validate-output-toggle');
+        await waitFor(() => expect(toggle).toBeEnabled());
+        fireEvent.click(toggle);
 
         expect(await screen.findByTestId('validate-output-helper-text')).toHaveTextContent(
           'Could not disable output validation, see the log for details.',
@@ -997,9 +997,9 @@ describe('DataMapperLauncher', () => {
         isValidationEnabledSpy.mockReturnValue(false);
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
-        const checkbox = (await screen.findByTestId('validate-output-checkbox')) as HTMLInputElement;
-        await waitFor(() => expect(checkbox).toBeEnabled());
-        fireEvent.click(checkbox);
+        const toggle = await screen.findByTestId('validate-output-toggle');
+        await waitFor(() => expect(toggle).toBeEnabled());
+        fireEvent.click(toggle);
 
         await waitFor(() => {
           expect(updateSpy).toHaveBeenCalledWith(
@@ -1012,15 +1012,15 @@ describe('DataMapperLauncher', () => {
         expect(setValidationSpy).not.toHaveBeenCalled();
       });
 
-      it('should call removeValidationStep when checkbox is toggled OFF', async () => {
+      it('should call removeValidationStep when toggle is toggled OFF', async () => {
         const vizNode = createMockVizNode('test-document.xsl');
         getXsltFileNameSpy.mockReturnValue('test-document.xsl');
         isValidationEnabledSpy.mockReturnValue(true);
 
         render(<DataMapperLauncher vizNode={vizNode} />, { wrapper });
 
-        const checkbox = (await screen.findByTestId('validate-output-checkbox')) as HTMLInputElement;
-        fireEvent.click(checkbox);
+        const toggle = await screen.findByTestId('validate-output-toggle');
+        fireEvent.click(toggle);
 
         await waitFor(() => {
           expect(removeValidationStepSpy).toHaveBeenCalledTimes(1);

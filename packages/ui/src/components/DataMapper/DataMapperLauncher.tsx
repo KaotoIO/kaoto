@@ -16,19 +16,10 @@
 import './DataMapperLauncher.scss';
 
 import { Tools } from '@carbon/icons-react';
-import { Button, Callout, Checkbox, FormGroup, InlineNotification, Link } from '@carbon/react';
+import { Button, Callout, InlineNotification, Link, Toggle } from '@carbon/react';
 import { ProcessorDefinition } from '@kaoto/camel-catalog/types';
 import { FieldWrapper, isDefined } from '@kaoto/forms';
-import {
-  type ChangeEvent,
-  FunctionComponent,
-  useCallback,
-  useContext,
-  useEffect,
-  useId,
-  useMemo,
-  useState,
-} from 'react';
+import { FunctionComponent, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { IVisualizationNode, ValidationResult, ValidationStatus } from '../../models';
@@ -153,9 +144,9 @@ const DataMapperLauncherContent: FunctionComponent<{ vizNode?: IVisualizationNod
   // Assumed supported while targetType is still unknown, so a step with validation on does not flash unchecked.
   const isValidationSupported =
     targetType === undefined || DataMapperOutputValidationService.isValidationSupported(targetType);
-  // A pending toggle only gets `aria-disabled`, not `disabled`: the checkbox the user just interacted with keeps
+  // A pending toggle only gets `aria-disabled`, not `disabled`: the toggle the user just interacted with keeps
   // keyboard focus instead of dropping it. `handleValidationToggle` itself refuses a second call while pending.
-  const isValidationCheckboxDisabled = isChecking || !xsltFileExists || !isValidationSupported || isSavingFile;
+  const isValidationToggleDisabled = isChecking || !xsltFileExists || !isValidationSupported || isSavingFile;
   const validationDescription =
     targetType !== undefined && !isValidationSupported
       ? DataMapperOutputValidationService.describeUnsupportedValidation(targetType)
@@ -226,7 +217,7 @@ const DataMapperLauncherContent: FunctionComponent<{ vizNode?: IVisualizationNod
   }, []);
 
   const handleValidationToggle = useCallback(
-    async (_event: ChangeEvent<HTMLInputElement>, { checked }: { checked: boolean }) => {
+    async (checked: boolean) => {
       if (!vizNode || !entitiesContext || !metadata || isValidationTogglePending) return;
       setIsValidationTogglePending(true);
       setValidationMessage(undefined);
@@ -337,18 +328,30 @@ const DataMapperLauncherContent: FunctionComponent<{ vizNode?: IVisualizationNod
         </>
       )}
       {isValidationGroupShown && (
-        <FormGroup legendText="Output validation">
-          <Checkbox
-            id="validate-output"
-            labelText="Validate output"
-            helperText={validationDescription}
-            checked={isValidationSupported && isValidationEnabled}
-            disabled={isValidationCheckboxDisabled}
-            aria-disabled={isValidationTogglePending || undefined}
-            aria-describedby={validationMessage ? validationMessageId : undefined}
-            onChange={handleValidationToggle}
-            data-testid="validate-output-checkbox"
-          />
+        <>
+          <FieldWrapper
+            propName="validate-output"
+            title="Validate output"
+            type="boolean"
+            description={validationDescription}
+            defaultValue="false"
+            isRow
+          >
+            <div className="boolean-field-toggle-wrapper">
+              <Toggle
+                size="sm"
+                id="validate-output"
+                labelText=""
+                aria-label="Validate output"
+                toggled={isValidationSupported && isValidationEnabled}
+                disabled={isValidationToggleDisabled}
+                aria-disabled={isValidationTogglePending || undefined}
+                aria-describedby={validationMessage ? validationMessageId : undefined}
+                onToggle={handleValidationToggle}
+                data-testid="validate-output-toggle"
+              />
+            </div>
+          </FieldWrapper>
           {validationMessage && (
             <div id={validationMessageId} data-testid="validate-output-helper-text">
               {validationMessage.kind === 'error' ? (
@@ -374,7 +377,7 @@ const DataMapperLauncherContent: FunctionComponent<{ vizNode?: IVisualizationNod
               )}
             </div>
           )}
-        </FormGroup>
+        </>
       )}
       <OutputVariableField
         value={outputVariableName}
