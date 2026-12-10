@@ -60,7 +60,7 @@ export const NewEntity: FunctionComponent = () => {
         setIsOpen(isOpen);
       }}
       menu={
-        <Menu ref={menuRef} containsFlyout onSelect={onSelect}>
+        <Menu ref={menuRef} className="entities-menu" containsFlyout onSelect={onSelect}>
           <MenuContent>
             <MenuList data-testid="new-entity-list">
               {commonEntities.map((entityDef) => getMenuItem(entityDef))}

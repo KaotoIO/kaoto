@@ -1,9 +1,12 @@
 .entities-menu {
+  max-width: 25rem;
+
   &__description {
     word-break: keep-all;
   }
 
   &__submenu {
     width: max-content;
+    max-width: 25rem;
   }
 }
