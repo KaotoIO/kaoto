@@ -66,8 +66,8 @@ interface OverlayResources {
   scope: OverlayScope;
 }
 
-async function requestTestReport(bus: IEventBus, name: string): Promise<TestReportEntry | undefined> {
-  const { report } = await bus.request('editor:testReport:get', { name });
+async function requestTestReportOfDocument(bus: IEventBus): Promise<TestReportEntry | undefined> {
+  const { report } = await bus.request('editor:testReport:get', null);
   return report ? (report as unknown as TestReportEntry) : undefined;
 }
 
@@ -149,23 +149,24 @@ export function useTestResultOverlays(
       generationRef.current += 1;
       const generation = generationRef.current;
 
-      for (const entity of citrusEntities) {
-        void requestTestReport(bus, entity.id)
-          .then((report) => {
-            if (generation !== generationRef.current) return;
+      /* The host answers with the report of the document, which holds a single Citrus test */
+      const [entity] = citrusEntities;
+      const layer = `${TEST_RESULTS_LAYER}-${entity.id}`;
 
-            if (report) {
-              const entries = buildEntries(entity, report);
-              owner.replaceLayer(scope, `${TEST_RESULTS_LAYER}-${entity.id}`, entries);
-            } else {
-              owner.clearLayer(scope, `${TEST_RESULTS_LAYER}-${entity.id}`);
-            }
-          })
-          .catch(() => {
-            if (generation !== generationRef.current) return;
-            owner.clearLayer(scope, `${TEST_RESULTS_LAYER}-${entity.id}`);
-          });
-      }
+      void requestTestReportOfDocument(bus)
+        .then((report) => {
+          if (generation !== generationRef.current) return;
+
+          if (report) {
+            owner.replaceLayer(scope, layer, buildEntries(entity, report));
+          } else {
+            owner.clearLayer(scope, layer);
+          }
+        })
+        .catch(() => {
+          if (generation !== generationRef.current) return;
+          owner.clearLayer(scope, layer);
+        });
     },
     [citrusEntities, buildEntries],
   );

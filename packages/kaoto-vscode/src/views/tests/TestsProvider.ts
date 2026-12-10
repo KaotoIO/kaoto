@@ -268,21 +268,6 @@ export class TestsProvider extends AbstractFolderTreeProvider<TestFolder> {
 	}
 
 	/**
-	 * Get the full test report entry for a test by name.
-	 * Searches stored reports for a matching test name.
-	 * @param name The test name to look up
-	 * @returns The full test report entry, or undefined if not found
-	 */
-	getTestReport(name: string): TestReportEntry | undefined {
-		for (const entry of this.testReportEntries.values()) {
-			if (entry.name === name) {
-				return entry;
-			}
-		}
-		return undefined;
-	}
-
-	/**
 	 * Get the full test report entry for a test by file path.
 	 * @param filePath The test file path
 	 * @returns The full test report entry, or undefined if not found
