@@ -41,6 +41,13 @@ describe('useFieldValue', () => {
     expect(result.current.value).toBeUndefined();
   });
 
+  it('should return undefined for value if the property is null in the model', () => {
+    const { result } = renderHook(() => useFieldValue<string>('#.name'), {
+      wrapper: ({ children }) => <Wrapper model={{ name: null }}>{children}</Wrapper>,
+    });
+    expect(result.current.value).toBeUndefined();
+  });
+
   it('should return undefined for errors if the property does not have errors', () => {
     const { result } = renderHook(() => useFieldValue<string>('nonexistent'), { wrapper: Wrapper });
     expect(result.current.errors).toBeUndefined();

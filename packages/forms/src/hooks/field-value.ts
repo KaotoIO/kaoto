@@ -7,7 +7,7 @@ export const useFieldValue = <T = unknown>(propertyPath: string) => {
   const { model, errors, onPropertyChange, disabled } = useContext(ModelContext);
   const propertyName = propertyPath.replace('#.', '');
   const propertyErrors = errors?.[propertyPath];
-  const value = safeGetValue(model, propertyName) as T | undefined;
+  const value = (safeGetValue(model, propertyName) ?? undefined) as T | undefined;
 
   const isRaw = isRawString(value);
 

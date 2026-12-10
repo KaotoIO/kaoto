@@ -47,6 +47,19 @@ describe('TextAreaField', () => {
     expect(container).toMatchSnapshot();
   });
 
+  it('should render when the model value is null', () => {
+    const { container } = render(
+      <ModelContextProvider model={{ description: null }} onPropertyChange={vi.fn()}>
+        <TextAreaField propName="#.description" />
+      </ModelContextProvider>,
+    );
+
+    const input = container.querySelector('textarea');
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveValue('');
+    expect(input).toHaveAttribute('rows', '2');
+  });
+
   it('should set 2 rows by default', () => {
     const wrapper = render(
       <ModelContextProvider model="Value" onPropertyChange={vi.fn()}>
