@@ -27,6 +27,7 @@ import {
   useState,
 } from 'react';
 
+import { UnrestoredOverridesAlert } from '../components/Document/UnrestoredOverridesAlert';
 import { Loading } from '../components/Loading';
 import {
   DEFAULT_DATAMAPPER_SETTINGS,
@@ -45,11 +46,13 @@ import {
   PrimitiveDocument,
 } from '../models/datamapper/document';
 import { MappingTree, VariableItem } from '../models/datamapper/mapping';
+import { IOverrideRestorationReport } from '../models/datamapper/metadata';
 import { STANDARD_NAMESPACE_MAP } from '../models/datamapper/standard-namespaces';
 import { CanvasView } from '../models/datamapper/view';
 import { TargetRenderIndex } from '../models/datamapper/visualization';
 import { DataMapperSettingsService } from '../services/datamapper-settings.service';
-import { DocumentLoadWarning, DocumentService } from '../services/document/document.service';
+import { DocumentService } from '../services/document/document.service';
+import { DocumentUtilService } from '../services/document/document-util.service';
 import { MappingService } from '../services/mapping/mapping.service';
 import { MappingSerializerService } from '../services/mapping/mapping-serializer.service';
 import { TargetRenderService } from '../services/visualization/target-render.service';
@@ -115,7 +118,7 @@ export const DataMapperContext = createContext<IDataMapperContext | null>(null);
  */
 type StepSettingsPatch = IStepSettingsResult | undefined;
 
-const createAlert = (variant: AlertVariant, title: string, description: string): SendAlertProps => ({
+const createStepSettingsAlert = (variant: AlertVariant, title: string, description: string): SendAlertProps => ({
   variant,
   title,
   description,
@@ -124,45 +127,9 @@ const createAlert = (variant: AlertVariant, title: string, description: string):
 });
 
 const getStepSettingsAlerts = ({ warnings, error }: IStepSettingsResult): SendAlertProps[] => [
-  ...warnings.map((warning) => createAlert(AlertVariant.warning, 'DataMapper step warning', warning)),
-  ...(error ? [createAlert(AlertVariant.danger, 'Could not update the DataMapper step', error)] : []),
+  ...warnings.map((warning) => createStepSettingsAlert(AlertVariant.warning, 'DataMapper step warning', warning)),
+  ...(error ? [createStepSettingsAlert(AlertVariant.danger, 'Could not update the DataMapper step', error)] : []),
 ];
-
-/** Names a document the way the user finds it on the canvas: by side, and a parameter by its name. */
-const getDocumentLabel = (documentType: DocumentType, documentId: string): string => {
-  switch (documentType) {
-    case DocumentType.SOURCE_BODY:
-      return 'Source body';
-    case DocumentType.TARGET_BODY:
-      return 'Target body';
-    case DocumentType.PARAM:
-      return `Parameter "${documentId}"`;
-  }
-};
-
-/**
- * Alerts for warnings raised while rebuilding the documents, most importantly persisted field
- * overrides that could not be restored after a schema edit. Raised here rather than in the
- * services that detect them: those are static and have no access to `sendAlert`.
- *
- * These do not expire. They name configuration the user has to reapply by hand, which an alert
- * that clears itself a few seconds after an editor opens would not deliver.
- */
-const getDocumentLoadAlerts = (warnings: DocumentLoadWarning[]): SendAlertProps[] =>
-  warnings.map((warning, index) => {
-    const alert = createAlert(
-      AlertVariant.warning,
-      `Document warning: ${getDocumentLabel(warning.documentType, warning.documentId)}`,
-      warning.message,
-    );
-    return {
-      ...alert,
-      // Alerts are rendered by key, and nothing guarantees one document never reports the same
-      // message twice — two with one key would collide in reconciliation and one would be lost.
-      key: `${alert.key}|${index}`,
-      timeout: false,
-    };
-  });
 
 /** Appends the alerts that are not displayed yet (same `key`). Pure, so it can run inside a state updater. */
 const appendNewAlerts = (shown: SendAlertProps[], added: SendAlertProps[]): SendAlertProps[] => {
@@ -197,7 +164,7 @@ const createInitialState = (documentInitializationModel?: DocumentInitialization
     ...initializationModel?.namespaceMap,
   };
   const documents = DocumentService.createInitialDocuments(initializationModel, namespaceMap);
-  const documentAlerts = getDocumentLoadAlerts(documents?.warnings ?? []);
+  const overrideRestorations = documents?.overrideRestorations ?? [];
   const sourceParameterMap = documents?.sourceParameterMap ?? new Map<string, IDocument>();
   const sourceBodyDocument =
     documents?.sourceBodyDocument ??
@@ -224,7 +191,8 @@ const createInitialState = (documentInitializationModel?: DocumentInitialization
       targetBodyDocument,
       mappingTree: tree,
       dataMapperSettings: DEFAULT_DATAMAPPER_SETTINGS,
-      alerts: documentAlerts,
+      alerts: [] as SendAlertProps[],
+      overrideRestorations,
     };
   }
 
@@ -246,7 +214,8 @@ const createInitialState = (documentInitializationModel?: DocumentInitialization
     targetBodyDocument,
     mappingTree,
     dataMapperSettings,
-    alerts: [...documentAlerts, ...messages],
+    alerts: messages,
+    overrideRestorations,
   };
 };
 
@@ -266,6 +235,8 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
   const [debug, setDebug] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [alerts, setAlerts] = useState<SendAlertProps[]>(initialState.alerts);
+  /** Persisted overrides the documents could not restore on open, one report per document. */
+  const [overrideRestorations, setOverrideRestorations] = useState(initialState.overrideRestorations);
   const [activeView, setActiveView] = useState<CanvasView>(CanvasView.SOURCE_TARGET);
   const [dataMapperSettings, setDataMapperSettings] = useState<IDataMapperSettings>({
     ...initialState.dataMapperSettings,
@@ -307,7 +278,9 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
           console.warn('[DataMapperProvider] Failed to update the step settings:', error);
           const description = error instanceof Error ? error.message : String(error);
           setAlerts((shown) =>
-            appendNewAlerts(shown, [createAlert(AlertVariant.danger, 'Could not save the change', description)]),
+            appendNewAlerts(shown, [
+              createStepSettingsAlert(AlertVariant.danger, 'Could not save the change', description),
+            ]),
           );
           onRejected?.();
         });
@@ -539,6 +512,11 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
           refreshMappingTree({ structural: true });
           break;
       }
+      // An unrestored entry is listed only while it is still saved: discarded, replaced by a setting
+      // reapplied on the same field, or wiped by attaching a schema, it has nothing left to report.
+      setOverrideRestorations((reports) =>
+        DocumentUtilService.retainPersistedFailures(reports, document.documentType, document.documentId, definition),
+      );
       applyStepSettingsPatch(onUpdateDocument?.(definition));
     },
     [
@@ -559,6 +537,35 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
   const closeAlert = useCallback((option: SendAlertProps) => {
     setAlerts((prev) => prev.filter((a) => a !== option));
   }, []);
+
+  /** Hides the report for this session. The entries stay saved, so it is raised again on the next open. */
+  const closeOverrideRestoration = useCallback((report: IOverrideRestorationReport) => {
+    setOverrideRestorations((reports) => reports.filter((r) => r !== report));
+  }, []);
+
+  const discardUnrestoredOverrides = useCallback(
+    (report: IOverrideRestorationReport) => {
+      let document: IDocument | undefined;
+      switch (report.documentType) {
+        case DocumentType.SOURCE_BODY:
+          document = sourceBodyDocument;
+          break;
+        case DocumentType.TARGET_BODY:
+          document = targetBodyDocument;
+          break;
+        case DocumentType.PARAM:
+          document = sourceParameterMap.get(report.documentId);
+      }
+      if (!document) {
+        closeOverrideRestoration(report);
+        return;
+      }
+      DocumentUtilService.discardUnrestoredOverrides(document, report.failures);
+      // Persists the pruned definition, which also takes the discarded entries off the report.
+      updateDocument(document, document.definition, document.getReferenceId(latestMappingTree.current.namespaceMap));
+    },
+    [closeOverrideRestoration, sourceBodyDocument, sourceParameterMap, targetBodyDocument, updateDocument],
+  );
 
   // Show all variables regardless of scope depth — they are defined via target-side context menu
   // (scope-restricted DnD validation is tracked in a separate issue)
@@ -628,12 +635,24 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
       ) : (
         <>
           <AlertGroup isToast>
+            {overrideRestorations.map((report) => (
+              <UnrestoredOverridesAlert
+                key={`${report.documentType}|${report.documentId}`}
+                report={report}
+                onDiscard={() => {
+                  discardUnrestoredOverrides(report);
+                }}
+                onClose={() => {
+                  closeOverrideRestoration(report);
+                }}
+              />
+            ))}
             {alerts.map((option, index) => (
               <Alert
                 key={option.key ?? `alert-key-${index}`}
                 variant={option.variant}
                 title={option.title}
-                timeout={option.timeout ?? true}
+                timeout
                 onTimeout={() => {
                   closeAlert(option);
                 }}

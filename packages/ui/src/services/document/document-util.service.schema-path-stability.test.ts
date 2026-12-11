@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   BODY_DOCUMENT_ID,
+  CreateDocumentResult,
   DocumentDefinition,
   DocumentDefinitionType,
   DocumentType,
@@ -34,8 +35,13 @@ import { XmlSchemaTypesService } from './xml-schema/xml-schema-types.service';
 describe('DocumentUtilService — schema path stability for persisted overrides', () => {
   const namespaceMap = { ns0: 'io.kaoto.datamapper.poc.test', xs: NS_XML_SCHEMA };
 
-  const warningText = (result: { warnings?: { message: string }[] }) =>
-    (result.warnings ?? []).map((warning) => warning.message).join('\n');
+  /** The restoration failures of a result, reduced to what identifies each one. */
+  const failuresOf = (result: CreateDocumentResult) =>
+    (result.overrideRestoration?.failures ?? []).map(({ kind, override, reason }) => ({
+      kind,
+      schemaPath: override.schemaPath,
+      reason,
+    }));
 
   const buildDocWithChoice = () => {
     const doc = TestUtil.createSourceOrderDoc();
@@ -193,6 +199,7 @@ describe('DocumentUtilService — schema path stability for persisted overrides'
       expect(choices[0].selectedMemberIndex).toBe(1);
       expect(result.validationStatus).toBe('success');
       expect(result.warnings).toBeUndefined();
+      expect(failuresOf(result)).toEqual([]);
     });
 
     it('reports a type override whose choice segment an inserted sibling renumbered', () => {
@@ -201,9 +208,28 @@ describe('DocumentUtilService — schema path stability for persisted overrides'
       const { result, choices } = reopen(INSERTED_CHOICE + EMAIL_CHOICE, { fieldTypeOverrides: [EMAIL_OVERRIDE] });
 
       expect(choices[1].fields.find((f) => f.name === 'email')!.type).toBe(Types.String);
-      expect(result.validationStatus).toBe('warning');
-      expect(warningText(result)).toContain('no longer contains those fields');
-      expect(warningText(result)).toContain(EMAIL_OVERRIDE.schemaPath);
+      expect(failuresOf(result)).toEqual([
+        { kind: 'typeOverride', schemaPath: EMAIL_OVERRIDE.schemaPath, reason: 'unresolved' },
+      ]);
+    });
+
+    it('keeps the report out of the schema warnings', () => {
+      // Schema warnings are shown when a schema is attached; the report is raised on every open.
+      // Mixing them would raise schema warnings on every open too, about nothing that changed.
+      const { result } = reopen(INSERTED_CHOICE + EMAIL_CHOICE, { fieldTypeOverrides: [EMAIL_OVERRIDE] });
+
+      expect(result.validationStatus).toBe('success');
+      expect(result.warnings).toBeUndefined();
+      expect(result.overrideRestoration).toMatchObject({
+        documentType: DocumentType.SOURCE_BODY,
+        documentId: BODY_DOCUMENT_ID,
+      });
+    });
+
+    it('carries the unrestored entry itself, so it can be discarded exactly', () => {
+      const { result } = reopen(INSERTED_CHOICE + EMAIL_CHOICE, { fieldTypeOverrides: [EMAIL_OVERRIDE] });
+
+      expect(result.overrideRestoration!.failures[0].override).toBe(result.document!.definition.fieldTypeOverrides![0]);
     });
 
     it('reports a type override whose field the schema no longer has', () => {
@@ -211,8 +237,9 @@ describe('DocumentUtilService — schema path stability for persisted overrides'
         fieldTypeOverrides: [{ ...EMAIL_OVERRIDE, schemaPath: '/ns0:Root/{choice:0}/ns0:pager' }],
       });
 
-      expect(result.validationStatus).toBe('warning');
-      expect(warningText(result)).toContain('no longer contains those fields');
+      expect(failuresOf(result)).toEqual([
+        { kind: 'typeOverride', schemaPath: '/ns0:Root/{choice:0}/ns0:pager', reason: 'unresolved' },
+      ]);
     });
 
     it('reports a type override whose path uses a namespace prefix the document does not register', () => {
@@ -223,8 +250,9 @@ describe('DocumentUtilService — schema path stability for persisted overrides'
       });
 
       expect(choices[0].fields.find((f) => f.name === 'email')!.type).toBe(Types.String);
-      expect(result.validationStatus).toBe('warning');
-      expect(warningText(result)).toContain('no longer contains those fields');
+      expect(failuresOf(result)).toEqual([
+        { kind: 'typeOverride', schemaPath: '/zzz:Root/{choice:0}/zzz:email', reason: 'unresolved' },
+      ]);
     });
 
     it('reports a type override whose recorded type cannot be read', () => {
@@ -234,8 +262,9 @@ describe('DocumentUtilService — schema path stability for persisted overrides'
       });
 
       expect(choices[0].fields.find((f) => f.name === 'email')!.type).toBe(Types.String);
-      expect(result.validationStatus).toBe('warning');
-      expect(warningText(result)).toContain('cannot be resolved against this schema');
+      expect(failuresOf(result)).toEqual([
+        { kind: 'typeOverride', schemaPath: EMAIL_OVERRIDE.schemaPath, reason: 'unreadableType' },
+      ]);
     });
 
     it('reports a choice selection whose compositor the schema no longer has', () => {
@@ -243,18 +272,21 @@ describe('DocumentUtilService — schema path stability for persisted overrides'
         choiceSelections: [{ ...PHONE_SELECTION, schemaPath: '/ns0:Root/{choice:7}' }],
       });
 
-      expect(result.validationStatus).toBe('warning');
-      expect(warningText(result)).toContain('no longer contains those fields');
+      expect(failuresOf(result)).toEqual([
+        { kind: 'choiceSelection', schemaPath: '/ns0:Root/{choice:7}', reason: 'unresolved' },
+      ]);
     });
 
-    it('reports a choice selection whose member index the compositor no longer offers', () => {
+    it('reports a choice selection whose member the compositor no longer offers as a missing member', () => {
+      // The choice is still on the canvas, so "the field is gone" would be wrong.
       const { result, choices } = reopen(EMAIL_CHOICE, {
         choiceSelections: [{ ...PHONE_SELECTION, selectedMemberIndex: 9 }],
       });
 
       expect(choices[0].selectedMemberIndex).toBeUndefined();
-      expect(result.validationStatus).toBe('warning');
-      expect(warningText(result)).toContain('no longer contains those fields');
+      expect(failuresOf(result)).toEqual([
+        { kind: 'choiceSelection', schemaPath: PHONE_SELECTION.schemaPath, reason: 'missingMember' },
+      ]);
     });
 
     it('reports a choice selection whose path uses a namespace prefix the document does not register', () => {
@@ -263,23 +295,20 @@ describe('DocumentUtilService — schema path stability for persisted overrides'
       });
 
       expect(choices[0].selectedMemberIndex).toBeUndefined();
-      expect(result.validationStatus).toBe('warning');
-      expect(warningText(result)).toContain('no longer contains those fields');
+      expect(failuresOf(result)).toEqual([
+        { kind: 'choiceSelection', schemaPath: '/zzz:Root/{choice:0}', reason: 'unresolved' },
+      ]);
     });
 
-    it('names every unrestored path, and caps the list so one broken schema stays readable', () => {
+    it('reports every unrestored override, however many there are', () => {
+      // #3959 asks for each override to be named so it can be reapplied; a renumbered `{choice:N}`
+      // with several overrides under it goes past any short cap quickly.
+      const paths = ['a', 'b', 'c', 'd', 'e'].map((name) => `/ns0:Root/{choice:0}/ns0:${name}`);
       const { result } = reopen(EMAIL_CHOICE, {
-        fieldTypeOverrides: ['a', 'b', 'c', 'd'].map((name) => ({
-          ...EMAIL_OVERRIDE,
-          schemaPath: `/ns0:Root/{choice:0}/ns0:${name}`,
-        })),
+        fieldTypeOverrides: paths.map((schemaPath) => ({ ...EMAIL_OVERRIDE, schemaPath })),
       });
 
-      const text = warningText(result);
-      expect(text).toContain('"/ns0:Root/{choice:0}/ns0:a"');
-      expect(text).toContain('"/ns0:Root/{choice:0}/ns0:c"');
-      expect(text).not.toContain('ns0:d');
-      expect(text).toContain('and 1 more');
+      expect(failuresOf(result).map((failure) => failure.schemaPath)).toEqual(paths);
     });
   });
 
@@ -332,6 +361,7 @@ describe('DocumentUtilService — schema path stability for persisted overrides'
       expect(wrappers[0].selectedMemberQName?.getLocalPart()).toBe('Cat');
       expect(result.validationStatus).toBe('success');
       expect(result.warnings).toBeUndefined();
+      expect(failuresOf(result)).toEqual([]);
     });
 
     it('reports a substitution whose recorded substitute the schema no longer offers', () => {
@@ -340,16 +370,18 @@ describe('DocumentUtilService — schema path stability for persisted overrides'
 
       expect(wrappers[0].selectedMemberQName).toBeUndefined();
       expect(wrappers[1].selectedMemberQName).toBeUndefined();
-      expect(result.validationStatus).toBe('warning');
-      expect(warningText(result)).toContain('no longer among the available elements');
+      expect(failuresOf(result)).toEqual([
+        { kind: 'substitution', schemaPath: CAT_SUBSTITUTION.schemaPath, reason: 'unknownSubstitute' },
+      ]);
     });
 
     it('reports a substitution whose path uses a namespace prefix the document does not register', () => {
       const { result, wrappers } = reopen(ANIMAL_REF, [{ ...CAT_SUBSTITUTION, schemaPath: '/zzz:Root/{abstract:0}' }]);
 
       expect(wrappers[0].selectedMemberQName).toBeUndefined();
-      expect(result.validationStatus).toBe('warning');
-      expect(warningText(result)).toContain('no longer contains those fields');
+      expect(failuresOf(result)).toEqual([
+        { kind: 'substitution', schemaPath: '/zzz:Root/{abstract:0}', reason: 'unresolved' },
+      ]);
     });
   });
 });

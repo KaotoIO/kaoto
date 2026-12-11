@@ -179,15 +179,15 @@ export class XmlSchemaDocumentService {
     });
 
     const rootElementOptions = XmlSchemaDocumentUtilService.collectRootElementOptions(collection, analysis.edges);
-    const warnings = [...analysis.warnings, ...DocumentUtilService.describeRestorationReport(restoration)];
-    const validationStatus = warnings.length > 0 ? 'warning' : 'success';
+    const validationStatus = analysis.warnings.length > 0 ? 'warning' : 'success';
 
     return {
       validationStatus,
-      warnings: warnings.length > 0 ? warnings : undefined,
+      warnings: analysis.warnings.length > 0 ? analysis.warnings : undefined,
       documentDefinition: resolvedDefinition,
       document,
       rootElementOptions,
+      overrideRestoration: restoration,
     } as CreateXmlSchemaDocumentResult;
   }
 

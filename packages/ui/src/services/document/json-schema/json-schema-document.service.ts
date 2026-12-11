@@ -130,10 +130,7 @@ export class JsonSchemaDocumentService {
       { parseTypeOverride: JsonSchemaTypesService.parseTypeOverride, resolveSubstituteFn: () => undefined },
     );
 
-    const validationWarnings = [
-      ...analysisResult.warnings,
-      ...DocumentUtilService.describeRestorationReport(restoration),
-    ];
+    const validationWarnings = analysisResult.warnings;
     const validationStatus = validationWarnings.length > 0 ? 'warning' : 'success';
 
     return {
@@ -142,6 +139,7 @@ export class JsonSchemaDocumentService {
       documentDefinition: definition,
       document,
       rootElementOptions: [],
+      overrideRestoration: restoration,
     };
   }
 
