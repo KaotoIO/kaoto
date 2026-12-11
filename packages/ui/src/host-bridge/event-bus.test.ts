@@ -312,9 +312,9 @@ const requestExamples = {
   'editor:testReport:get': {
     sender: 'editor',
     timeoutMs: 5000,
-    payload: { name: 'my-test' },
+    payload: null,
     response: { report: { name: 'my-test', result: { name: 'my-test', result: 'SUCCESS' }, actions: [] } },
-    invalidRequest: { name: 42 },
+    invalidRequest: { name: 'my-test' },
     invalidResponse: { report: 'not-an-object' },
   },
 } satisfies {
