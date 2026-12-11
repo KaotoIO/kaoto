@@ -14,6 +14,27 @@
 }
 
 /*
+  Global baseline for every PatternFly modal body. PatternFly itself leaves the body as a block
+  box (see @patternfly/patternfly ModalBox), so this is an app-level addition.
+
+  It was introduced for the catalog modal, when that modal was still PatternFly and its virtualized
+  list needed a flex column to size against. The catalog modal is Carbon now and no longer needs it,
+  but the rule has applied to every other PatternFly modal since, and they depend on it: as a flex
+  column the body does not collapse the margins between its children, so removing it tightens the
+  spacing in at least `ExportDocumentPreviewModal` by 16px between sections.
+
+  It therefore lives here rather than in the catalog modal's stylesheet, which no longer has any
+  reason to carry it. Retire it once the remaining PatternFly modals are migrated to Carbon,
+  checking each one's spacing as it goes.
+*/
+/* stylelint-disable-next-line selector-class-pattern */
+.pf-v6-c-modal-box__body {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+}
+
+/*
   PatternFly components align their children on the text baseline and relied on the
   PatternFly icons being 1em SVGs with `vertical-align: -0.125em`. Carbon icons are
   fixed-size SVGs without that offset, so they ride high next to the label.

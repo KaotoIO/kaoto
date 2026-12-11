@@ -1,23 +1,25 @@
-// Prevent modal body scrolling
-.pf-v6-c-modal-box {
-  &__body {
-    display: flex;
-    flex-direction: column;
-    max-height: 100%;
-  }
-}
+@use '@carbon/react/scss/spacing' as *;
 
 // A virtualized list needs a definite height, so the catalog modal does not shrink to its content.
-.catalog-modal.pf-v6-c-modal-box {
-  height: calc(100vh - 2 * var(--pf-t--global--spacer--xl));
+// Carbon sizes the container by its `size` prop and caps it with a max height per breakpoint, so filling
+// the overlay lets that cap decide the height at every breakpoint.
+/* stylelint-disable-next-line selector-class-pattern */
+.catalog-modal .cds--modal-container {
+  block-size: 100%;
+}
 
-  /* stylelint-disable-next-line selector-class-pattern */
-  .pf-v6-c-modal-box__body {
-    min-height: 0;
-  }
+// The container is a grid whose middle row holds the body: it needs `min-block-size: 0` to shrink below its content.
+// The body is a flex column that does not scroll, because the virtualized list owns the scroll.
+/* stylelint-disable-next-line selector-class-pattern */
+.catalog-modal .cds--modal-content {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow-y: hidden;
+  padding-block-end: $spacing-05;
 
   .catalog {
     flex: 1 1 auto;
-    min-height: 0;
+    min-block-size: 0;
   }
 }
