@@ -211,8 +211,7 @@ describe('step-xml-serializer tests', () => {
     { name: 'throttle', xml: throttleXml, entity: throttleEntity },
   ];
   it.each(EIP_DEFINITIONS_TEST_CASES)('Parse $name', async ({ name, xml, entity }) => {
-    const document = domParser.parseFromString('', 'application/xml');
-    const result = await StepXmlSerializer.serialize(name, entity as unknown as ElementType, document);
+    const result = await StepXmlSerializer.serialize(name, entity as unknown as ElementType, getDocument());
     const expected = domParser.parseFromString(xml, 'application/xml').documentElement;
     const resultString = normalizeLineEndings(XmlFormatter.formatXml(xmlSerializer.serializeToString(result)));
     const expectedString = normalizeLineEndings(XmlFormatter.formatXml(xmlSerializer.serializeToString(expected)));
