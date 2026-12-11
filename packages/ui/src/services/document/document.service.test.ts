@@ -1339,8 +1339,9 @@ describe('DocumentService', () => {
   </xs:element>
 </xs:schema>`;
 
-    const definitionWith = (documentType: DocumentType, schemaPath: string) => {
-      const definition = new DocumentDefinition(documentType, DocumentDefinitionType.XML_SCHEMA, BODY_DOCUMENT_ID, {
+    /** `name` is the document id: a parameter's definition is named after the parameter, as on load. */
+    const definitionWith = (documentType: DocumentType, schemaPath: string, name: string = BODY_DOCUMENT_ID) => {
+      const definition = new DocumentDefinition(documentType, DocumentDefinitionType.XML_SCHEMA, name, {
         'root.xsd': xsd,
       });
       definition.fieldTypeOverrides = [
@@ -1349,53 +1350,41 @@ describe('DocumentService', () => {
       return definition;
     };
 
-    it('carries the warnings of every document it builds', () => {
-      // Without this the per-document result is discarded along with its warnings, which is why
-      // the load path used to drop persisted overrides in silence.
+    it('collects one report per document, each naming its document', () => {
+      // Without this the per-document result is discarded along with its report, which is why the
+      // load path used to drop persisted overrides in silence. Source and target can hold the same
+      // path: the document is the only thing that tells the user where the setting was.
       const initModel = new DocumentInitializationModel(
-        { param: definitionWith(DocumentType.PARAM, '/ns0:Root/ns0:gone-from-parameter') },
-        definitionWith(DocumentType.SOURCE_BODY, '/ns0:Root/ns0:gone-from-source'),
-        definitionWith(DocumentType.TARGET_BODY, '/ns0:Root/ns0:gone-from-target'),
-      );
-
-      const documents = DocumentService.createInitialDocuments(initModel, namespaceMap);
-
-      const text = documents!.warnings.map((warning) => warning.message).join('\n');
-      expect(documents!.warnings).toHaveLength(3);
-      expect(text).toContain('gone-from-source');
-      expect(text).toContain('gone-from-parameter');
-      expect(text).toContain('gone-from-target');
-    });
-
-    it('records which document each warning belongs to', () => {
-      // Source and target built from one schema word their warnings identically: the owner is the
-      // only thing that tells the user where the configuration has to be reapplied.
-      const initModel = new DocumentInitializationModel(
-        { param: definitionWith(DocumentType.PARAM, '/ns0:Root/ns0:gone') },
+        { param: definitionWith(DocumentType.PARAM, '/ns0:Root/ns0:gone', 'param') },
         definitionWith(DocumentType.SOURCE_BODY, '/ns0:Root/ns0:gone'),
         definitionWith(DocumentType.TARGET_BODY, '/ns0:Root/ns0:gone'),
       );
 
       const documents = DocumentService.createInitialDocuments(initModel, namespaceMap);
 
-      expect(documents!.warnings.map(({ documentType, documentId }) => ({ documentType, documentId }))).toEqual([
-        { documentType: DocumentType.SOURCE_BODY, documentId: BODY_DOCUMENT_ID },
-        { documentType: DocumentType.PARAM, documentId: 'param' },
-        { documentType: DocumentType.TARGET_BODY, documentId: BODY_DOCUMENT_ID },
+      expect(
+        documents!.overrideRestorations.map(({ documentType, documentId, failures }) => ({
+          documentType,
+          documentId,
+          paths: failures.map((failure) => failure.override.schemaPath),
+        })),
+      ).toEqual([
+        { documentType: DocumentType.SOURCE_BODY, documentId: BODY_DOCUMENT_ID, paths: ['/ns0:Root/ns0:gone'] },
+        { documentType: DocumentType.PARAM, documentId: 'param', paths: ['/ns0:Root/ns0:gone'] },
+        { documentType: DocumentType.TARGET_BODY, documentId: BODY_DOCUMENT_ID, paths: ['/ns0:Root/ns0:gone'] },
       ]);
-      expect(new Set(documents!.warnings.map((warning) => warning.message)).size).toBe(1);
     });
 
-    it('reports no warnings when every override was restored', () => {
+    it('reports nothing for a document whose overrides were all restored', () => {
       const initModel = new DocumentInitializationModel(
         {},
         definitionWith(DocumentType.SOURCE_BODY, '/ns0:Root/ns0:email'),
-        definitionWith(DocumentType.TARGET_BODY, '/ns0:Root/ns0:email'),
+        definitionWith(DocumentType.TARGET_BODY, '/ns0:Root/ns0:gone'),
       );
 
       const documents = DocumentService.createInitialDocuments(initModel, namespaceMap);
 
-      expect(documents!.warnings).toEqual([]);
+      expect(documents!.overrideRestorations.map((report) => report.documentType)).toEqual([DocumentType.TARGET_BODY]);
     });
   });
 

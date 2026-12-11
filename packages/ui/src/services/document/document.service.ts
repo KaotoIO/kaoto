@@ -15,7 +15,7 @@ import {
   RootElementOption,
   Types,
 } from '../../models/datamapper';
-import { ReportMessage } from '../../models/datamapper/schema';
+import { IOverrideRestorationReport } from '../../models/datamapper/metadata';
 import { NS_XML, STANDARD_NAMESPACE_MAP } from '../../models/datamapper/standard-namespaces';
 import { PathExpression } from '../../models/datamapper/xpath';
 import { IMetadataApi } from '../../providers';
@@ -26,26 +26,17 @@ import { JsonSchemaDocumentService } from './json-schema/json-schema-document.se
 import { XmlSchemaDocument } from './xml-schema/xml-schema-document.model';
 import { XmlSchemaDocumentService } from './xml-schema/xml-schema-document.service';
 
-/**
- * A warning raised while rebuilding one of the initial documents, together with the document it
- * belongs to. Source and target built from one schema word their warnings identically, so without
- * the owner the user cannot tell which document needs its configuration reapplied.
- */
-export interface DocumentLoadWarning extends ReportMessage {
-  documentType: DocumentType;
-  documentId: string;
-}
-
 interface InitialDocumentsSet {
   sourceBodyDocument?: IDocument;
   sourceParameterMap: Map<string, IDocument>;
   targetBodyDocument?: IDocument;
   /**
-   * Warnings raised while rebuilding the documents, most importantly persisted overrides that
-   * could not be restored. Collected across every document so the caller can surface them —
-   * without this they would die with the per-document result and the loss would be invisible.
+   * One report per document that has persisted overrides it could not restore, so the caller can
+   * surface them. Without this they would die with the per-document result and the loss would be
+   * invisible. Schema warnings are deliberately not collected: they are shown when a schema is
+   * attached, and raising them on every open would report problems nothing has changed about.
    */
-  warnings: DocumentLoadWarning[];
+  overrideRestorations: IOverrideRestorationReport[];
 }
 
 /**
@@ -288,27 +279,25 @@ export class DocumentService {
     if (!initModel) return null;
     const answer: InitialDocumentsSet = {
       sourceParameterMap: new Map<string, IDocument>(),
-      warnings: [],
+      overrideRestorations: [],
     };
-    const create = (definition: DocumentDefinition, documentType: DocumentType, documentId: string) => {
+    const create = (definition: DocumentDefinition) => {
       const result = DocumentService.doCreateDocumentFromDefinition(definition, namespaceMap);
-      for (const warning of result.warnings ?? []) {
-        answer.warnings.push({ ...warning, documentType, documentId });
-      }
+      if (result.overrideRestoration?.failures.length) answer.overrideRestorations.push(result.overrideRestoration);
       return result;
     };
     if (initModel.sourceBody) {
-      const result = create(initModel.sourceBody, DocumentType.SOURCE_BODY, BODY_DOCUMENT_ID);
+      const result = create(initModel.sourceBody);
       if (result.document) answer.sourceBodyDocument = result.document;
     }
     if (initModel.sourceParameters) {
       for (const [key, value] of Object.entries(initModel.sourceParameters)) {
-        const result = create(value, DocumentType.PARAM, key);
+        const result = create(value);
         answer.sourceParameterMap.set(key, result.document ?? new PrimitiveDocument(value));
       }
     }
     if (initModel.targetBody) {
-      const result = create(initModel.targetBody, DocumentType.TARGET_BODY, BODY_DOCUMENT_ID);
+      const result = create(initModel.targetBody);
       if (result.document) answer.targetBodyDocument = result.document;
     }
     return answer;

@@ -1,4 +1,8 @@
+import { isEqual } from 'lodash';
+
 import {
+  DocumentDefinition,
+  DocumentType,
   IDocument,
   IField,
   IOriginalFieldState,
@@ -11,8 +15,12 @@ import {
   IChoiceSelection,
   IFieldSubstitution,
   IFieldTypeOverride,
+  IOverrideRestorationReport,
+  OverrideKind,
+  OverrideRestorationFailure,
+  OverrideRestorationFailureReason,
+  TaggedOverride,
 } from '../../models/datamapper/metadata';
-import { ReportMessage } from '../../models/datamapper/schema';
 import { FieldOverrideVariant, IFieldSubstituteInfo, Types } from '../../models/datamapper/types';
 import { QName } from '../../xml-schema-ts/QName';
 import { SchemaPathService } from '../schema-path.service';
@@ -36,47 +44,21 @@ export type ResolveSubstituteFn = (
   namespaceMap: Record<string, string>,
 ) => IFieldSubstituteInfo | undefined;
 
-type OverrideItem =
-  | { kind: 'substitution'; item: IFieldSubstitution }
-  | { kind: 'typeOverride'; item: IFieldTypeOverride }
-  | { kind: 'choiceSelection'; item: IChoiceSelection };
-
-export type OverrideKind = OverrideItem['kind'];
-
-/**
- * Why a persisted override could not be put back.
- *
- * - `unresolved` — the schema no longer has the field the path names, or the field it names is no
- *   longer the kind of field the override applies to.
- * - `unreadableType` — the field was found but the recorded type cannot be parsed, typically a
- *   namespace prefix the document no longer registers.
- * - `unknownSubstitute` — the field was found but the recorded substitute element is not among
- *   the candidates it offers.
- */
-export type OverrideRestorationFailure = 'unresolved' | 'unreadableType' | 'unknownSubstitute';
-
-export interface OverrideRestorationReport {
-  /** Overrides left unapplied, for the user to reapply. */
-  failures: { kind: OverrideKind; schemaPath: string; reason: OverrideRestorationFailure }[];
-}
-
 /**
  * Result of restoring one override. `changed` is false when the document already held the
  * recorded state, which is a successful restoration that happens to be a no-op.
  */
-type RestoreOutcome = { applied: true; changed: boolean } | { applied: false; reason: OverrideRestorationFailure };
+type RestoreOutcome =
+  | { applied: true; changed: boolean }
+  | { applied: false; reason: OverrideRestorationFailureReason };
 
-/**
- * The persisted overrides of one document. Field names match {@link DocumentDefinition}, so a
- * definition can be handed over as is.
- */
-export interface PersistedOverrides {
-  fieldTypeOverrides?: IFieldTypeOverride[];
-  choiceSelections?: IChoiceSelection[];
-  fieldSubstitutions?: IFieldSubstitution[];
-}
+/** The persisted overrides of one document, so a {@link DocumentDefinition} can be handed over as is. */
+export type PersistedOverrides = Pick<
+  DocumentDefinition,
+  'fieldTypeOverrides' | 'choiceSelections' | 'fieldSubstitutions'
+>;
 
-export interface ProcessOverridesOptions {
+interface ProcessOverridesOptions {
   /** Format-specific parser for type override strings. */
   parseTypeOverride: ParseTypeOverrideFn;
   /** Format-specific resolver for substitute element info. */
@@ -659,9 +641,9 @@ export class DocumentUtilService {
   /**
    * Restores a persisted choice selection, reporting what stopped it rather than returning silently.
    *
-   * A path that no longer names a choice compositor, and a member index the compositor no longer
-   * has, are both reported as `unresolved`: the recorded target is gone either way, and the path
-   * is what the user is shown.
+   * A path that no longer names a choice compositor is reported as `unresolved`. A compositor that
+   * is still there but no longer has the recorded member is reported as `missingMember`, so the
+   * user is not told the field is gone while it is still on the canvas.
    */
   private static restoreChoiceSelection(
     document: IDocument,
@@ -673,7 +655,7 @@ export class DocumentUtilService {
 
     const { selectedMemberIndex } = selection;
     if (selectedMemberIndex < 0 || selectedMemberIndex >= choiceField.fields.length) {
-      return { applied: false, reason: 'unresolved' };
+      return { applied: false, reason: 'missingMember' };
     }
     // The document already holds the recorded selection: restored, with nothing left to do.
     if (choiceField.selectedMemberIndex === selectedMemberIndex) return { applied: true, changed: false };
@@ -725,94 +707,122 @@ export class DocumentUtilService {
    * @param overrides - The persisted overrides to restore, by kind
    * @param namespaceMap - Namespace prefix to URI mapping for path resolution
    * @param options - Format-specific resolution functions
-   * @returns What was left unapplied, for the caller to surface
+   * @returns What was left unapplied on this document, for the caller to surface
    */
   static processOverrides(
     document: IDocument,
     overrides: PersistedOverrides,
     namespaceMap: Record<string, string>,
     options: ProcessOverridesOptions,
-  ): OverrideRestorationReport {
+  ): IOverrideRestorationReport {
     const { fieldTypeOverrides = [], choiceSelections = [], fieldSubstitutions = [] } = overrides;
     const { parseTypeOverride, resolveSubstituteFn } = options;
 
-    const kindPriority: Record<string, number> = { substitution: 0, typeOverride: 1, choiceSelection: 2 };
-    const items: OverrideItem[] = [
-      ...fieldSubstitutions.map((item): OverrideItem => ({ kind: 'substitution', item })),
-      ...fieldTypeOverrides.map((item): OverrideItem => ({ kind: 'typeOverride', item })),
-      ...choiceSelections.map((item): OverrideItem => ({ kind: 'choiceSelection', item })),
+    const kindPriority: Record<OverrideKind, number> = {
+      substitution: 0,
+      typeOverride: 1,
+      choiceSelection: 2,
+    };
+    const items: TaggedOverride[] = [
+      ...fieldSubstitutions.map((override): TaggedOverride => ({ kind: 'substitution', override })),
+      ...fieldTypeOverrides.map((override): TaggedOverride => ({ kind: 'typeOverride', override })),
+      ...choiceSelections.map((override): TaggedOverride => ({ kind: 'choiceSelection', override })),
     ];
 
     items.sort((a, b) => {
-      const depthA = a.item.schemaPath.split('/').filter(Boolean).length;
-      const depthB = b.item.schemaPath.split('/').filter(Boolean).length;
+      const depthA = a.override.schemaPath.split('/').filter(Boolean).length;
+      const depthB = b.override.schemaPath.split('/').filter(Boolean).length;
       if (depthA !== depthB) return depthA - depthB;
       return kindPriority[a.kind] - kindPriority[b.kind];
     });
 
-    const report: OverrideRestorationReport = { failures: [] };
+    const report: IOverrideRestorationReport = {
+      documentType: document.documentType,
+      documentId: document.documentId,
+      failures: [],
+    };
     for (const tagged of items) {
       let outcome: RestoreOutcome;
       if (tagged.kind === 'substitution') {
         outcome = DocumentUtilService.restoreFieldSubstitution(
           document,
-          tagged.item,
+          tagged.override,
           namespaceMap,
           resolveSubstituteFn,
         );
       } else if (tagged.kind === 'typeOverride') {
-        outcome = DocumentUtilService.restoreTypeOverride(document, tagged.item, namespaceMap, parseTypeOverride);
+        outcome = DocumentUtilService.restoreTypeOverride(document, tagged.override, namespaceMap, parseTypeOverride);
       } else {
-        outcome = DocumentUtilService.restoreChoiceSelection(document, tagged.item, namespaceMap);
+        outcome = DocumentUtilService.restoreChoiceSelection(document, tagged.override, namespaceMap);
       }
 
       if (!outcome.applied) {
-        report.failures.push({ kind: tagged.kind, schemaPath: tagged.item.schemaPath, reason: outcome.reason });
+        report.failures.push({ ...tagged, reason: outcome.reason });
       }
     }
     return report;
   }
 
   /**
-   * One message per failure reason, in the order reasons are declared here. Grouped by outcome
-   * rather than one message per override: a schema edit that invalidates one path usually
-   * invalidates its neighbours too, and a wall of near-identical alerts buries the information
-   * instead of carrying it.
+   * Removes overrides that could not be restored from the document's definition, so they are no
+   * longer persisted. The document tree is left alone: an override that was not restored never
+   * changed it.
    *
-   * Kept as a table so that a new {@link OverrideRestorationFailure} cannot be added without its
-   * wording — a missing case would mean the override is dropped and nothing is said about it,
-   * which is the exact failure this reporting exists to end.
+   * Entries are matched by content, not by path. A user who reapplied a setting on the same field
+   * since replaced the recorded entry with a new one, and that one stays.
+   *
+   * @param document - The document whose definition holds the entries
+   * @param failures - The failures reported by {@link processOverrides} for this document
    */
-  private static readonly FAILURE_MESSAGES: Record<OverrideRestorationFailure, (paths: string) => string> = {
-    unresolved: (paths) =>
-      `Field configuration was not restored for ${paths}: the schema no longer contains those fields. ` +
-      'Reapply it if it is still needed.',
-    unreadableType: (paths) =>
-      `Field type override was not restored for ${paths}: the recorded type cannot be resolved against ` +
-      'this schema.',
-    unknownSubstitute: (paths) =>
-      `Element substitution was not restored for ${paths}: the recorded substitute is no longer among ` +
-      'the available elements.',
-  };
+  static discardUnrestoredOverrides(document: IDocument, failures: OverrideRestorationFailure[]): void {
+    const isDiscarded = (kind: OverrideKind, entry: IBaseOverride) =>
+      failures.some((failure) => DocumentUtilService.isSameEntry(failure, kind, entry));
 
-  /**
-   * Turns a restoration report into messages for the schema-validation channel documents already
-   * use, so an override that could not be put back surfaces as an alert instead of vanishing.
-   */
-  static describeRestorationReport(report: OverrideRestorationReport): ReportMessage[] {
-    const messages: ReportMessage[] = [];
-    for (const [reason, describe] of Object.entries(DocumentUtilService.FAILURE_MESSAGES)) {
-      const paths = report.failures.filter((failure) => failure.reason === reason).map((failure) => failure.schemaPath);
-      if (paths.length > 0) messages.push({ message: describe(DocumentUtilService.listPaths(paths)) });
+    const { definition } = document;
+    if (definition.fieldTypeOverrides) {
+      definition.fieldTypeOverrides = definition.fieldTypeOverrides.filter((o) => !isDiscarded('typeOverride', o));
     }
-    return messages;
+    if (definition.choiceSelections) {
+      definition.choiceSelections = definition.choiceSelections.filter((s) => !isDiscarded('choiceSelection', s));
+    }
+    if (definition.fieldSubstitutions) {
+      definition.fieldSubstitutions = definition.fieldSubstitutions.filter((s) => !isDiscarded('substitution', s));
+    }
   }
 
-  /** Renders at most a few paths inline, so one broken schema cannot produce an unreadable alert. */
-  private static listPaths(paths: string[], limit: number = 3): string {
-    const shown = paths.slice(0, limit).map((path) => `"${path}"`);
-    const remaining = paths.length - shown.length;
-    return remaining > 0 ? `${shown.join(', ')} and ${remaining} more` : shown.join(', ');
+  /**
+   * Narrows the reports of one document to the failures whose entries its definition still holds,
+   * and drops a report left with none. Reports of other documents are returned unchanged.
+   *
+   * @param reports - The reports currently shown
+   * @param documentType - The type of the document whose definition changed
+   * @param documentId - The id of the document whose definition changed
+   * @param definition - The document's definition as it now stands
+   */
+  static retainPersistedFailures(
+    reports: IOverrideRestorationReport[],
+    documentType: DocumentType,
+    documentId: string,
+    definition: PersistedOverrides,
+  ): IOverrideRestorationReport[] {
+    const persisted: Record<OverrideKind, IBaseOverride[]> = {
+      typeOverride: definition.fieldTypeOverrides ?? [],
+      choiceSelection: definition.choiceSelections ?? [],
+      substitution: definition.fieldSubstitutions ?? [],
+    };
+    return reports.flatMap((report) => {
+      if (report.documentType !== documentType || report.documentId !== documentId) return [report];
+      const failures = report.failures.filter((failure) =>
+        persisted[failure.kind].some((entry) => DocumentUtilService.isSameEntry(failure, failure.kind, entry)),
+      );
+      if (failures.length === report.failures.length) return [report];
+      return failures.length > 0 ? [{ ...report, failures }] : [];
+    });
+  }
+
+  /** Whether a persisted entry is the one a failure was reported for: same list, same content. */
+  private static isSameEntry(failure: OverrideRestorationFailure, kind: OverrideKind, entry: IBaseOverride): boolean {
+    return failure.kind === kind && isEqual(failure.override, entry);
   }
 
   /**
