@@ -15,6 +15,7 @@ import {
   RootElementOption,
   Types,
 } from '../../models/datamapper';
+import { IOverrideRestorationReport } from '../../models/datamapper/metadata';
 import { NS_XML, STANDARD_NAMESPACE_MAP } from '../../models/datamapper/standard-namespaces';
 import { PathExpression } from '../../models/datamapper/xpath';
 import { IMetadataApi } from '../../providers';
@@ -29,6 +30,13 @@ interface InitialDocumentsSet {
   sourceBodyDocument?: IDocument;
   sourceParameterMap: Map<string, IDocument>;
   targetBodyDocument?: IDocument;
+  /**
+   * One report per document that has persisted overrides it could not restore, so the caller can
+   * surface them. Without this they would die with the per-document result and the loss would be
+   * invisible. Schema warnings are deliberately not collected: they are shown when a schema is
+   * attached, and raising them on every open would report problems nothing has changed about.
+   */
+  overrideRestorations: IOverrideRestorationReport[];
 }
 
 /**
@@ -271,19 +279,25 @@ export class DocumentService {
     if (!initModel) return null;
     const answer: InitialDocumentsSet = {
       sourceParameterMap: new Map<string, IDocument>(),
+      overrideRestorations: [],
+    };
+    const create = (definition: DocumentDefinition) => {
+      const result = DocumentService.doCreateDocumentFromDefinition(definition, namespaceMap);
+      if (result.overrideRestoration?.failures.length) answer.overrideRestorations.push(result.overrideRestoration);
+      return result;
     };
     if (initModel.sourceBody) {
-      const result = DocumentService.doCreateDocumentFromDefinition(initModel.sourceBody, namespaceMap);
+      const result = create(initModel.sourceBody);
       if (result.document) answer.sourceBodyDocument = result.document;
     }
     if (initModel.sourceParameters) {
       for (const [key, value] of Object.entries(initModel.sourceParameters)) {
-        const result = DocumentService.doCreateDocumentFromDefinition(value, namespaceMap);
+        const result = create(value);
         answer.sourceParameterMap.set(key, result.document ?? new PrimitiveDocument(value));
       }
     }
     if (initModel.targetBody) {
-      const result = DocumentService.doCreateDocumentFromDefinition(initModel.targetBody, namespaceMap);
+      const result = create(initModel.targetBody);
       if (result.document) answer.targetBodyDocument = result.document;
     }
     return answer;

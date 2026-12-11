@@ -173,15 +173,10 @@ export class XmlSchemaDocumentService {
     XmlSchemaDocumentService.populateNamedTypeFragments(document);
     XmlSchemaDocumentService.populateElement(document, document.fields, document.rootElement!);
 
-    DocumentUtilService.processOverrides(
-      document,
-      resolvedDefinition.fieldTypeOverrides ?? [],
-      resolvedDefinition.choiceSelections ?? [],
-      resolvedDefinition.fieldSubstitutions ?? [],
-      namespaceMap,
-      XmlSchemaTypesService.parseTypeOverride,
-      XmlSchemaTypesService.resolveSubstitution,
-    );
+    const restoration = DocumentUtilService.processOverrides(document, resolvedDefinition, namespaceMap, {
+      parseTypeOverride: XmlSchemaTypesService.parseTypeOverride,
+      resolveSubstituteFn: XmlSchemaTypesService.resolveSubstitution,
+    });
 
     const rootElementOptions = XmlSchemaDocumentUtilService.collectRootElementOptions(collection, analysis.edges);
     const validationStatus = analysis.warnings.length > 0 ? 'warning' : 'success';
@@ -192,6 +187,7 @@ export class XmlSchemaDocumentService {
       documentDefinition: resolvedDefinition,
       document,
       rootElementOptions,
+      overrideRestoration: restoration,
     } as CreateXmlSchemaDocumentResult;
   }
 

@@ -1,4 +1,8 @@
+import { isEqual } from 'lodash';
+
 import {
+  DocumentDefinition,
+  DocumentType,
   IDocument,
   IField,
   IOriginalFieldState,
@@ -6,7 +10,17 @@ import {
   ITypeFragment,
   PrimitiveDocument,
 } from '../../models/datamapper';
-import { IChoiceSelection, IFieldSubstitution, IFieldTypeOverride } from '../../models/datamapper/metadata';
+import {
+  IBaseOverride,
+  IChoiceSelection,
+  IFieldSubstitution,
+  IFieldTypeOverride,
+  IOverrideRestorationReport,
+  OverrideKind,
+  OverrideRestorationFailure,
+  OverrideRestorationFailureReason,
+  TaggedOverride,
+} from '../../models/datamapper/metadata';
 import { FieldOverrideVariant, IFieldSubstituteInfo, Types } from '../../models/datamapper/types';
 import { QName } from '../../xml-schema-ts/QName';
 import { SchemaPathService } from '../schema-path.service';
@@ -30,10 +44,26 @@ export type ResolveSubstituteFn = (
   namespaceMap: Record<string, string>,
 ) => IFieldSubstituteInfo | undefined;
 
-type OverrideItem =
-  | { kind: 'substitution'; item: IFieldSubstitution }
-  | { kind: 'typeOverride'; item: IFieldTypeOverride }
-  | { kind: 'choiceSelection'; item: IChoiceSelection };
+/**
+ * Result of restoring one override. `changed` is false when the document already held the
+ * recorded state, which is a successful restoration that happens to be a no-op.
+ */
+type RestoreOutcome =
+  | { applied: true; changed: boolean }
+  | { applied: false; reason: OverrideRestorationFailureReason };
+
+/** The persisted overrides of one document, so a {@link DocumentDefinition} can be handed over as is. */
+export type PersistedOverrides = Pick<
+  DocumentDefinition,
+  'fieldTypeOverrides' | 'choiceSelections' | 'fieldSubstitutions'
+>;
+
+interface ProcessOverridesOptions {
+  /** Format-specific parser for type override strings. */
+  parseTypeOverride: ParseTypeOverrideFn;
+  /** Format-specific resolver for substitute element info. */
+  resolveSubstituteFn: ResolveSubstituteFn;
+}
 
 /**
  * The collection of utility functions shared among {@link DocumentService}, {@link XmlSchemaDocumentService}
@@ -259,34 +289,53 @@ export class DocumentUtilService {
     namespaceMap: Record<string, string>,
     resolveSubstituteFn: ResolveSubstituteFn,
   ): void {
-    const field = SchemaPathService.navigateToField(document, substitution.schemaPath, namespaceMap);
-    if (!field) return;
+    DocumentUtilService.restoreFieldSubstitution(document, substitution, namespaceMap, resolveSubstituteFn);
+  }
 
-    if (field.wrapperKind === 'abstract') {
-      const info = resolveSubstituteFn(document, substitution, namespaceMap);
-      if (!info) return;
-      const candidate = field.fields.some(
-        (f) => f.name === info.qname.getLocalPart() && f.namespaceURI === info.qname.getNamespaceURI(),
-      );
-      if (candidate) {
-        field.selectedMemberQName = info.qname;
-      }
-      return;
-    }
+  /** Whether an abstract wrapper offers the substitute element as one of its candidates. */
+  private static hasSubstitutionCandidate(wrapper: IField, info: IFieldSubstituteInfo): boolean {
+    return wrapper.fields.some(
+      (candidate) =>
+        candidate.name === info.qname.getLocalPart() && candidate.namespaceURI === info.qname.getNamespaceURI(),
+    );
+  }
+
+  /**
+   * Restores a persisted substitution, reporting what stopped it rather than returning silently.
+   *
+   * @see processFieldSubstitution for the two paths a substitution can take.
+   */
+  private static restoreFieldSubstitution(
+    document: IDocument,
+    substitution: IFieldSubstitution,
+    namespaceMap: Record<string, string>,
+    resolveSubstituteFn: ResolveSubstituteFn,
+  ): RestoreOutcome {
+    const field = SchemaPathService.navigateToField(document, substitution.schemaPath, namespaceMap);
+    if (!field) return { applied: false, reason: 'unresolved' };
 
     const info = resolveSubstituteFn(document, substitution, namespaceMap);
-    if (info) {
+    if (!info) return { applied: false, reason: 'unknownSubstitute' };
+
+    if (field.wrapperKind === 'abstract') {
+      if (!DocumentUtilService.hasSubstitutionCandidate(field, info)) {
+        return { applied: false, reason: 'unknownSubstitute' };
+      }
+      field.selectedMemberQName = info.qname;
+    } else {
       DocumentUtilService.applySubstitutionToField(field, info);
     }
+    return { applied: true, changed: true };
   }
 
   /**
    * Low level API to apply multiple field type overrides to a document.
    * UI component should use {@link FieldOverrideService.applyFieldTypeOverride()}.
    *
-   * Iterates through all provided overrides and applies them to the document.
-   * Each override modifies both the field in the document tree and updates
-   * the DocumentDefinition to keep them in sync.
+   * Routed through {@link processOverrides}, so the overrides are applied in the same depth order
+   * the load path uses. Each override modifies both the field in the document tree and updates
+   * the DocumentDefinition to keep them in sync. The restoration report is discarded; callers
+   * that need to know what could not be restored should call {@link processOverrides} directly.
    *
    * @param document - The document to apply overrides to
    * @param overrides - Array of field type overrides to apply
@@ -316,17 +365,22 @@ export class DocumentUtilService {
     namespaceMap: Record<string, string>,
     parseTypeOverride: ParseTypeOverrideFn,
   ): void {
-    for (const override of overrides) {
-      const field = SchemaPathService.navigateToField(document, override.schemaPath, namespaceMap);
-      if (field) {
-        try {
-          DocumentUtilService.applyTypeOverrideToField(field, override.type, namespaceMap, parseTypeOverride);
-        } catch {
-          // Skip stale overrides with unresolvable namespace prefixes
-        }
-      }
-    }
+    DocumentUtilService.processOverrides(document, { fieldTypeOverrides: overrides }, namespaceMap, {
+      parseTypeOverride,
+      resolveSubstituteFn: DocumentUtilService.NO_SUBSTITUTIONS,
+    });
   }
+
+  /** A substitute resolver for the single-kind entry points, which never carry substitutions. */
+  private static readonly NO_SUBSTITUTIONS: ResolveSubstituteFn = () => undefined;
+
+  /**
+   * A type override parser for the single-kind entry points that carry no type overrides.
+   * Reaching it would mean an override of a kind the caller never passed.
+   */
+  private static readonly NO_TYPE_OVERRIDES: ParseTypeOverrideFn = () => {
+    throw new Error('No type override parser was supplied');
+  };
 
   /**
    * Low level API to apply a field type override to a document.
@@ -378,23 +432,40 @@ export class DocumentUtilService {
     namespaceMap: Record<string, string>,
     parseTypeOverride: ParseTypeOverrideFn,
   ): boolean {
+    return DocumentUtilService.restoreTypeOverride(document, override, namespaceMap, parseTypeOverride).applied;
+  }
+
+  /**
+   * Restores a persisted type override, reporting what stopped it rather than returning silently.
+   *
+   * The swallowed parse failure the silent version had is the reason a type override recorded with
+   * a namespace prefix the document no longer registers used to disappear without a word.
+   */
+  private static restoreTypeOverride(
+    document: IDocument,
+    override: IFieldTypeOverride,
+    namespaceMap: Record<string, string>,
+    parseTypeOverride: ParseTypeOverrideFn,
+  ): RestoreOutcome {
     const field = SchemaPathService.navigateToField(document, override.schemaPath, namespaceMap);
-    if (!field) return false;
+    if (!field) return { applied: false, reason: 'unresolved' };
 
     try {
       DocumentUtilService.applyTypeOverrideToField(field, override.type, namespaceMap, parseTypeOverride);
     } catch {
-      return false;
+      return { applied: false, reason: 'unreadableType' };
     }
 
     document.definition.fieldTypeOverrides ??= [];
-    const existingIndex = document.definition.fieldTypeOverrides.findIndex((o) => o.schemaPath === override.schemaPath);
-    if (existingIndex >= 0) {
-      document.definition.fieldTypeOverrides[existingIndex] = override;
-    } else {
-      document.definition.fieldTypeOverrides.push(override);
-    }
-    return true;
+    DocumentUtilService.upsertOverrideRecord(document.definition.fieldTypeOverrides, override);
+    return { applied: true, changed: true };
+  }
+
+  /** Puts a record into the definition, replacing whichever record already addresses its field. */
+  private static upsertOverrideRecord<T extends IBaseOverride>(list: T[], item: T): void {
+    const existingIndex = list.findIndex((entry) => entry.schemaPath === item.schemaPath);
+    if (existingIndex >= 0) list[existingIndex] = item;
+    else list.push(item);
   }
 
   /**
@@ -524,7 +595,9 @@ export class DocumentUtilService {
 
   /**
    * Low level API to apply multiple choice selections to a document.
-   * Iterates through all provided selections and delegates to {@link processChoiceSelection} for each.
+   * Routed through {@link processOverrides}, so the selections are applied in the same depth order
+   * the load path uses. The restoration report is discarded; callers that need to know what could
+   * not be restored should call {@link processOverrides} directly.
    *
    * @param document - The document to apply selections to
    * @param selections - Array of choice selections to apply
@@ -538,9 +611,10 @@ export class DocumentUtilService {
     selections: IChoiceSelection[],
     namespaceMap: Record<string, string>,
   ): void {
-    for (const selection of selections) {
-      DocumentUtilService.processChoiceSelection(document, selection, namespaceMap);
-    }
+    DocumentUtilService.processOverrides(document, { choiceSelections: selections }, namespaceMap, {
+      parseTypeOverride: DocumentUtilService.NO_TYPE_OVERRIDES,
+      resolveSubstituteFn: DocumentUtilService.NO_SUBSTITUTIONS,
+    });
   }
 
   /**
@@ -560,20 +634,36 @@ export class DocumentUtilService {
     selection: IChoiceSelection,
     namespaceMap: Record<string, string>,
   ): boolean {
-    const choiceField = SchemaPathService.navigateToField(document, selection.schemaPath, namespaceMap);
-    if (choiceField?.wrapperKind !== 'choice') return false;
+    const outcome = DocumentUtilService.restoreChoiceSelection(document, selection, namespaceMap);
+    return outcome.applied && outcome.changed;
+  }
 
-    const applied = DocumentUtilService.applyChoiceSelectionToField(choiceField, selection.selectedMemberIndex);
-    if (!applied) return false;
+  /**
+   * Restores a persisted choice selection, reporting what stopped it rather than returning silently.
+   *
+   * A path that no longer names a choice compositor is reported as `unresolved`. A compositor that
+   * is still there but no longer has the recorded member is reported as `missingMember`, so the
+   * user is not told the field is gone while it is still on the canvas.
+   */
+  private static restoreChoiceSelection(
+    document: IDocument,
+    selection: IChoiceSelection,
+    namespaceMap: Record<string, string>,
+  ): RestoreOutcome {
+    const choiceField = SchemaPathService.navigateToField(document, selection.schemaPath, namespaceMap);
+    if (choiceField?.wrapperKind !== 'choice') return { applied: false, reason: 'unresolved' };
+
+    const { selectedMemberIndex } = selection;
+    if (selectedMemberIndex < 0 || selectedMemberIndex >= choiceField.fields.length) {
+      return { applied: false, reason: 'missingMember' };
+    }
+    // The document already holds the recorded selection: restored, with nothing left to do.
+    if (choiceField.selectedMemberIndex === selectedMemberIndex) return { applied: true, changed: false };
+    choiceField.selectedMemberIndex = selectedMemberIndex;
 
     document.definition.choiceSelections ??= [];
-    const existingIndex = document.definition.choiceSelections.findIndex((s) => s.schemaPath === selection.schemaPath);
-    if (existingIndex >= 0) {
-      document.definition.choiceSelections[existingIndex] = selection;
-    } else {
-      document.definition.choiceSelections.push(selection);
-    }
-    return true;
+    DocumentUtilService.upsertOverrideRecord(document.definition.choiceSelections, selection);
+    return { applied: true, changed: true };
   }
 
   /**
@@ -605,18 +695,6 @@ export class DocumentUtilService {
     return true;
   }
 
-  private static applyChoiceSelectionToField(choiceField: IField, selectedMemberIndex: number): boolean {
-    if (selectedMemberIndex < 0 || selectedMemberIndex >= choiceField.fields.length) {
-      // Ignoring out of length selectedMemberIndex
-      return false;
-    }
-    if (choiceField.selectedMemberIndex === selectedMemberIndex) {
-      return false;
-    }
-    choiceField.selectedMemberIndex = selectedMemberIndex;
-    return true;
-  }
-
   /**
    * Unified depth-ordered initialization of substitutions, type overrides, and choice selections.
    *
@@ -626,45 +704,125 @@ export class DocumentUtilService {
    * choice selections, preventing stale navigation when a substitution or type override collapses a subtree.
    *
    * @param document - The document to apply overrides and selections to
-   * @param typeOverrides - Array of field type overrides to apply
-   * @param choiceSelections - Array of choice selections to apply
-   * @param fieldSubstitutions - Array of field substitutions to apply
+   * @param overrides - The persisted overrides to restore, by kind
    * @param namespaceMap - Namespace prefix to URI mapping for path resolution
-   * @param parseTypeOverride - Function to parse type override strings
-   * @param resolveSubstituteFn - Format-specific function to resolve substitute element info
+   * @param options - Format-specific resolution functions
+   * @returns What was left unapplied on this document, for the caller to surface
    */
   static processOverrides(
     document: IDocument,
-    typeOverrides: IFieldTypeOverride[],
-    choiceSelections: IChoiceSelection[],
-    fieldSubstitutions: IFieldSubstitution[],
+    overrides: PersistedOverrides,
     namespaceMap: Record<string, string>,
-    parseTypeOverride: ParseTypeOverrideFn,
-    resolveSubstituteFn: ResolveSubstituteFn,
-  ): void {
-    const kindPriority: Record<string, number> = { substitution: 0, typeOverride: 1, choiceSelection: 2 };
-    const items: OverrideItem[] = [
-      ...fieldSubstitutions.map((item): OverrideItem => ({ kind: 'substitution', item })),
-      ...typeOverrides.map((item): OverrideItem => ({ kind: 'typeOverride', item })),
-      ...choiceSelections.map((item): OverrideItem => ({ kind: 'choiceSelection', item })),
+    options: ProcessOverridesOptions,
+  ): IOverrideRestorationReport {
+    const { fieldTypeOverrides = [], choiceSelections = [], fieldSubstitutions = [] } = overrides;
+    const { parseTypeOverride, resolveSubstituteFn } = options;
+
+    const kindPriority: Record<OverrideKind, number> = {
+      substitution: 0,
+      typeOverride: 1,
+      choiceSelection: 2,
+    };
+    const items: TaggedOverride[] = [
+      ...fieldSubstitutions.map((override): TaggedOverride => ({ kind: 'substitution', override })),
+      ...fieldTypeOverrides.map((override): TaggedOverride => ({ kind: 'typeOverride', override })),
+      ...choiceSelections.map((override): TaggedOverride => ({ kind: 'choiceSelection', override })),
     ];
 
     items.sort((a, b) => {
-      const depthA = a.item.schemaPath.split('/').filter(Boolean).length;
-      const depthB = b.item.schemaPath.split('/').filter(Boolean).length;
+      const depthA = a.override.schemaPath.split('/').filter(Boolean).length;
+      const depthB = b.override.schemaPath.split('/').filter(Boolean).length;
       if (depthA !== depthB) return depthA - depthB;
       return kindPriority[a.kind] - kindPriority[b.kind];
     });
 
+    const report: IOverrideRestorationReport = {
+      documentType: document.documentType,
+      documentId: document.documentId,
+      failures: [],
+    };
     for (const tagged of items) {
+      let outcome: RestoreOutcome;
       if (tagged.kind === 'substitution') {
-        DocumentUtilService.processFieldSubstitution(document, tagged.item, namespaceMap, resolveSubstituteFn);
+        outcome = DocumentUtilService.restoreFieldSubstitution(
+          document,
+          tagged.override,
+          namespaceMap,
+          resolveSubstituteFn,
+        );
       } else if (tagged.kind === 'typeOverride') {
-        DocumentUtilService.processTypeOverride(document, tagged.item, namespaceMap, parseTypeOverride);
+        outcome = DocumentUtilService.restoreTypeOverride(document, tagged.override, namespaceMap, parseTypeOverride);
       } else {
-        DocumentUtilService.processChoiceSelection(document, tagged.item, namespaceMap);
+        outcome = DocumentUtilService.restoreChoiceSelection(document, tagged.override, namespaceMap);
+      }
+
+      if (!outcome.applied) {
+        report.failures.push({ ...tagged, reason: outcome.reason });
       }
     }
+    return report;
+  }
+
+  /**
+   * Removes overrides that could not be restored from the document's definition, so they are no
+   * longer persisted. The document tree is left alone: an override that was not restored never
+   * changed it.
+   *
+   * Entries are matched by content, not by path. A user who reapplied a setting on the same field
+   * since replaced the recorded entry with a new one, and that one stays.
+   *
+   * @param document - The document whose definition holds the entries
+   * @param failures - The failures reported by {@link processOverrides} for this document
+   */
+  static discardUnrestoredOverrides(document: IDocument, failures: OverrideRestorationFailure[]): void {
+    const isDiscarded = (kind: OverrideKind, entry: IBaseOverride) =>
+      failures.some((failure) => DocumentUtilService.isSameEntry(failure, kind, entry));
+
+    const { definition } = document;
+    if (definition.fieldTypeOverrides) {
+      definition.fieldTypeOverrides = definition.fieldTypeOverrides.filter((o) => !isDiscarded('typeOverride', o));
+    }
+    if (definition.choiceSelections) {
+      definition.choiceSelections = definition.choiceSelections.filter((s) => !isDiscarded('choiceSelection', s));
+    }
+    if (definition.fieldSubstitutions) {
+      definition.fieldSubstitutions = definition.fieldSubstitutions.filter((s) => !isDiscarded('substitution', s));
+    }
+  }
+
+  /**
+   * Narrows the reports of one document to the failures whose entries its definition still holds,
+   * and drops a report left with none. Reports of other documents are returned unchanged.
+   *
+   * @param reports - The reports currently shown
+   * @param documentType - The type of the document whose definition changed
+   * @param documentId - The id of the document whose definition changed
+   * @param definition - The document's definition as it now stands
+   */
+  static retainPersistedFailures(
+    reports: IOverrideRestorationReport[],
+    documentType: DocumentType,
+    documentId: string,
+    definition: PersistedOverrides,
+  ): IOverrideRestorationReport[] {
+    const persisted: Record<OverrideKind, IBaseOverride[]> = {
+      typeOverride: definition.fieldTypeOverrides ?? [],
+      choiceSelection: definition.choiceSelections ?? [],
+      substitution: definition.fieldSubstitutions ?? [],
+    };
+    return reports.flatMap((report) => {
+      if (report.documentType !== documentType || report.documentId !== documentId) return [report];
+      const failures = report.failures.filter((failure) =>
+        persisted[failure.kind].some((entry) => DocumentUtilService.isSameEntry(failure, failure.kind, entry)),
+      );
+      if (failures.length === report.failures.length) return [report];
+      return failures.length > 0 ? [{ ...report, failures }] : [];
+    });
+  }
+
+  /** Whether a persisted entry is the one a failure was reported for: same list, same content. */
+  private static isSameEntry(failure: OverrideRestorationFailure, kind: OverrideKind, entry: IBaseOverride): boolean {
+    return failure.kind === kind && isEqual(failure.override, entry);
   }
 
   /**

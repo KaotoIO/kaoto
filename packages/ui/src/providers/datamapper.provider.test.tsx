@@ -15,6 +15,7 @@ import {
   IField,
 } from '../models/datamapper/document';
 import { FieldItem, ForEachItem, MappingTree, ValueOfSelector, ValueSelector } from '../models/datamapper/mapping';
+import { FieldOverrideVariant } from '../models/datamapper/types';
 import { CanvasView } from '../models/datamapper/view';
 import { TargetDocumentNodeData } from '../models/datamapper/visualization';
 import { DocumentService } from '../services/document/document.service';
@@ -28,6 +29,8 @@ import {
   getAccountNameRequiredJsonSchema,
   getCartJsonSchema,
   getChoiceWithAbstractXsd,
+  getCircularIncludeAXsd,
+  getCircularIncludeBXsd,
   getFieldSubstitutionXsd,
   getShipOrderJsonSchema,
   getShipOrderJsonXslt,
@@ -352,6 +355,178 @@ describe('DataMapperProvider', () => {
     });
 
     expect(mockOnUpdateDocument).toHaveBeenCalledWith(docDef);
+  });
+
+  /**
+   * The far end of the override-restoration chain. Everything upstream can be correct and the
+   * user still learns nothing if the report never reaches an alert — and an alert that clears
+   * itself after a few seconds, or that cannot be acted on, is no report of configuration that
+   * has to be dealt with by hand.
+   */
+  describe('persisted overrides the documents could not restore', () => {
+    const schema = `<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="urn:t" targetNamespace="urn:t" elementFormDefault="qualified">
+  <xs:element name="Root">
+    <xs:complexType><xs:sequence><xs:element name="kept" type="xs:string"/></xs:sequence></xs:complexType>
+  </xs:element>
+</xs:schema>`;
+
+    const KEPT_PATH = '/ns0:Root/ns0:kept';
+    const GONE_PATH = '/ns0:Root/ns0:gone';
+
+    /** `name` is the document id: a parameter's definition is named after the parameter, as on load. */
+    const definitionWithOverrides = (documentType: DocumentType, paths: string[], name = BODY_DOCUMENT_ID) => {
+      const definition = new DocumentDefinition(documentType, DocumentDefinitionType.XML_SCHEMA, name, {
+        'root.xsd': schema,
+      });
+      definition.fieldTypeOverrides = paths.map((schemaPath) => ({
+        schemaPath,
+        type: 'xs:int',
+        originalType: 'xs:string',
+        variant: FieldOverrideVariant.FORCE,
+      }));
+      return definition;
+    };
+
+    /** A source body with one override that restores and one that addresses a field the schema does not have. */
+    const brokenOverrideModel = () => {
+      const model = new DocumentInitializationModel();
+      model.sourceBody = definitionWithOverrides(DocumentType.SOURCE_BODY, [KEPT_PATH, GONE_PATH]);
+      model.namespaceMap = { ns0: 'urn:t' };
+      return model;
+    };
+
+    const renderWithModel = (model: DocumentInitializationModel, onUpdateDocument?: Mock) => {
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <DataMapperProvider documentInitializationModel={model} onUpdateDocument={onUpdateDocument}>
+          {children}
+        </DataMapperProvider>
+      );
+      return renderHook(() => useDataMapper(), { wrapper });
+    };
+
+    const SOURCE_ALERT_TITLE = /1 saved setting could not be restored in Source body/;
+
+    it('shows one alert per document, naming the document', async () => {
+      // Source and target built from one schema fail on the same path: the document is the only
+      // thing that tells the user where the setting was.
+      const model = brokenOverrideModel();
+      model.sourceParameters = {
+        orderId: definitionWithOverrides(DocumentType.PARAM, [GONE_PATH], 'orderId'),
+      };
+      model.targetBody = definitionWithOverrides(DocumentType.TARGET_BODY, [GONE_PATH, `${GONE_PATH}-too`]);
+
+      renderWithModel(model);
+
+      expect(await screen.findByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
+      expect(screen.getByText(/1 saved setting could not be restored in Parameter "orderId"/)).toBeInTheDocument();
+      expect(screen.getByText(/2 saved settings could not be restored in Target body/)).toBeInTheDocument();
+    });
+
+    it('lists each setting with what it is and why it was not restored', async () => {
+      renderWithModel(brokenOverrideModel());
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: /alert details/i })).click();
+      });
+
+      expect(
+        screen.getByText(`Override Field on "${GONE_PATH}": the schema no longer contains this field`),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(new RegExp(KEPT_PATH))).not.toBeInTheDocument();
+    });
+
+    it('keeps the alert on screen well past the default toast timeout', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        render(
+          <DataMapperProvider documentInitializationModel={brokenOverrideModel()}>
+            <div />
+          </DataMapperProvider>,
+        );
+        expect(await screen.findByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
+
+        await act(async () => {
+          vi.advanceTimersByTime(60_000);
+        });
+
+        expect(screen.getByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('raises no alert when every override restores', () => {
+      const model = brokenOverrideModel();
+      model.sourceBody.fieldTypeOverrides = model.sourceBody.fieldTypeOverrides!.slice(0, 1);
+
+      renderWithModel(model);
+
+      expect(screen.queryByText(/could not be restored/)).not.toBeInTheDocument();
+    });
+
+    it('raises no alert on open for schema warnings, which belong to attaching the schema', () => {
+      // A circular xs:include is reported by the schema analysis. Before the report had a field of
+      // its own, everything in `warnings` became an alert on every open, though nothing was lost.
+      const circular = (documentType: DocumentType) =>
+        new DocumentDefinition(documentType, DocumentDefinitionType.XML_SCHEMA, BODY_DOCUMENT_ID, {
+          'CircularIncludeA.xsd': getCircularIncludeAXsd(),
+          'CircularIncludeB.xsd': getCircularIncludeBXsd(),
+        });
+      const model = new DocumentInitializationModel(
+        {},
+        circular(DocumentType.SOURCE_BODY),
+        circular(DocumentType.TARGET_BODY),
+      );
+
+      const { result } = renderWithModel(model);
+
+      expect(result.current.alerts).toEqual([]);
+      expect(document.querySelector('.pf-v6-c-alert')).toBeNull();
+    });
+
+    it('discards the unrestored settings, persists the definition without them, and closes the alert', async () => {
+      const onUpdateDocument = vi.fn();
+      renderWithModel(brokenOverrideModel(), onUpdateDocument);
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: 'Discard this setting' })).click();
+      });
+
+      expect(onUpdateDocument).toHaveBeenCalledTimes(1);
+      const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
+      expect(persisted.documentType).toBe(DocumentType.SOURCE_BODY);
+      expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([KEPT_PATH]);
+      expect(screen.queryByText(SOURCE_ALERT_TITLE)).not.toBeInTheDocument();
+    });
+
+    it('closes the alert without touching the saved settings', async () => {
+      const onUpdateDocument = vi.fn();
+      const { result } = renderWithModel(brokenOverrideModel(), onUpdateDocument);
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: /close warning alert/i })).click();
+      });
+
+      expect(screen.queryByText(SOURCE_ALERT_TITLE)).not.toBeInTheDocument();
+      expect(onUpdateDocument).not.toHaveBeenCalled();
+      expect(result.current.sourceBodyDocument.definition.fieldTypeOverrides).toHaveLength(2);
+    });
+
+    it('stops listing a setting once it is no longer saved', async () => {
+      // Attaching a schema replaces the definition, overrides included: nothing is left to report.
+      const { result } = renderWithModel(brokenOverrideModel());
+      expect(await screen.findByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
+
+      const sourceBody = result.current.sourceBodyDocument;
+      sourceBody.definition.fieldTypeOverrides = [];
+      act(() => {
+        result.current.updateDocument(sourceBody, sourceBody.definition, sourceBody.getReferenceId({}));
+      });
+
+      expect(screen.queryByText(SOURCE_ALERT_TITLE)).not.toBeInTheDocument();
+    });
   });
 
   it('sendAlert() should add alert to alerts array', async () => {
