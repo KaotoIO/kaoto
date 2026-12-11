@@ -60,6 +60,15 @@ exports[`BaseCatalog > renders correctly with Gallery Layout 1`] = `
                     class="tile__icon"
                     src="test"
                   />
+                  <div
+                    class="catalog-tag-group"
+                  >
+                    <ul
+                      aria-label="tile-headers-tags"
+                      class="catalog-tag-group__list"
+                      role="list"
+                    />
+                  </div>
                 </div>
                 <div
                   class="pf-v6-c-card__title"
@@ -95,37 +104,38 @@ exports[`BaseCatalog > renders correctly with Gallery Layout 1`] = `
               class="pf-v6-c-card__footer"
             >
               <div
-                class="pf-v6-c-label-group"
+                class="catalog-tag-group"
               >
-                <div
-                  class="pf-v6-c-label-group__main"
+                <ul
+                  aria-label="data-list-item-tags"
+                  class="catalog-tag-group__list"
+                  role="list"
                 >
-                  <ul
-                    aria-label="data-list-item-tags"
-                    class="pf-v6-c-label-group__list"
-                    role="list"
+                  <li
+                    class="catalog-tag-group__item"
                   >
-                    <li
-                      class="pf-v6-c-label-group__list-item"
+                    <button
+                      class="cds--tag cds--tag--operational cds--tag--sm cds--layout--size-sm cds--tag--gray"
+                      data-testid="tag-messaging"
+                      id="tag-id-_r_ID_"
+                      type="button"
                     >
                       <span
-                        class="pf-v6-c-label pf-m-filled pf-m-compact pf-m-clickable"
+                        class=""
+                        dir="auto"
+                        title=""
                       >
-                        <button
-                          class="pf-v6-c-label__content"
-                          data-testid="tag-messaging"
-                          type="button"
+                        <span
+                          class="cds--tag__label"
+                          dir="auto"
+                          title="messaging"
                         >
-                          <span
-                            class="pf-v6-c-label__text"
-                          >
-                            messaging
-                          </span>
-                        </button>
+                          messaging
+                        </span>
                       </span>
-                    </li>
-                  </ul>
-                </div>
+                    </button>
+                  </li>
+                </ul>
               </div>
             </div>
           </div>
@@ -172,6 +182,15 @@ exports[`BaseCatalog > renders correctly with Gallery Layout 1`] = `
                     class="tile__icon"
                     src="test"
                   />
+                  <div
+                    class="catalog-tag-group"
+                  >
+                    <ul
+                      aria-label="tile-headers-tags"
+                      class="catalog-tag-group__list"
+                      role="list"
+                    />
+                  </div>
                 </div>
                 <div
                   class="pf-v6-c-card__title"
@@ -207,37 +226,38 @@ exports[`BaseCatalog > renders correctly with Gallery Layout 1`] = `
               class="pf-v6-c-card__footer"
             >
               <div
-                class="pf-v6-c-label-group"
+                class="catalog-tag-group"
               >
-                <div
-                  class="pf-v6-c-label-group__main"
+                <ul
+                  aria-label="data-list-item-tags"
+                  class="catalog-tag-group__list"
+                  role="list"
                 >
-                  <ul
-                    aria-label="data-list-item-tags"
-                    class="pf-v6-c-label-group__list"
-                    role="list"
+                  <li
+                    class="catalog-tag-group__item"
                   >
-                    <li
-                      class="pf-v6-c-label-group__list-item"
+                    <button
+                      class="cds--tag cds--tag--operational cds--tag--sm cds--layout--size-sm cds--tag--gray"
+                      data-testid="tag-messaging"
+                      id="tag-id-_r_ID_"
+                      type="button"
                     >
                       <span
-                        class="pf-v6-c-label pf-m-filled pf-m-compact pf-m-clickable"
+                        class=""
+                        dir="auto"
+                        title=""
                       >
-                        <button
-                          class="pf-v6-c-label__content"
-                          data-testid="tag-messaging"
-                          type="button"
+                        <span
+                          class="cds--tag__label"
+                          dir="auto"
+                          title="messaging"
                         >
-                          <span
-                            class="pf-v6-c-label__text"
-                          >
-                            messaging
-                          </span>
-                        </button>
+                          messaging
+                        </span>
                       </span>
-                    </li>
-                  </ul>
-                </div>
+                    </button>
+                  </li>
+                </ul>
               </div>
             </div>
           </div>
@@ -284,6 +304,15 @@ exports[`BaseCatalog > renders correctly with Gallery Layout 1`] = `
                     class="tile__icon"
                     src="test"
                   />
+                  <div
+                    class="catalog-tag-group"
+                  >
+                    <ul
+                      aria-label="tile-headers-tags"
+                      class="catalog-tag-group__list"
+                      role="list"
+                    />
+                  </div>
                 </div>
                 <div
                   class="pf-v6-c-card__title"
@@ -319,37 +348,38 @@ exports[`BaseCatalog > renders correctly with Gallery Layout 1`] = `
               class="pf-v6-c-card__footer"
             >
               <div
-                class="pf-v6-c-label-group"
+                class="catalog-tag-group"
               >
-                <div
-                  class="pf-v6-c-label-group__main"
+                <ul
+                  aria-label="data-list-item-tags"
+                  class="catalog-tag-group__list"
+                  role="list"
                 >
-                  <ul
-                    aria-label="data-list-item-tags"
-                    class="pf-v6-c-label-group__list"
-                    role="list"
+                  <li
+                    class="catalog-tag-group__item"
                   >
-                    <li
-                      class="pf-v6-c-label-group__list-item"
+                    <button
+                      class="cds--tag cds--tag--operational cds--tag--sm cds--layout--size-sm cds--tag--gray"
+                      data-testid="tag-messaging"
+                      id="tag-id-_r_ID_"
+                      type="button"
                     >
                       <span
-                        class="pf-v6-c-label pf-m-filled pf-m-compact pf-m-clickable"
+                        class=""
+                        dir="auto"
+                        title=""
                       >
-                        <button
-                          class="pf-v6-c-label__content"
-                          data-testid="tag-messaging"
-                          type="button"
+                        <span
+                          class="cds--tag__label"
+                          dir="auto"
+                          title="messaging"
                         >
-                          <span
-                            class="pf-v6-c-label__text"
-                          >
-                            messaging
-                          </span>
-                        </button>
+                          messaging
+                        </span>
                       </span>
-                    </li>
-                  </ul>
-                </div>
+                    </button>
+                  </li>
+                </ul>
               </div>
             </div>
           </div>
@@ -396,6 +426,15 @@ exports[`BaseCatalog > renders correctly with Gallery Layout 1`] = `
                     class="tile__icon"
                     src="test"
                   />
+                  <div
+                    class="catalog-tag-group"
+                  >
+                    <ul
+                      aria-label="tile-headers-tags"
+                      class="catalog-tag-group__list"
+                      role="list"
+                    />
+                  </div>
                 </div>
                 <div
                   class="pf-v6-c-card__title"
@@ -431,37 +470,38 @@ exports[`BaseCatalog > renders correctly with Gallery Layout 1`] = `
               class="pf-v6-c-card__footer"
             >
               <div
-                class="pf-v6-c-label-group"
+                class="catalog-tag-group"
               >
-                <div
-                  class="pf-v6-c-label-group__main"
+                <ul
+                  aria-label="data-list-item-tags"
+                  class="catalog-tag-group__list"
+                  role="list"
                 >
-                  <ul
-                    aria-label="data-list-item-tags"
-                    class="pf-v6-c-label-group__list"
-                    role="list"
+                  <li
+                    class="catalog-tag-group__item"
                   >
-                    <li
-                      class="pf-v6-c-label-group__list-item"
+                    <button
+                      class="cds--tag cds--tag--operational cds--tag--sm cds--layout--size-sm cds--tag--gray"
+                      data-testid="tag-database"
+                      id="tag-id-_r_ID_"
+                      type="button"
                     >
                       <span
-                        class="pf-v6-c-label pf-m-filled pf-m-compact pf-m-clickable"
+                        class=""
+                        dir="auto"
+                        title=""
                       >
-                        <button
-                          class="pf-v6-c-label__content"
-                          data-testid="tag-database"
-                          type="button"
+                        <span
+                          class="cds--tag__label"
+                          dir="auto"
+                          title="database"
                         >
-                          <span
-                            class="pf-v6-c-label__text"
-                          >
-                            database
-                          </span>
-                        </button>
+                          database
+                        </span>
                       </span>
-                    </li>
-                  </ul>
-                </div>
+                    </button>
+                  </li>
+                </ul>
               </div>
             </div>
           </div>
@@ -508,6 +548,15 @@ exports[`BaseCatalog > renders correctly with Gallery Layout 1`] = `
                     class="tile__icon"
                     src="test"
                   />
+                  <div
+                    class="catalog-tag-group"
+                  >
+                    <ul
+                      aria-label="tile-headers-tags"
+                      class="catalog-tag-group__list"
+                      role="list"
+                    />
+                  </div>
                 </div>
                 <div
                   class="pf-v6-c-card__title"
@@ -543,37 +592,38 @@ exports[`BaseCatalog > renders correctly with Gallery Layout 1`] = `
               class="pf-v6-c-card__footer"
             >
               <div
-                class="pf-v6-c-label-group"
+                class="catalog-tag-group"
               >
-                <div
-                  class="pf-v6-c-label-group__main"
+                <ul
+                  aria-label="data-list-item-tags"
+                  class="catalog-tag-group__list"
+                  role="list"
                 >
-                  <ul
-                    aria-label="data-list-item-tags"
-                    class="pf-v6-c-label-group__list"
-                    role="list"
+                  <li
+                    class="catalog-tag-group__item"
                   >
-                    <li
-                      class="pf-v6-c-label-group__list-item"
+                    <button
+                      class="cds--tag cds--tag--operational cds--tag--sm cds--layout--size-sm cds--tag--gray"
+                      data-testid="tag-file"
+                      id="tag-id-_r_ID_"
+                      type="button"
                     >
                       <span
-                        class="pf-v6-c-label pf-m-filled pf-m-compact pf-m-clickable"
+                        class=""
+                        dir="auto"
+                        title=""
                       >
-                        <button
-                          class="pf-v6-c-label__content"
-                          data-testid="tag-file"
-                          type="button"
+                        <span
+                          class="cds--tag__label"
+                          dir="auto"
+                          title="file"
                         >
-                          <span
-                            class="pf-v6-c-label__text"
-                          >
-                            file
-                          </span>
-                        </button>
+                          file
+                        </span>
                       </span>
-                    </li>
-                  </ul>
-                </div>
+                    </button>
+                  </li>
+                </ul>
               </div>
             </div>
           </div>
@@ -647,6 +697,15 @@ exports[`BaseCatalog > renders correctly with List Layout 1`] = `
                         >
                           ActiveMQ 5.x
                         </span>
+                        <div
+                          class="catalog-tag-group"
+                        >
+                          <ul
+                            aria-label="data-list-item-headers-tags"
+                            class="catalog-tag-group__list"
+                            role="list"
+                          />
+                        </div>
                       </div>
                     </div>
                     <div
@@ -657,37 +716,38 @@ exports[`BaseCatalog > renders correctly with List Layout 1`] = `
                         class="catalog-data-list-item__title-div-right"
                       >
                         <div
-                          class="pf-v6-c-label-group"
+                          class="catalog-tag-group"
                         >
-                          <div
-                            class="pf-v6-c-label-group__main"
+                          <ul
+                            aria-label="data-list-item-tags"
+                            class="catalog-tag-group__list"
+                            role="list"
                           >
-                            <ul
-                              aria-label="data-list-item-tags"
-                              class="pf-v6-c-label-group__list"
-                              role="list"
+                            <li
+                              class="catalog-tag-group__item"
                             >
-                              <li
-                                class="pf-v6-c-label-group__list-item"
+                              <button
+                                class="cds--tag cds--tag--operational cds--tag--sm cds--layout--size-sm cds--tag--gray"
+                                data-testid="tag-messaging"
+                                id="tag-id-_r_ID_"
+                                type="button"
                               >
                                 <span
-                                  class="pf-v6-c-label pf-m-filled pf-m-compact pf-m-clickable"
+                                  class=""
+                                  dir="auto"
+                                  title=""
                                 >
-                                  <button
-                                    class="pf-v6-c-label__content"
-                                    data-testid="tag-messaging"
-                                    type="button"
+                                  <span
+                                    class="cds--tag__label"
+                                    dir="auto"
+                                    title="messaging"
                                   >
-                                    <span
-                                      class="pf-v6-c-label__text"
-                                    >
-                                      messaging
-                                    </span>
-                                  </button>
+                                    messaging
+                                  </span>
                                 </span>
-                              </li>
-                            </ul>
-                          </div>
+                              </button>
+                            </li>
+                          </ul>
                         </div>
                       </div>
                     </div>
@@ -756,6 +816,15 @@ exports[`BaseCatalog > renders correctly with List Layout 1`] = `
                         >
                           ActiveMQ 6.x
                         </span>
+                        <div
+                          class="catalog-tag-group"
+                        >
+                          <ul
+                            aria-label="data-list-item-headers-tags"
+                            class="catalog-tag-group__list"
+                            role="list"
+                          />
+                        </div>
                       </div>
                     </div>
                     <div
@@ -766,37 +835,38 @@ exports[`BaseCatalog > renders correctly with List Layout 1`] = `
                         class="catalog-data-list-item__title-div-right"
                       >
                         <div
-                          class="pf-v6-c-label-group"
+                          class="catalog-tag-group"
                         >
-                          <div
-                            class="pf-v6-c-label-group__main"
+                          <ul
+                            aria-label="data-list-item-tags"
+                            class="catalog-tag-group__list"
+                            role="list"
                           >
-                            <ul
-                              aria-label="data-list-item-tags"
-                              class="pf-v6-c-label-group__list"
-                              role="list"
+                            <li
+                              class="catalog-tag-group__item"
                             >
-                              <li
-                                class="pf-v6-c-label-group__list-item"
+                              <button
+                                class="cds--tag cds--tag--operational cds--tag--sm cds--layout--size-sm cds--tag--gray"
+                                data-testid="tag-messaging"
+                                id="tag-id-_r_ID_"
+                                type="button"
                               >
                                 <span
-                                  class="pf-v6-c-label pf-m-filled pf-m-compact pf-m-clickable"
+                                  class=""
+                                  dir="auto"
+                                  title=""
                                 >
-                                  <button
-                                    class="pf-v6-c-label__content"
-                                    data-testid="tag-messaging"
-                                    type="button"
+                                  <span
+                                    class="cds--tag__label"
+                                    dir="auto"
+                                    title="messaging"
                                   >
-                                    <span
-                                      class="pf-v6-c-label__text"
-                                    >
-                                      messaging
-                                    </span>
-                                  </button>
+                                    messaging
+                                  </span>
                                 </span>
-                              </li>
-                            </ul>
-                          </div>
+                              </button>
+                            </li>
+                          </ul>
                         </div>
                       </div>
                     </div>
@@ -865,6 +935,15 @@ exports[`BaseCatalog > renders correctly with List Layout 1`] = `
                         >
                           AMQP
                         </span>
+                        <div
+                          class="catalog-tag-group"
+                        >
+                          <ul
+                            aria-label="data-list-item-headers-tags"
+                            class="catalog-tag-group__list"
+                            role="list"
+                          />
+                        </div>
                       </div>
                     </div>
                     <div
@@ -875,37 +954,38 @@ exports[`BaseCatalog > renders correctly with List Layout 1`] = `
                         class="catalog-data-list-item__title-div-right"
                       >
                         <div
-                          class="pf-v6-c-label-group"
+                          class="catalog-tag-group"
                         >
-                          <div
-                            class="pf-v6-c-label-group__main"
+                          <ul
+                            aria-label="data-list-item-tags"
+                            class="catalog-tag-group__list"
+                            role="list"
                           >
-                            <ul
-                              aria-label="data-list-item-tags"
-                              class="pf-v6-c-label-group__list"
-                              role="list"
+                            <li
+                              class="catalog-tag-group__item"
                             >
-                              <li
-                                class="pf-v6-c-label-group__list-item"
+                              <button
+                                class="cds--tag cds--tag--operational cds--tag--sm cds--layout--size-sm cds--tag--gray"
+                                data-testid="tag-messaging"
+                                id="tag-id-_r_ID_"
+                                type="button"
                               >
                                 <span
-                                  class="pf-v6-c-label pf-m-filled pf-m-compact pf-m-clickable"
+                                  class=""
+                                  dir="auto"
+                                  title=""
                                 >
-                                  <button
-                                    class="pf-v6-c-label__content"
-                                    data-testid="tag-messaging"
-                                    type="button"
+                                  <span
+                                    class="cds--tag__label"
+                                    dir="auto"
+                                    title="messaging"
                                   >
-                                    <span
-                                      class="pf-v6-c-label__text"
-                                    >
-                                      messaging
-                                    </span>
-                                  </button>
+                                    messaging
+                                  </span>
                                 </span>
-                              </li>
-                            </ul>
-                          </div>
+                              </button>
+                            </li>
+                          </ul>
                         </div>
                       </div>
                     </div>
@@ -974,6 +1054,15 @@ exports[`BaseCatalog > renders correctly with List Layout 1`] = `
                         >
                           ArangoDb
                         </span>
+                        <div
+                          class="catalog-tag-group"
+                        >
+                          <ul
+                            aria-label="data-list-item-headers-tags"
+                            class="catalog-tag-group__list"
+                            role="list"
+                          />
+                        </div>
                       </div>
                     </div>
                     <div
@@ -984,37 +1073,38 @@ exports[`BaseCatalog > renders correctly with List Layout 1`] = `
                         class="catalog-data-list-item__title-div-right"
                       >
                         <div
-                          class="pf-v6-c-label-group"
+                          class="catalog-tag-group"
                         >
-                          <div
-                            class="pf-v6-c-label-group__main"
+                          <ul
+                            aria-label="data-list-item-tags"
+                            class="catalog-tag-group__list"
+                            role="list"
                           >
-                            <ul
-                              aria-label="data-list-item-tags"
-                              class="pf-v6-c-label-group__list"
-                              role="list"
+                            <li
+                              class="catalog-tag-group__item"
                             >
-                              <li
-                                class="pf-v6-c-label-group__list-item"
+                              <button
+                                class="cds--tag cds--tag--operational cds--tag--sm cds--layout--size-sm cds--tag--gray"
+                                data-testid="tag-database"
+                                id="tag-id-_r_ID_"
+                                type="button"
                               >
                                 <span
-                                  class="pf-v6-c-label pf-m-filled pf-m-compact pf-m-clickable"
+                                  class=""
+                                  dir="auto"
+                                  title=""
                                 >
-                                  <button
-                                    class="pf-v6-c-label__content"
-                                    data-testid="tag-database"
-                                    type="button"
+                                  <span
+                                    class="cds--tag__label"
+                                    dir="auto"
+                                    title="database"
                                   >
-                                    <span
-                                      class="pf-v6-c-label__text"
-                                    >
-                                      database
-                                    </span>
-                                  </button>
+                                    database
+                                  </span>
                                 </span>
-                              </li>
-                            </ul>
-                          </div>
+                              </button>
+                            </li>
+                          </ul>
                         </div>
                       </div>
                     </div>
@@ -1083,6 +1173,15 @@ exports[`BaseCatalog > renders correctly with List Layout 1`] = `
                         >
                           AS2
                         </span>
+                        <div
+                          class="catalog-tag-group"
+                        >
+                          <ul
+                            aria-label="data-list-item-headers-tags"
+                            class="catalog-tag-group__list"
+                            role="list"
+                          />
+                        </div>
                       </div>
                     </div>
                     <div
@@ -1093,37 +1192,38 @@ exports[`BaseCatalog > renders correctly with List Layout 1`] = `
                         class="catalog-data-list-item__title-div-right"
                       >
                         <div
-                          class="pf-v6-c-label-group"
+                          class="catalog-tag-group"
                         >
-                          <div
-                            class="pf-v6-c-label-group__main"
+                          <ul
+                            aria-label="data-list-item-tags"
+                            class="catalog-tag-group__list"
+                            role="list"
                           >
-                            <ul
-                              aria-label="data-list-item-tags"
-                              class="pf-v6-c-label-group__list"
-                              role="list"
+                            <li
+                              class="catalog-tag-group__item"
                             >
-                              <li
-                                class="pf-v6-c-label-group__list-item"
+                              <button
+                                class="cds--tag cds--tag--operational cds--tag--sm cds--layout--size-sm cds--tag--gray"
+                                data-testid="tag-file"
+                                id="tag-id-_r_ID_"
+                                type="button"
                               >
                                 <span
-                                  class="pf-v6-c-label pf-m-filled pf-m-compact pf-m-clickable"
+                                  class=""
+                                  dir="auto"
+                                  title=""
                                 >
-                                  <button
-                                    class="pf-v6-c-label__content"
-                                    data-testid="tag-file"
-                                    type="button"
+                                  <span
+                                    class="cds--tag__label"
+                                    dir="auto"
+                                    title="file"
                                   >
-                                    <span
-                                      class="pf-v6-c-label__text"
-                                    >
-                                      file
-                                    </span>
-                                  </button>
+                                    file
+                                  </span>
                                 </span>
-                              </li>
-                            </ul>
-                          </div>
+                              </button>
+                            </li>
+                          </ul>
                         </div>
                       </div>
                     </div>

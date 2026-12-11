@@ -1,10 +1,9 @@
 import './TileParts.scss';
 
-import { LabelGroup } from '@patternfly/react-core';
 import { FunctionComponent } from 'react';
 
 import { ITile } from './Catalog.models';
-import { CatalogTag } from './Tags';
+import { CatalogTag, CatalogTagGroup } from './Tags';
 
 interface TileIconProps {
   tile: Pick<ITile, 'type' | 'iconUrl'>;
@@ -34,14 +33,21 @@ export const TileHeaderTags: FunctionComponent<TileHeaderTagsProps> = ({
   showVersion = false,
 }) => {
   return (
-    <LabelGroup isCompact aria-label={ariaLabel}>
+    /* `headerTags` is the type plus an optional support level, so this never reaches the cut-off */
+    <CatalogTagGroup aria-label={ariaLabel}>
       {tile.headerTags?.map((tag, index) => (
         <CatalogTag key={`${tile.name}-${tag}-${index}`} tag={tag} className={tagClassName} />
       ))}
       {showVersion && tile.version && (
-        <CatalogTag key={tile.version} tag={tile.version} className={tagClassName} variant="outline" />
+        <CatalogTag
+          key={tile.version}
+          tag={tile.version}
+          className={tagClassName}
+          variant="outline"
+          data-testid="catalog-tag-version"
+        />
       )}
-    </LabelGroup>
+    </CatalogTagGroup>
   );
 };
 
