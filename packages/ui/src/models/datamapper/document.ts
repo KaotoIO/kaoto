@@ -1,7 +1,7 @@
 import { getCamelRandomId } from '../../camel-utils/camel-random-id';
 import { MaxOccursType } from '../../xml-schema-ts/constants';
 import { QName } from '../../xml-schema-ts/QName';
-import { IChoiceSelection, IFieldSubstitution, IFieldTypeOverride } from './metadata';
+import { IChoiceSelection, IFieldSubstitution, IFieldTypeOverride, IOverrideRestorationReport } from './metadata';
 import { NodePath } from './nodepath';
 import { ReportMessage } from './schema';
 import { FieldOverrideVariant, Types } from './types';
@@ -484,6 +484,12 @@ export interface CreateDocumentResult {
   documentDefinition?: DocumentDefinition;
   document?: IDocument;
   rootElementOptions?: RootElementOption[];
+  /**
+   * Persisted overrides that could not be put back onto the document. Kept apart from `warnings`,
+   * which describe the schema files: those belong to the moment a schema is attached, while these
+   * concern configuration saved in `.kaoto` and are raised each time the document is opened.
+   */
+  overrideRestoration?: IOverrideRestorationReport;
 }
 
 /**

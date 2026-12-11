@@ -1,4 +1,4 @@
-import { DocumentDefinitionType, RootElementOption } from './document';
+import { DocumentDefinitionType, DocumentType, RootElementOption } from './document';
 import { FieldOverrideVariant } from './types';
 
 /**
@@ -127,6 +127,46 @@ export interface IChoiceSelection extends IBaseOverride {
    * The 0-based index of the selected choice member.
    */
   selectedMemberIndex: number;
+}
+
+/** Which of a document's three persisted override lists an entry belongs to. */
+export type OverrideKind = 'substitution' | 'typeOverride' | 'choiceSelection';
+
+/** A persisted override together with the list it belongs to. */
+export type TaggedOverride =
+  | { kind: 'substitution'; override: IFieldSubstitution }
+  | { kind: 'typeOverride'; override: IFieldTypeOverride }
+  | { kind: 'choiceSelection'; override: IChoiceSelection };
+
+/**
+ * Why a persisted override could not be put back onto a document.
+ *
+ * - `unresolved` — the schema no longer has the field the path names, or the field it names is no
+ *   longer the kind of field the override applies to.
+ * - `missingMember` — the choice is still there, but no longer has the member the selection names.
+ * - `unreadableType` — the field was found but the recorded type cannot be parsed, typically a
+ *   namespace prefix the document no longer registers.
+ * - `unknownSubstitute` — the field was found but the recorded substitute element is not among
+ *   the candidates it offers.
+ */
+export type OverrideRestorationFailureReason = 'unresolved' | 'missingMember' | 'unreadableType' | 'unknownSubstitute';
+
+/**
+ * A persisted override that was left unapplied. It carries the entry itself rather than only its
+ * path, so discarding it removes exactly that entry and never one the user has since reapplied on
+ * the same field.
+ */
+export type OverrideRestorationFailure = TaggedOverride & { reason: OverrideRestorationFailureReason };
+
+/**
+ * What could not be restored on one document. The entries stay in the document's definition, and
+ * so in `.kaoto`: a failed lookup is no proof the field is gone for good, and the schema may be
+ * fixed. Whether to drop them is the user's decision.
+ */
+export interface IOverrideRestorationReport {
+  documentType: DocumentType;
+  documentId: string;
+  failures: OverrideRestorationFailure[];
 }
 
 /**

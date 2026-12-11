@@ -2232,6 +2232,58 @@ describe('JsonSchemaDocumentService', () => {
     });
   });
 
+  describe('persisted overrides that cannot be restored', () => {
+    const definitionWith = (files: Record<string, string>) => {
+      const definition = new DocumentDefinition(
+        DocumentType.SOURCE_BODY,
+        DocumentDefinitionType.JSON_SCHEMA,
+        BODY_DOCUMENT_ID,
+        files,
+      );
+      definition.fieldTypeOverrides = [
+        {
+          schemaPath: '/fn:map/fn:gone',
+          type: 'xs:int',
+          originalType: 'xs:string',
+          variant: FieldOverrideVariant.FORCE,
+        },
+      ];
+      definition.choiceSelections = [{ schemaPath: '/fn:map/{choice:7}', selectedMemberIndex: 0 }];
+      return definition;
+    };
+
+    it('reports each override whose path no longer resolves', () => {
+      const definition = definitionWith({
+        'main.json': JSON.stringify({ type: 'object', properties: { s: { type: 'string' } } }),
+      });
+
+      const result = JsonSchemaDocumentService.createJsonSchemaDocument(definition);
+
+      expect(result.document).toBeDefined();
+      expect(result.overrideRestoration).toEqual({
+        documentType: DocumentType.SOURCE_BODY,
+        documentId: BODY_DOCUMENT_ID,
+        failures: [
+          { kind: 'typeOverride', override: definition.fieldTypeOverrides![0], reason: 'unresolved' },
+          { kind: 'choiceSelection', override: definition.choiceSelections![0], reason: 'unresolved' },
+        ],
+      });
+    });
+
+    it('keeps the report apart from the schema warnings', () => {
+      const definition = definitionWith({
+        'main.json': JSON.stringify({ $id: 'other.json', type: 'object', properties: { s: { type: 'string' } } }),
+        'other.json': JSON.stringify({ type: 'string' }),
+      });
+
+      const result = JsonSchemaDocumentService.createJsonSchemaDocument(definition);
+
+      expect(result.warnings).toHaveLength(1);
+      expect(result.warnings![0].message).toContain('conflicts with file path');
+      expect(result.overrideRestoration!.failures).toHaveLength(2);
+    });
+  });
+
   describe('addSchemaFiles', () => {
     it('should add schema files to existing document', () => {
       const definition = new DocumentDefinition(
