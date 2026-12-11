@@ -60,6 +60,7 @@ export const CatalogTagGroup: FunctionComponent<PropsWithChildren<CatalogTagGrou
 
       <ul
         className="catalog-tag-group__list"
+        role="list"
         {...(categoryName ? { 'aria-labelledby': categoryId } : { 'aria-label': ariaLabel })}
       >
         {visibleTags.map((tag, index) => (

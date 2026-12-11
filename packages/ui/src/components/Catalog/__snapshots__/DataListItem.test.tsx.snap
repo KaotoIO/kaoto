@@ -44,6 +44,7 @@ exports[`DataListItem > renders correctly 1`] = `
                 <ul
                   aria-label="data-list-item-headers-tags"
                   class="catalog-tag-group__list"
+                  role="list"
                 >
                   <li
                     class="catalog-tag-group__item"
@@ -111,6 +112,7 @@ exports[`DataListItem > renders correctly 1`] = `
                 <ul
                   aria-label="data-list-item-tags"
                   class="catalog-tag-group__list"
+                  role="list"
                 >
                   <li
                     class="catalog-tag-group__item"

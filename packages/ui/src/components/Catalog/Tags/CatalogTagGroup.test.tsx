@@ -73,4 +73,10 @@ describe('CatalogTagGroup', () => {
 
     expect(screen.getByRole('list', { name: 'data-list-item-tags' })).toBeInTheDocument();
   });
+
+  it('should set an explicit list role so Safari keeps the list semantics', () => {
+    render(<CatalogTagGroup aria-label="data-list-item-tags">{tags(1)}</CatalogTagGroup>);
+
+    expect(screen.getByRole('list', { name: 'data-list-item-tags' })).toHaveAttribute('role', 'list');
+  });
 });

@@ -47,6 +47,7 @@ tile-description"
           <ul
             aria-label="tile-headers-tags"
             class="catalog-tag-group__list"
+            role="list"
           >
             <li
               class="catalog-tag-group__item"
@@ -124,6 +125,7 @@ tile-description"
       <ul
         aria-label="data-list-item-tags"
         class="catalog-tag-group__list"
+        role="list"
       >
         <li
           class="catalog-tag-group__item"
