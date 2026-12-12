@@ -12,9 +12,10 @@ export interface StoredProject {
 }
 
 /** The version of the table layout; the database version also counts created and deleted projects */
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const META_STORE = 'meta';
 export const PROJECTS_STORE = 'projects';
+export const SETTINGS_STORE = 'settings';
 /** The tables of the first kaoto-web builds; dropped without migration, as kaoto-web had no users yet */
 const OLD_STORES = ['files', 'folders'];
 export const BY_PATH_INDEX = 'byPath';
@@ -54,8 +55,9 @@ export const observeCompletion = (tx: { done: Promise<void> }): void => {
  * in `setUpLayout`; the storages themselves only read and write through the shared connection.
  *
  * The layout is one `projects` table and one `content:<projectId>` table per project, with the files and folders of
- * the project. A `meta` table holds the marker of the layout version. The database version counts the layout changes
- * and also every created or deleted project, so it is not the layout version.
+ * the project, plus a `settings` table with one record per setting. A `meta` table holds the marker of the layout
+ * version. The database version counts the layout changes and also every created or deleted project, so it is not
+ * the layout version.
  */
 export class IndexedDbService {
   private connection: Promise<KaotoDbConnection> | undefined;
@@ -141,7 +143,11 @@ export class IndexedDbService {
 async function readyProject(
   db: Db,
 ): Promise<{ kind: 'ready'; projectId: string } | { kind: 'setup' } | { kind: 'newer' }> {
-  if (!db.objectStoreNames.contains(META_STORE) || !db.objectStoreNames.contains(PROJECTS_STORE)) {
+  if (
+    !db.objectStoreNames.contains(META_STORE) ||
+    !db.objectStoreNames.contains(PROJECTS_STORE) ||
+    !db.objectStoreNames.contains(SETTINGS_STORE)
+  ) {
     return { kind: 'setup' };
   }
   const marker = (await db.get(META_STORE, 'schema')) as SchemaMarker | undefined;
@@ -153,9 +159,10 @@ async function readyProject(
 }
 
 /**
- * Sets up the layout in a version change: drops the tables of the first builds, adds `meta` and `projects`, and adds
- * the default project with its content table when there is no project yet. Version changes run one after another,
- * so a second tab opening at the same version finds the project of the first one and does not add another.
+ * Sets up the layout in a version change: drops the tables of the first builds, adds `meta`, `settings` and
+ * `projects`, and adds the default project with its content table when there is no project yet. Version changes run
+ * one after another, so a second tab opening at the same version finds the project of the first one and does not add
+ * another.
  */
 function setUpLayout(db: Db, tx: IDBPTransaction<unknown, string[], 'versionchange'>): void {
   for (const name of OLD_STORES) {
@@ -163,6 +170,9 @@ function setUpLayout(db: Db, tx: IDBPTransaction<unknown, string[], 'versionchan
   }
   if (!db.objectStoreNames.contains(META_STORE)) db.createObjectStore(META_STORE, { keyPath: 'key' });
   void tx.objectStore(META_STORE).put({ key: 'schema', version: SCHEMA_VERSION } satisfies SchemaMarker);
+
+  // The key is given on every read and write, so a record is the value of one setting, without a wrapper
+  if (!db.objectStoreNames.contains(SETTINGS_STORE)) db.createObjectStore(SETTINGS_STORE);
 
   if (!db.objectStoreNames.contains(PROJECTS_STORE)) {
     db.createObjectStore(PROJECTS_STORE, { keyPath: 'id' });

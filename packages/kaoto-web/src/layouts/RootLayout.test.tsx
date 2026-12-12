@@ -1,11 +1,16 @@
 import { render, screen, within } from '@testing-library/react';
 import { lazy, ReactElement } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import { resetTestIndexedDB } from '../test/indexed-db';
 import { RootLayout } from './RootLayout';
 
 describe('RootLayout', () => {
+  beforeEach(() => {
+    resetTestIndexedDB();
+  });
+
   const renderWithRouter = (initialPath = '/') =>
     render(
       <MemoryRouter initialEntries={[initialPath]}>
