@@ -1,5 +1,3 @@
-import { isEqual } from 'lodash';
-
 import {
   DocumentDefinition,
   DocumentType,
@@ -58,11 +56,15 @@ export type PersistedOverrides = Pick<
   'fieldTypeOverrides' | 'choiceSelections' | 'fieldSubstitutions'
 >;
 
+/**
+ * Leave a function out when the format, or the caller, has no overrides of that kind: any such
+ * override that turns up is reported as not restored instead.
+ */
 interface ProcessOverridesOptions {
   /** Format-specific parser for type override strings. */
-  parseTypeOverride: ParseTypeOverrideFn;
+  parseTypeOverride?: ParseTypeOverrideFn;
   /** Format-specific resolver for substitute element info. */
-  resolveSubstituteFn: ResolveSubstituteFn;
+  resolveSubstituteFn?: ResolveSubstituteFn;
 }
 
 /**
@@ -309,12 +311,12 @@ export class DocumentUtilService {
     document: IDocument,
     substitution: IFieldSubstitution,
     namespaceMap: Record<string, string>,
-    resolveSubstituteFn: ResolveSubstituteFn,
+    resolveSubstituteFn: ResolveSubstituteFn | undefined,
   ): RestoreOutcome {
     const field = SchemaPathService.navigateToField(document, substitution.schemaPath, namespaceMap);
     if (!field) return { applied: false, reason: 'unresolved' };
 
-    const info = resolveSubstituteFn(document, substitution, namespaceMap);
+    const info = resolveSubstituteFn?.(document, substitution, namespaceMap);
     if (!info) return { applied: false, reason: 'unknownSubstitute' };
 
     if (field.wrapperKind === 'abstract') {
@@ -367,20 +369,8 @@ export class DocumentUtilService {
   ): void {
     DocumentUtilService.processOverrides(document, { fieldTypeOverrides: overrides }, namespaceMap, {
       parseTypeOverride,
-      resolveSubstituteFn: DocumentUtilService.NO_SUBSTITUTIONS,
     });
   }
-
-  /** A substitute resolver for the single-kind entry points, which never carry substitutions. */
-  private static readonly NO_SUBSTITUTIONS: ResolveSubstituteFn = () => undefined;
-
-  /**
-   * A type override parser for the single-kind entry points that carry no type overrides.
-   * Reaching it would mean an override of a kind the caller never passed.
-   */
-  private static readonly NO_TYPE_OVERRIDES: ParseTypeOverrideFn = () => {
-    throw new Error('No type override parser was supplied');
-  };
 
   /**
    * Low level API to apply a field type override to a document.
@@ -445,10 +435,11 @@ export class DocumentUtilService {
     document: IDocument,
     override: IFieldTypeOverride,
     namespaceMap: Record<string, string>,
-    parseTypeOverride: ParseTypeOverrideFn,
+    parseTypeOverride: ParseTypeOverrideFn | undefined,
   ): RestoreOutcome {
     const field = SchemaPathService.navigateToField(document, override.schemaPath, namespaceMap);
     if (!field) return { applied: false, reason: 'unresolved' };
+    if (!parseTypeOverride) return { applied: false, reason: 'unreadableType' };
 
     try {
       DocumentUtilService.applyTypeOverrideToField(field, override.type, namespaceMap, parseTypeOverride);
@@ -611,10 +602,7 @@ export class DocumentUtilService {
     selections: IChoiceSelection[],
     namespaceMap: Record<string, string>,
   ): void {
-    DocumentUtilService.processOverrides(document, { choiceSelections: selections }, namespaceMap, {
-      parseTypeOverride: DocumentUtilService.NO_TYPE_OVERRIDES,
-      resolveSubstituteFn: DocumentUtilService.NO_SUBSTITUTIONS,
-    });
+    DocumentUtilService.processOverrides(document, { choiceSelections: selections }, namespaceMap, {});
   }
 
   /**
@@ -768,8 +756,9 @@ export class DocumentUtilService {
    * longer persisted. The document tree is left alone: an override that was not restored never
    * changed it.
    *
-   * Entries are matched by content, not by path. A user who reapplied a setting on the same field
-   * since replaced the recorded entry with a new one, and that one stays.
+   * Entries are matched by identity, neither by path nor by content. Reapplying a setting on the
+   * same field replaces the recorded entry with a new object, and that one stays, even when it is
+   * equal to the old one and now restores fine.
    *
    * @param document - The document whose definition holds the entries
    * @param failures - The failures reported by {@link processOverrides} for this document
@@ -820,9 +809,9 @@ export class DocumentUtilService {
     });
   }
 
-  /** Whether a persisted entry is the one a failure was reported for: same list, same content. */
+  /** Whether a persisted entry is the very one a failure was reported for, not a later equal one. */
   private static isSameEntry(failure: OverrideRestorationFailure, kind: OverrideKind, entry: IBaseOverride): boolean {
-    return failure.kind === kind && isEqual(failure.override, entry);
+    return failure.kind === kind && failure.override === entry;
   }
 
   /**
