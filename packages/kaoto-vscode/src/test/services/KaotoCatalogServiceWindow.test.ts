@@ -125,6 +125,7 @@ suite('KaotoCatalogService in the window', () => {
 		}
 		await closeAllEditors();
 		await updateSetting('runtimeCatalogName', undefined);
+		await updateSetting('executor.type', undefined);
 		await updateSetting('testingCatalogName', undefined);
 		while (createdFiles.length > 0) {
 			fs.rmSync(createdFiles.pop()!, { force: true });
@@ -213,7 +214,21 @@ suite('KaotoCatalogService in the window', () => {
 	});
 
 	suite('Red Hat Maven notification', () => {
-		const redHatNotifications = () => infoMessages.filter((message) => message.includes('Red Hat Camel catalog'));
+		// The extension under test has its own KaotoCatalogService, from its bundle, which reacts to the same editor and
+		// setting changes and shows its own notification. Only the notifications that the service of the test asks for
+		// count; RedHatMavenNotificationService.test.ts covers what the notification shows.
+		let shownNotifications: string[];
+		const redHatNotifications = () => shownNotifications;
+
+		setup(() => {
+			shownNotifications = [];
+			const notificationService = (service as unknown as { redHatNotificationService: object }).redHatNotificationService;
+			stub(notificationService, 'showRedHatMavenNotification', async (catalogVersion: string, executorType: string) => {
+				if (executorType === 'jbang') {
+					shownNotifications.push(catalogVersion);
+				}
+			});
+		});
 
 		test('is shown once for an active integration file with a Red Hat catalog', async function () {
 			const catalog = service.getDefaultIntegrationCatalog()!;
@@ -229,6 +244,23 @@ suite('KaotoCatalogService in the window', () => {
 			await new Promise((resolve) => setTimeout(resolve, 200));
 
 			expect(redHatNotifications()).to.have.lengthOf(1);
+		});
+
+		test('is shown when the executor changes to JBang after it was skipped for the Camel Launcher', async function () {
+			const catalog = service.getDefaultIntegrationCatalog()!;
+			if (!catalog.version.includes('redhat')) {
+				this.skip();
+			}
+			await updateSetting('executor.type', 'camel-launcher');
+			await openAsText('redhat.camel.yaml');
+			stub(vscode.window, 'createStatusBarItem', createFakeStatusBarItem);
+			service.createStatusBarItem();
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			expect(redHatNotifications(), 'the notification only applies to JBang').to.have.lengthOf(0);
+
+			await updateSetting('executor.type', 'jbang');
+
+			await waitFor(() => redHatNotifications().length === 1, 'the notification is shown after the switch to JBang');
 		});
 
 		test('is not shown for an active Citrus test file', async () => {
