@@ -718,13 +718,15 @@ export class DocumentService {
 
   /**
    * Renames a document and updates all nested field paths to reflect the new document ID.
-   * Modifies the document and its fields in place.
+   * Modifies the document, its definition and its fields in place. The definition carries the name
+   * a parameter is saved under, so a later change to the document is saved under the new name.
    * @param document - The document to rename
    * @param newDocumentId - The new document ID to assign
    */
   static renameDocument(document: IDocument, newDocumentId: string): void {
     document.documentId = newDocumentId;
     document.name = newDocumentId;
+    document.definition.name = newDocumentId;
     if ('displayName' in document) {
       document.displayName = newDocumentId;
     }
