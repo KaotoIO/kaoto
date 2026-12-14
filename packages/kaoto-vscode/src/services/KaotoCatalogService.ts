@@ -755,7 +755,7 @@ export class KaotoCatalogService {
 
 			// The notification only applies to JBang. Checked before the version is recorded as notified, so that a later
 			// switch to JBang still shows it.
-			const executorType = vscode.workspace.getConfiguration().get<ExecutorType>(KAOTO_EXECUTOR_TYPE_SETTING_ID, 'jbang');
+			const executorType = vscode.workspace.getConfiguration().get<ExecutorType>(KAOTO_EXECUTOR_TYPE_SETTING_ID, 'camel-launcher');
 			if (executorType !== 'jbang') {
 				return;
 			}

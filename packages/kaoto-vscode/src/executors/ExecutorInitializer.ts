@@ -68,7 +68,7 @@ export async function ensureExecutorAvailable(
 		}
 
 		const config = vscode.workspace.getConfiguration();
-		const executorType = config.get<string>(KAOTO_EXECUTOR_TYPE_SETTING_ID, 'jbang');
+		const executorType = config.get<string>(KAOTO_EXECUTOR_TYPE_SETTING_ID, 'camel-launcher');
 
 		if (executorType === 'jbang') {
 			await setUpJBang(contextHandler, publishResult, isLatestInitialization);

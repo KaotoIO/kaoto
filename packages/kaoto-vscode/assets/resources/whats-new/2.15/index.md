@@ -6,7 +6,17 @@ We are happy to announce that a new version of the extension has been released!
 
 ## Key highlights of this release
 
-This release brings the **Camel Language Server** to the source editor: completion, validation and documentation while you edit Camel routes, Kamelets and application properties as text. The editor gets a **new look** that follows your VS Code theme as you switch it, and the **canvas** gets a clearer selection indicator and context menus you can open from the keyboard. New routes, Kamelets and Pipes are created from **starter templates** without Camel JBang, **Citrus tests** show their results on the canvas, the **DataMapper** can validate its output against the target schema, and the **Infrastructure view** is now available by default. Please also read the **Heads-up** section below: a few things work differently now.
+Kaoto now runs Camel commands with the **Camel Launcher** by default, instead of Camel JBang. We would appreciate your feedback. This release also brings the **Camel Language Server** to the source editor: completion, validation and documentation while you edit Camel routes, Kamelets and application properties as text. The editor gets a **new look** that follows your VS Code theme as you switch it, and the **canvas** gets a clearer selection indicator and context menus you can open from the keyboard. New routes, Kamelets and Pipes are created from **starter templates** without Camel JBang, **Citrus tests** show their results on the canvas, the **DataMapper** can validate its output against the target schema, and the **Infrastructure view** is now available by default. Please also read the **Heads-up** section below: a few things work differently now.
+
+---
+
+### Camel Launcher is now the default executor
+
+Kaoto now runs Camel commands with the [Camel Launcher](https://camel.apache.org/manual/camel-jbang-launcher.html) by default, instead of Camel JBang. To run, export and deploy your integrations, you only need Java 17 or newer, from `JAVA_HOME` or the `PATH`: Kaoto downloads the launcher for you.
+
+You still need JBang for Citrus tests that run a Camel route, because Citrus starts the route with JBang, and for catalogs without a Camel Launcher, such as Camel 4.10.
+
+We would appreciate your feedback. If you run into problems, please tell us in the [GitHub discussions](https://github.com/orgs/KaotoIO/discussions) or [create an issue](https://github.com/KaotoIO/kaoto/issues/new/choose). To go back to Camel JBang, set `kaoto.executor.type` to `jbang`.
 
 ---
 
@@ -141,6 +151,8 @@ The Infrastructure view no longer needs the `kaoto.infrastructure.enabled` setti
 > **Running Spring Boot and Quarkus on Windows:** with Camel 4.21 and newer, `--dev` needs symbolic links, which Windows does not permit by default, and the run failed ([CAMEL-28391](https://issues.apache.org/jira/browse/CAMEL-28391)). Kaoto now leaves `--dev` out of these runs and logs it in the Kaoto output. Stop the integration and run it again to apply your changes.
 
 > **Red Hat Maven repository:** `kaoto.executor.redHatMavenRepository.global` is now `kaoto.executor.redHatMavenRepositoryGlobal`, off by default. Setting the old name, to `true` or `false`, broke the runs of Red Hat catalogs, because VS Code read it as the value of `kaoto.executor.redHatMavenRepository`. Kaoto now ignores the old line and warns about it in the Kaoto output: remove it from your settings. Turn the new setting on only if your Camel CLI configuration sets `repos`, as Camel 4.14 and newer stop with `URI is not absolute` without it.
+
+> **Default executor:** the default of `kaoto.executor.type` changed from `jbang` to `camel-launcher`. If you set this setting yourself, your value stays as it is. To keep the previous behavior, set `kaoto.executor.type` to `jbang`.
 
 > **`.yml` files:** Kaoto now opens Camel routes, Kamelets and Pipes only from `.yaml` files, because Camel does not load `.yml` route files. Rename `*.camel.yml`, `*.kamelet.yml` and `*.pipe.yml` files to `.yaml`.
 
