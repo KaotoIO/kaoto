@@ -1,0 +1,81 @@
+name: Kompanion catalog matrix
+
+# Runs the Kompanion against every Camel version of the Kaoto catalog (@kaoto/camel-catalog), each one started as a
+# Maven app and through camel run, on the file transport of the camel-cli-connector and, from Camel 4.23, on its
+# WebSocket transport. See packages/kompanion/catalog-matrix/README.md. Called by the nightly; can be started by hand.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  entries:
+    name: Catalog entries
+    runs-on: ubuntu-latest
+    outputs:
+      entries: ${{ steps.entries.outputs.entries }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/kaoto-setup-workspace
+      - name: List the Camel entries of the catalog
+        id: entries
+        run: echo "entries=$(node packages/kompanion/catalog-matrix/catalog-matrix.mjs entries)" >> "$GITHUB_OUTPUT"
+
+  run:
+    name: ${{ matrix.entry }}
+    needs: entries
+    runs-on: ubuntu-latest
+    # a camel run of Spring Boot or Quarkus downloads its dependencies first
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.entries.outputs.entries) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - uses: ./.github/actions/kaoto-setup-workspace
+      - uses: ./.github/actions/kaoto-vscode-setup-tools
+        with:
+          install-jbang: 'true'
+      - name: Build the Kompanion
+        working-directory: packages/kompanion
+        run: ./mvnw -B package -pl kaoto-kompanion -am -DskipTests
+      - name: Run ${{ matrix.entry }}
+        working-directory: packages/kompanion
+        env:
+          ENTRY: ${{ matrix.entry }}
+        run: node catalog-matrix/catalog-matrix.mjs run "$ENTRY"
+      - name: Upload the results and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: catalog-matrix-${{ matrix.entry }}
+          path: packages/kompanion/target/catalog-matrix
+          retention-days: 14
+
+  summary:
+    name: Summary
+    needs: run
+    if: always() && needs.run.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: catalog-matrix-*
+          path: catalog-matrix-results
+      - name: Write the tables to the job summary
+        run: node packages/kompanion/catalog-matrix/catalog-matrix.mjs summary catalog-matrix-results

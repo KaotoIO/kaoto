@@ -35,6 +35,26 @@ public class FixtureApp implements AutoCloseable {
         return new FixtureApp(p, log);
     }
 
+    /** Launches any command (java -jar ..., jbang camel run ...) in a working directory, its output in logDir. */
+    public static FixtureApp start(List<String> command, Path workDir, Path logDir) throws Exception {
+        Files.createDirectories(logDir);
+        Path log = Files.createTempFile(logDir, "app-", ".log");
+        Process p = new ProcessBuilder(command)
+                .directory(workDir.toFile())
+                .redirectErrorStream(true)
+                .redirectOutput(log.toFile())
+                .start();
+        return new FixtureApp(p, log);
+    }
+
+    /** The launched process and all its descendants: camel run starts the Camel JVM as a child of JBang. */
+    public List<ProcessHandle> processes() {
+        List<ProcessHandle> all = new ArrayList<>();
+        all.add(process.toHandle());
+        process.descendants().forEach(all::add);
+        return all;
+    }
+
     public String log() {
         try {
             return Files.readString(log);
@@ -61,6 +81,8 @@ public class FixtureApp implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
+        // children first: a JBang launcher that is gone leaves its Camel JVM running
+        process.descendants().forEach(ProcessHandle::destroy);
         if (process.isAlive()) {
             process.destroy();
             if (!process.waitFor(10, TimeUnit.SECONDS)) {

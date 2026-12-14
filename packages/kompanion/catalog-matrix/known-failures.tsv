@@ -1,0 +1,24 @@
+# Results of the catalog matrix that are known and are no Kompanion bug. A row: launch, transport, catalog entry,
+# step (* matches anything), reason; tab separated. A step that fails here is shown as known, and one that passes
+# again fails the matrix, so the row gets removed.
+
+# Spring Boot keeps the JVM running after worker.stop stopped the Camel context
+*	*	spring-boot-*	jvm-exit	Spring Boot keeps the JVM running after the Camel context stopped
+
+# Camel Main up to 4.18 started with plain java: Main only calls System.exit for a non-zero code, and the
+# connector's "Terminate JVM task" thread keeps the JVM alive (CAMEL-23230, fixed in 4.19)
+maven	file	main-4.10.*	jvm-exit	CAMEL-23230: Camel Main up to 4.18 keeps the JVM after the connector stopped it
+maven	file	main-4.14.*	jvm-exit	CAMEL-23230: Camel Main up to 4.18 keeps the JVM after the connector stopped it
+maven	file	main-4.18.*	jvm-exit	CAMEL-23230: Camel Main up to 4.18 keeps the JVM after the connector stopped it
+
+# Camel Quarkus 3.20.0 writes no context section into the status file, so the app is never found; fixed in 3.20.4
+*	file	quarkus-3.20.0.redhat-*	ready	Camel Quarkus 3.20.0 writes no context to the status file
+
+# Spring Boot before 4.22 under camel run: the trace action is acked, but no trace arrives
+camel-run	*	spring-boot-4.1*	trace-on	no traces from Spring Boot before 4.22 under camel run
+camel-run	*	spring-boot-4.1*	trace-off	no traces from Spring Boot before 4.22 under camel run
+camel-run	*	spring-boot-4.1*	subscription	no traces from Spring Boot before 4.22 under camel run
+
+# Kaoto passes --repos=#repos,<Red Hat repository> for Red Hat builds by default; without repos in the Camel CLI
+# configuration #repos stays a literal URI and camel run stops at once (URI is not absolute)
+camel-run	*	*redhat*	ready	Kaoto's default --repos=#repos,... breaks camel run without repos in the Camel CLI config
