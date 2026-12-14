@@ -516,7 +516,7 @@ export class KaotoCatalogService {
 				} else if (e.affectsConfiguration(KAOTO_RUNTIME_CATALOG_NAME_SETTING_ID) || e.affectsConfiguration(KAOTO_TESTING_CATALOG_NAME_SETTING_ID)) {
 					void this.updateStatusBar();
 				}
-				if (e.affectsConfiguration(KAOTO_RUNTIME_CATALOG_NAME_SETTING_ID)) {
+				if (e.affectsConfiguration(KAOTO_RUNTIME_CATALOG_NAME_SETTING_ID) || e.affectsConfiguration(KAOTO_EXECUTOR_TYPE_SETTING_ID)) {
 					void this.checkAndShowRedHatNotification();
 				}
 			}),
@@ -753,12 +753,18 @@ export class KaotoCatalogService {
 				return;
 			}
 
+			// The notification only applies to JBang. Checked before the version is recorded as notified, so that a later
+			// switch to JBang still shows it.
+			const executorType = vscode.workspace.getConfiguration().get<ExecutorType>(KAOTO_EXECUTOR_TYPE_SETTING_ID) || 'jbang';
+			if (executorType !== 'jbang') {
+				return;
+			}
+
 			if (this.lastNotifiedRedHatVersion === catalog.version) {
 				return;
 			}
 
 			this.lastNotifiedRedHatVersion = catalog.version;
-			const executorType = vscode.workspace.getConfiguration().get<ExecutorType>(KAOTO_EXECUTOR_TYPE_SETTING_ID) || 'jbang';
 			await this.redHatNotificationService.showRedHatMavenNotification(catalog.version, executorType);
 		} catch (error) {
 			const errorMsg = error instanceof Error ? error.message : String(error);
