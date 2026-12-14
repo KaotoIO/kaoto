@@ -589,6 +589,8 @@ describe('DataMapperProvider', () => {
         expect(onUpdateDocument).toHaveBeenCalledTimes(1);
         const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
         expect(persisted.documentType).toBe(DocumentType.PARAM);
+        // Saved under the new name: under the old one, the renamed parameter would come back.
+        expect(persisted.name).toBe('customerId');
         expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([KEPT_PATH]);
         expect(screen.queryByText(/in Parameter/)).not.toBeInTheDocument();
         expect(screen.getByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
@@ -712,6 +714,7 @@ describe('DataMapperProvider', () => {
       documentType: DocumentType.PARAM,
       documentId: 'testParam',
       definitionType: DocumentDefinitionType.Primitive,
+      definition: docDef,
       path: { documentId: 'testParam' },
       fields: [] as IField[],
     } as IDocument;
@@ -746,6 +749,7 @@ describe('DataMapperProvider', () => {
       documentType: DocumentType.PARAM,
       documentId: 'testParam',
       definitionType: DocumentDefinitionType.Primitive,
+      definition: docDef,
       path: { documentId: 'testParam' },
       fields: [] as IField[],
     } as IDocument;

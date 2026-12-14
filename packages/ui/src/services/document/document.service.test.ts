@@ -1621,6 +1621,16 @@ describe('DocumentService', () => {
       expect(primitiveDoc.path.documentId).toBe('renamedTest');
     });
 
+    it('renames the definition, which names the saved parameter', () => {
+      const paramDoc = new PrimitiveDocument(
+        new DocumentDefinition(DocumentType.PARAM, DocumentDefinitionType.Primitive, 'test'),
+      );
+
+      DocumentService.renameDocument(paramDoc, 'renamedTest');
+
+      expect(paramDoc.definition.name).toBe('renamedTest');
+    });
+
     it('should rename a XML document', async () => {
       const mockApi = {
         getResourceContent: vi.fn().mockResolvedValue(getMultipleElementsXsd()),
