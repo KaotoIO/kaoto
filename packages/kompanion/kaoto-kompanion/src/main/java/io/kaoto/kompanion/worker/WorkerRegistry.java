@@ -209,9 +209,9 @@ public class WorkerRegistry {
     }
 
     /**
-     * Send a JSON command frame to the worker and return a future that completes when the worker sends back a
-     * camel.cmd.ack with the matching correlationId. Also stores a "pending" CommandResult immediately so polling can
-     * observe it.
+     * Send a JSON command frame to the worker and return a future that completes when the worker answers with the
+     * matching correlationId (the connector's result frame). Also stores a "pending" CommandResult immediately so
+     * polling can observe it.
      */
     public CompletableFuture<AckResult> sendCommand(String executionId, String correlationId, String jsonFrame) {
         var future = new CompletableFuture<AckResult>();
@@ -270,7 +270,7 @@ public class WorkerRegistry {
         return future;
     }
 
-    /** Called by WorkerWebSocketHandler when a camel.cmd.ack frame arrives. */
+    /** Called by ConnectorFrameHandler when the worker answered a command. */
     public void receiveAck(String executionId, String correlationId, boolean success, String detail) {
         Map<String, PendingEntry> entries = executions.get(executionId);
         if (entries != null) {

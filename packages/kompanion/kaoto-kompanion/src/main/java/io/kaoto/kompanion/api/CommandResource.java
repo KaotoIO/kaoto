@@ -6,7 +6,6 @@ import io.kaoto.kompanion.model.KompanionCommand;
 import io.kaoto.kompanion.worker.ConnectorActions;
 import io.kaoto.kompanion.worker.ConnectorDemand;
 import io.kaoto.kompanion.worker.ConnectorProtocolCodec;
-import io.kaoto.kompanion.worker.WorkerProtocol;
 import io.kaoto.kompanion.worker.WorkerRegistry;
 import io.smallrye.common.annotation.Blocking;
 import jakarta.inject.Inject;
@@ -61,20 +60,19 @@ public class CommandResource {
             return errorResponse(400, "Request body must not be null");
         }
 
-        // Read channel snapshot once: both protocol detection and dispatch must target the same connection so
-        // that a frame encoded for CONNECTOR is never sent to a BRIDGE worker (or vice versa) on reconnect.
+        // Read the channel snapshot once: the protocol wait and the dispatch must target the same connection, so a
+        // command is never sent to a worker that reconnected in between.
         WorkerRegistry.ChannelSnapshot channel = registry.channelFor(executionId);
         if (channel == null) {
             return errorResponse(404, "No active execution: " + executionId);
         }
 
         String correlationId = UUID.randomUUID().toString();
-        WorkerProtocol protocol;
         try {
-            // the encoding depends on the worker protocol, known once the worker sent its first frame. The future is
-            // shared by every command of the connection: wait with a per-call timeout instead of orTimeout, which
-            // would complete the shared future exceptionally and fail all later commands
-            protocol = channel.protocol().get(protocolTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            // the worker identifies itself (and its Camel version, which tells what it supports) with its first
+            // frame. The future is shared by every command of the connection: wait with a per-call timeout instead of
+            // orTimeout, which would complete the shared future exceptionally and fail all later commands
+            channel.protocol().get(protocolTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             return errorResponse(503, "Worker for execution " + executionId + " has not identified itself yet");
         } catch (ExecutionException e) {
@@ -84,20 +82,14 @@ public class CommandResource {
             Thread.currentThread().interrupt();
             return errorResponse(503, "Interrupted while waiting for the worker of execution " + executionId);
         }
-        String unsupported = unsupported(executionId, protocol, command);
+        String unsupported = unsupported(executionId, command);
         if (unsupported != null) {
             return errorResponse(422, unsupported);
         }
         String jsonFrame;
         try {
             // the file transport takes the same action frames as the WebSocket one
-            if (protocol != WorkerProtocol.BRIDGE) {
-                jsonFrame = ConnectorProtocolCodec.encode(mapper, command, correlationId);
-            } else {
-                var node = mapper.valueToTree(command);
-                ((com.fasterxml.jackson.databind.node.ObjectNode) node).put("correlationId", correlationId);
-                jsonFrame = mapper.writeValueAsString(node);
-            }
+            jsonFrame = ConnectorProtocolCodec.encode(mapper, command, correlationId);
         } catch (Exception e) {
             LOG.errorf("Failed to serialize command: %s", e.getMessage());
             return errorResponse(500, "Serialization failed");
@@ -151,13 +143,7 @@ public class CommandResource {
     }
 
     /** Returns why the worker cannot run the command, or null when it can (or its Camel version is unknown). */
-    private String unsupported(String executionId, WorkerProtocol protocol, KompanionCommand command) {
-        if (protocol == WorkerProtocol.BRIDGE) {
-            return command instanceof KompanionCommand.CmdConnectorAction
-                    ? "Connector actions need a camel-cli-connector worker, execution " + executionId
-                            + " uses the Kaoto bridge"
-                    : null;
-        }
+    private String unsupported(String executionId, KompanionCommand command) {
         String camelVersion = registry.camelVersion(executionId);
         ConnectorActions actions = ConnectorActions.of(camelVersion);
         if (actions == null) {

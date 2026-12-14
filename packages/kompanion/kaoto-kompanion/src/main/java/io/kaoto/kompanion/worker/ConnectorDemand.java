@@ -270,7 +270,7 @@ public class ConnectorDemand {
     /** Sends a connector action to the app; the outcome is handled on the executor. */
     private void send(String executionId, ObjectNode action, java.util.function.Consumer<Boolean> outcome) {
         WorkerProtocol protocol = registry.protocol(executionId).getNow(null);
-        if (protocol == null || protocol == WorkerProtocol.BRIDGE) {
+        if (protocol == null) {
             outcome.accept(false);
             return;
         }

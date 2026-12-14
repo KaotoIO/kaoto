@@ -195,8 +195,8 @@ class WorkerRegistryTest {
         assertThrows(
                 java.util.concurrent.TimeoutException.class,
                 () -> registry.protocol("exec-1").get(10, TimeUnit.MILLISECONDS));
-        registry.protocolDetected("exec-1", "conn-1", WorkerProtocol.BRIDGE);
-        assertEquals(WorkerProtocol.BRIDGE, registry.protocol("exec-1").get(1, TimeUnit.SECONDS));
+        registry.protocolDetected("exec-1", "conn-1", WorkerProtocol.CONNECTOR);
+        assertEquals(WorkerProtocol.CONNECTOR, registry.protocol("exec-1").get(1, TimeUnit.SECONDS));
     }
 
     @Test

@@ -8,7 +8,7 @@ public record ExecutionInfo(
 
         @Schema(
                 description =
-                        "BRIDGE, CONNECTOR (camel-cli-connector over WebSocket) or FILE (camel-cli-connector files); null until the worker identified itself")
+                        "CONNECTOR (camel-cli-connector over WebSocket) or FILE (camel-cli-connector files); null until the worker identified itself")
         String protocol,
 
         @Schema(description = "Camel version, when the worker reported it")

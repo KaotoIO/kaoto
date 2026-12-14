@@ -54,7 +54,7 @@ class CommandResourceTest {
             try {
                 var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
                 var node = mapper.readTree(frame);
-                String correlationId = node.path("correlationId").asText();
+                String correlationId = node.path("requestId").asText();
                 new Thread(() -> {
                             try {
                                 Thread.sleep(50);
@@ -66,7 +66,7 @@ class CommandResourceTest {
             } catch (Exception ignored) {
             }
         });
-        registry.protocolDetected(executionId, "test-conn-ack", WorkerProtocol.BRIDGE);
+        registry.protocolDetected(executionId, "test-conn-ack", WorkerProtocol.CONNECTOR);
 
         given().contentType("application/json")
                 .body("{\"type\":\"camel.cmd.route.start\",\"routeId\":\"my-route\"}")
@@ -123,7 +123,7 @@ class CommandResourceTest {
     void postCommandReturns202WhenTimeoutExceeded() {
         String executionId = "cmd-test-timeout";
         registry.register(executionId, "test-conn-timeout", frame -> {});
-        registry.protocolDetected(executionId, "test-conn-timeout", WorkerProtocol.BRIDGE);
+        registry.protocolDetected(executionId, "test-conn-timeout", WorkerProtocol.CONNECTOR);
 
         given().contentType("application/json")
                 .body("{\"type\":\"camel.cmd.route.stop\",\"routeId\":\"my-route\"}")
@@ -185,7 +185,7 @@ class CommandResourceTest {
         registry.register(executionId, "test-conn-protocol", frame -> {
             try {
                 var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree(frame);
-                String correlationId = node.path("correlationId").asText();
+                String correlationId = node.path("requestId").asText();
                 new Thread(() -> registry.receiveAck(executionId, correlationId, true, "started")).start();
             } catch (Exception ignored) {
             }
@@ -200,7 +200,7 @@ class CommandResourceTest {
                 .statusCode(503);
 
         // the timed-out wait must not have poisoned the shared protocol future
-        registry.protocolDetected(executionId, "test-conn-protocol", WorkerProtocol.BRIDGE);
+        registry.protocolDetected(executionId, "test-conn-protocol", WorkerProtocol.CONNECTOR);
         given().contentType("application/json")
                 .body("{\"type\":\"camel.cmd.route.start\",\"routeId\":\"r1\"}")
                 .when()
@@ -279,22 +279,6 @@ class CommandResourceTest {
     }
 
     @Test
-    void connectorActionIsRejectedForTheBridge() {
-        String executionId = "cmd-test-action-bridge";
-        registry.register(executionId, "test-conn-action-bridge", frame -> {});
-        registry.protocolDetected(executionId, "test-conn-action-bridge", WorkerProtocol.BRIDGE);
-
-        given().contentType("application/json")
-                .body("{\"type\":\"camel.cmd.connector.action\",\"action\":{\"action\":\"reset-stats\"}}")
-                .when()
-                .post("/v1/executions/" + executionId + "/commands")
-                .then()
-                .statusCode(422);
-
-        registry.unregister(executionId, "test-conn-action-bridge");
-    }
-
-    @Test
     void connectorActionWithoutActionNameIsRejected() {
         given().contentType("application/json")
                 .body("{\"type\":\"camel.cmd.connector.action\",\"action\":{\"filter\":\"*\"}}")
@@ -310,12 +294,12 @@ class CommandResourceTest {
         registry.register(executionId, "test-conn-forget", frame -> {
             try {
                 var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree(frame);
-                String correlationId = node.path("correlationId").asText();
+                String correlationId = node.path("requestId").asText();
                 new Thread(() -> registry.receiveAck(executionId, correlationId, true, "started")).start();
             } catch (Exception ignored) {
             }
         });
-        registry.protocolDetected(executionId, "test-conn-forget", WorkerProtocol.BRIDGE);
+        registry.protocolDetected(executionId, "test-conn-forget", WorkerProtocol.CONNECTOR);
 
         String correlationId = given().contentType("application/json")
                 .body("{\"type\":\"camel.cmd.route.start\",\"routeId\":\"r1\"}")
