@@ -345,6 +345,10 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
     (name: string) => {
       sourceParameterMap.delete(name);
       refreshSourceParameters();
+      // The parameter's saved settings go with it, so its unrestored ones have nothing left to report.
+      setOverrideRestorations((reports) =>
+        DocumentUtilService.retainPersistedFailures(reports, DocumentType.PARAM, name, {}),
+      );
       onDeleteParameter?.(name);
     },
     [onDeleteParameter, refreshSourceParameters, sourceParameterMap],
@@ -443,6 +447,13 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
       sourceParameterMap.delete(oldName);
       sourceParameterMap.set(newName, document);
       refreshSourceParameters();
+      setOverrideRestorations((reports) =>
+        reports.map((report) =>
+          report.documentType === DocumentType.PARAM && report.documentId === oldName
+            ? { ...report, documentId: newName }
+            : report,
+        ),
+      );
 
       // Update mapping tree to reflect the parameter name change
       MappingService.renameParameterInMappings(mappingTree, oldName, newName);

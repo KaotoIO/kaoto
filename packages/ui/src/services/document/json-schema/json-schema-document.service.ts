@@ -127,7 +127,7 @@ export class JsonSchemaDocumentService {
       // JSON Schema has no element substitution, so only two of the three kinds are restored.
       { fieldTypeOverrides: definition.fieldTypeOverrides, choiceSelections: definition.choiceSelections },
       namespaceMap,
-      { parseTypeOverride: JsonSchemaTypesService.parseTypeOverride, resolveSubstituteFn: () => undefined },
+      { parseTypeOverride: JsonSchemaTypesService.parseTypeOverride },
     );
 
     const validationWarnings = analysisResult.warnings;

@@ -1,4 +1,4 @@
-import { render, renderHook, screen, waitFor } from '@testing-library/react';
+import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { act, useContext, useEffect } from 'react';
 import type { Mock } from 'vitest';
 
@@ -526,6 +526,107 @@ describe('DataMapperProvider', () => {
       });
 
       expect(screen.queryByText(SOURCE_ALERT_TITLE)).not.toBeInTheDocument();
+    });
+
+    describe('on a parameter', () => {
+      const PARAM_ALERT_TITLE = /1 saved setting could not be restored in Parameter "orderId"/;
+
+      const parameterModel = () => {
+        const model = new DocumentInitializationModel();
+        model.sourceParameters = {
+          orderId: definitionWithOverrides(DocumentType.PARAM, [KEPT_PATH, GONE_PATH], 'orderId'),
+        };
+        model.namespaceMap = { ns0: 'urn:t' };
+        return model;
+      };
+
+      it('discards the parameter settings', async () => {
+        const onUpdateDocument = vi.fn();
+        renderWithModel(parameterModel(), onUpdateDocument);
+
+        await act(async () => {
+          (await screen.findByRole('button', { name: 'Discard this setting' })).click();
+        });
+
+        const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
+        expect(persisted.documentType).toBe(DocumentType.PARAM);
+        expect(persisted.name).toBe('orderId');
+        expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([KEPT_PATH]);
+        expect(screen.queryByText(PARAM_ALERT_TITLE)).not.toBeInTheDocument();
+      });
+
+      it('closes the alert when the parameter is deleted', async () => {
+        const { result } = renderWithModel(parameterModel());
+        expect(await screen.findByText(PARAM_ALERT_TITLE)).toBeInTheDocument();
+
+        act(() => {
+          result.current.deleteSourceParameter('orderId');
+        });
+
+        expect(screen.queryByText(/could not be restored/)).not.toBeInTheDocument();
+      });
+
+      it('follows a renamed parameter, and discards its settings under the new name', async () => {
+        const onUpdateDocument = vi.fn();
+        const model = parameterModel();
+        model.sourceBody = definitionWithOverrides(DocumentType.SOURCE_BODY, [GONE_PATH]);
+        const { result } = renderWithModel(model, onUpdateDocument);
+        expect(await screen.findByText(PARAM_ALERT_TITLE)).toBeInTheDocument();
+
+        act(() => {
+          result.current.renameSourceParameter('orderId', 'customerId');
+        });
+
+        expect(screen.getByText(/1 saved setting could not be restored in Parameter "customerId"/)).toBeInTheDocument();
+        expect(screen.queryByText(PARAM_ALERT_TITLE)).not.toBeInTheDocument();
+        expect(screen.getByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
+
+        const paramAlert = screen.getByTestId(`unrestored-overrides-alert-${DocumentType.PARAM}-customerId`);
+        await act(async () => {
+          within(paramAlert).getByRole('button', { name: 'Discard this setting' }).click();
+        });
+
+        expect(onUpdateDocument).toHaveBeenCalledTimes(1);
+        const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
+        expect(persisted.documentType).toBe(DocumentType.PARAM);
+        expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([KEPT_PATH]);
+        expect(screen.queryByText(/in Parameter/)).not.toBeInTheDocument();
+        expect(screen.getByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
+      });
+
+      it('only closes the alert when the parameter is gone by the time Discard is pressed', async () => {
+        const onUpdateDocument = vi.fn();
+        const { result } = renderWithModel(parameterModel(), onUpdateDocument);
+        expect(await screen.findByText(PARAM_ALERT_TITLE)).toBeInTheDocument();
+
+        act(() => {
+          result.current.sourceParameterMap.delete('orderId');
+          result.current.refreshSourceParameters();
+        });
+        await act(async () => {
+          screen.getByRole('button', { name: 'Discard this setting' }).click();
+        });
+
+        expect(onUpdateDocument).not.toHaveBeenCalled();
+        expect(screen.queryByText(PARAM_ALERT_TITLE)).not.toBeInTheDocument();
+      });
+    });
+
+    it('discards the target body settings', async () => {
+      const onUpdateDocument = vi.fn();
+      const model = new DocumentInitializationModel();
+      model.targetBody = definitionWithOverrides(DocumentType.TARGET_BODY, [KEPT_PATH, GONE_PATH]);
+      model.namespaceMap = { ns0: 'urn:t' };
+      renderWithModel(model, onUpdateDocument);
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: 'Discard this setting' })).click();
+      });
+
+      const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
+      expect(persisted.documentType).toBe(DocumentType.TARGET_BODY);
+      expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([KEPT_PATH]);
+      expect(screen.queryByText(/could not be restored/)).not.toBeInTheDocument();
     });
   });
 

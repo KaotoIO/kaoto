@@ -995,6 +995,28 @@ describe('DocumentUtilService', () => {
   describe('processOverrides()', () => {
     const namespaceMap = { ns0: 'io.kaoto.datamapper.poc.test', xs: NS_XML_SCHEMA };
 
+    it('reports the overrides of a kind it was given no function for, on a field that exists', () => {
+      const doc = TestUtil.createSourceOrderDoc();
+      const schemaPath = '/ns0:ShipOrder/ns0:OrderPerson';
+      const fieldTypeOverrides: IFieldTypeOverride[] = [
+        { schemaPath, type: 'xs:int', originalType: 'xs:string', variant: FieldOverrideVariant.FORCE },
+      ];
+      const fieldSubstitutions: IFieldSubstitution[] = [{ schemaPath, name: 'ns0:Cat', originalName: 'ns0:Animal' }];
+
+      const report = DocumentUtilService.processOverrides(
+        doc,
+        { fieldTypeOverrides, fieldSubstitutions },
+        namespaceMap,
+        {},
+      );
+
+      expect(report.failures.map(({ kind, reason }) => ({ kind, reason }))).toEqual([
+        { kind: 'substitution', reason: 'unknownSubstitute' },
+        { kind: 'typeOverride', reason: 'unreadableType' },
+      ]);
+      expect(SchemaPathService.navigateToField(doc, schemaPath, namespaceMap)?.type).toBe(Types.String);
+    });
+
     it('should apply type overrides and choice selections in depth order', () => {
       const doc = TestUtil.createSourceOrderDoc();
       const shipOrderField = doc.fields[0];
@@ -1141,6 +1163,15 @@ describe('DocumentUtilService', () => {
       expect(doc.definition.fieldSubstitutions).toEqual([]);
     });
 
+    it('leaves a kind the definition has no list for without one', () => {
+      const { doc, report } = restore({ fieldTypeOverrides: undefined, choiceSelections: [GONE_SELECTION] });
+
+      DocumentUtilService.discardUnrestoredOverrides(doc, report.failures);
+
+      expect(doc.definition.fieldTypeOverrides).toBeUndefined();
+      expect(doc.definition.choiceSelections).toEqual([]);
+    });
+
     it('keeps a setting reapplied on the same path since the report was made', () => {
       const { doc, report } = restore({ fieldTypeOverrides: [{ ...KEPT, type: 'nope:Missing' }] });
       // The user picks a readable type for the same field: the entry at that path is replaced.
@@ -1149,6 +1180,27 @@ describe('DocumentUtilService', () => {
       DocumentUtilService.discardUnrestoredOverrides(doc, report.failures);
 
       expect(doc.definition.fieldTypeOverrides).toEqual([KEPT]);
+    });
+
+    it('keeps an equal setting reapplied since the report was made, which may now restore', () => {
+      // The same type reapplied once its namespace prefix is known: equal content, a new entry.
+      const { doc, report } = restore({ fieldTypeOverrides: [GONE] });
+      const reapplied = { ...GONE };
+      doc.definition.fieldTypeOverrides = [reapplied];
+
+      expect(
+        DocumentUtilService.retainPersistedFailures([report], doc.documentType, doc.documentId, doc.definition),
+      ).toEqual([]);
+
+      DocumentUtilService.discardUnrestoredOverrides(doc, report.failures);
+      expect(doc.definition.fieldTypeOverrides).toHaveLength(1);
+      expect(doc.definition.fieldTypeOverrides[0]).toBe(reapplied);
+    });
+
+    it('drops the report of a document that no longer has saved settings', () => {
+      const { doc, report } = restore({ fieldTypeOverrides: [GONE] });
+
+      expect(DocumentUtilService.retainPersistedFailures([report], doc.documentType, doc.documentId, {})).toEqual([]);
     });
 
     it('narrows a report to the entries the definition still holds, and drops it once none are left', () => {
