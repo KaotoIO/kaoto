@@ -18,7 +18,6 @@
     "--trait",
     "container.image-push=true",
     "--trait",
-    "container.image-pull-policy=IfNotPresent",
-    "--camel-version=4.22.1"
+    "container.image-pull-policy=IfNotPresent"
   ]
 }

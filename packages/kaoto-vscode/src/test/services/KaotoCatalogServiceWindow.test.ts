@@ -235,6 +235,8 @@ suite('KaotoCatalogService in the window', () => {
 			if (!catalog.version.includes('redhat')) {
 				this.skip();
 			}
+			// The notification only applies to the JBang executor, which is not the default
+			await updateSetting('executor.type', 'jbang');
 			await openAsText('redhat.camel.yaml');
 			stub(vscode.window, 'createStatusBarItem', createFakeStatusBarItem);
 			service.createStatusBarItem();

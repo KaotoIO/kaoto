@@ -1279,10 +1279,10 @@
             ],
             "enumDescriptions": [
               "Use JBang to execute Camel commands (requires JBang installation)",
-              "(experimental) Use Camel Launcher to execute Camel commands"
+              "Use Camel Launcher to execute Camel commands (no JBang installation required)"
             ],
-            "markdownDescription": "Select the executor type for running Camel integrations.\n\n**JBang**: Traditional approach using JBang CLI (requires JBang installation).\n\n**Camel Launcher**: (experimental) New approach using standalone Camel Launcher (no JBang required, automatically downloaded).",
-            "default": "jbang",
+            "markdownDescription": "Select the executor type for running Camel integrations.\n\n**Camel Launcher** (default): Uses the standalone Camel Launcher (no JBang required, automatically downloaded).\n\n**JBang**: Traditional approach using JBang CLI (requires JBang installation).",
+            "default": "camel-launcher",
             "tags": [
               "usesOnlineServices"
             ],
