@@ -95,7 +95,8 @@ export class CamelCommandAPI {
 		const executor = await CamelExecutorFactory.createExecutor();
 		const settingsHelper = new CamelSettingsHelper();
 
-		const { args: userArgs, conflicts } = await settingsHelper.getRunArguments(filePath, cwd);
+		const { args: configuredArgs, conflicts } = await settingsHelper.getRunArguments(filePath, cwd);
+		const userArgs = settingsHelper.getSupportedRunArguments(executor.getConfig(), configuredArgs);
 		const { argument: portArg, resolvedPort } = settingsHelper.getPortArgument(port, userArgs);
 		const runtimeArg = settingsHelper.getRunRuntimeArgument(executor.getConfig(), userArgs);
 		const common = await this.resolveCommonSettings(settingsHelper, userArgs);
@@ -122,7 +123,8 @@ export class CamelCommandAPI {
 		const executor = await CamelExecutorFactory.createExecutor();
 		const settingsHelper = new CamelSettingsHelper();
 
-		const { args: userArgs, conflicts } = await settingsHelper.getRunSourceDirArguments(sourceDir);
+		const { args: configuredArgs, conflicts } = await settingsHelper.getRunSourceDirArguments(sourceDir);
+		const userArgs = settingsHelper.getSupportedRunArguments(executor.getConfig(), configuredArgs);
 		const { argument: portArg, resolvedPort } = settingsHelper.getPortArgument(port, userArgs);
 		const runtimeArg = settingsHelper.getRunRuntimeArgument(executor.getConfig(), userArgs);
 		const common = await this.resolveCommonSettings(settingsHelper, userArgs);
