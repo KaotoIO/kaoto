@@ -117,6 +117,8 @@ suite('CamelLauncherDownloader Tests', () => {
 		} catch (error) {
 			assert.instanceOf(error, LauncherNotFoundError);
 			assert.include(error.message, 'is not available');
+			// the hint comes before the URL, so a collapsed notification shows it
+			assert.match(error.message, /set "kaoto\.executor\.type" to "jbang"\. Attempted URL: /);
 		}
 	});
 
