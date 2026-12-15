@@ -88,6 +88,7 @@ The **New File...** menu of the Integrations view now creates Camel routes (YAML
 - After a test run, each test action on the canvas is highlighted **green** when it passed or **red** when it failed, and a failed action shows its error in a tooltip
 - The **Citrus 5.2.0** catalog is included. It names test action groups with `:` (for example `camel:cli:cmd:send`), and Kaoto supports both this and the older `-` naming
 - Nested test action groups keep their properties in the right place in the YAML
+- Running a route next to a Citrus test no longer fails with `named capturing group is missing trailing '}'`: the `test/` folder made Camel load its test plugin. Integrations now run with `--skip-plugins`, so no Camel plugins are loaded when you run them
 
 <p align="center">
     <img src="./citrus-test-results.png" alt="A Citrus test on the canvas with passed actions in green and a failed action in red with its error" width="75%">
@@ -134,6 +135,8 @@ The Infrastructure view no longer needs the `kaoto.infrastructure.enabled` setti
 ---
 
 ### Heads-up
+
+> **Run arguments:** `--skip-plugins` was added to the default of the `kaoto.executor.runArguments` and `kaoto.executor.runFolderOrWorkspaceArguments` settings. If you set these settings yourself, your values stay as they are. If your integrations need a Camel plugin, remove `--skip-plugins` from these settings. Camel 4.13 and older do not have this option, so Kaoto leaves it out for them.
 
 > **`.yml` files:** Kaoto now opens Camel routes, Kamelets and Pipes only from `.yaml` files, because Camel does not load `.yml` route files. Rename `*.camel.yml`, `*.kamelet.yml` and `*.pipe.yml` files to `.yaml`.
 
