@@ -34,8 +34,9 @@ export function isRedHatBuild(version: string): boolean {
 
 /**
  * Returns `version` when it is at least `minVersion` (ignoring any `.redhat-*` suffix), otherwise `minVersion`.
- * Used so Camel Launcher `test` commands never run on launchers older than 4.22 (which delegate to the broken JBang
- * `CitrusJBang.java` shim instead of running Citrus natively), while keeping `4.22.1.redhat-*` launchers as-is.
+ * Used so Camel Launcher `test` commands never run on launchers older than 4.23: the ones before 4.22 delegate to the
+ * broken JBang `CitrusJBang.java` shim instead of running Citrus natively, and the Citrus of 4.22 cannot run from the
+ * launcher jar on Windows. A Red Hat launcher that meets the minimum is kept as-is.
  */
 export function getLauncherVersionAtLeast(version: string, minVersion: string): string {
 	const normalized = normalizeVersionForSemver(version);

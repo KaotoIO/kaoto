@@ -149,17 +149,26 @@ suite('CamelExecutorFactory Tests', () => {
 		assert.deepEqual(downloadedVersions, [MIN_CAMEL_VERSION_FOR_TEST, '4.18.4.redhat-00008']);
 	});
 
-	test('Should keep Red Hat Camel Launcher version for test commands when it already meets minimum', async () => {
-		await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
-		const newerRedHatQuarkus = findCatalog('Camel Quarkus 3.40.0.redhat-00003');
-		stub(catalogService, 'getSelectedIntegrationCatalog', async () => newerRedHatQuarkus);
-		const downloadedVersions = installMockDownloader();
+	for (const [catalogVersion, testVersion] of [
+		['4.18.4', '4.23.0'],
+		['4.22.1.redhat-00021', '4.23.0'],
+		['4.22.2', '4.23.0'],
+		['4.23.0', '4.23.0'],
+		['4.23.0.redhat-00001', '4.23.0.redhat-00001'],
+		['4.24.0', '4.24.0'],
+	]) {
+		test(`Should use Camel Launcher ${testVersion} for test commands of a ${catalogVersion} catalog`, async () => {
+			await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
+			stub(catalogService, 'getCamelVersionForCLI', () => catalogVersion);
+			installMockDownloader();
 
-		const testExecutor = await CamelExecutorFactory.createExecutor('test');
+			const testExecutor = await CamelExecutorFactory.createExecutor('test');
+			const runExecutor = await CamelExecutorFactory.createExecutor('run');
 
-		assert.equal(testExecutor.getVersion(), '4.22.1.redhat-00021');
-		assert.deepEqual(downloadedVersions, ['4.22.1.redhat-00021']);
-	});
+			assert.equal(testExecutor.getVersion(), testVersion);
+			assert.equal(runExecutor.getVersion(), catalogVersion);
+		});
+	}
 
 	test('Should keep the executor of a newer request when an older test-command creation ends last', async () => {
 		await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
