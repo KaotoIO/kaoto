@@ -18,18 +18,18 @@ import { versionSatisfies } from '../../utils/Version';
 
 suite('Version - versionSatisfies', () => {
 	test('compares a community version with the range', () => {
-		expect(versionSatisfies('4.14.0', '>=4.14')).to.equal(true);
-		expect(versionSatisfies('4.13.0', '>=4.14')).to.equal(false);
+		expect(versionSatisfies('4.14.0', '>=4.14')).to.be.true;
+		expect(versionSatisfies('4.13.0', '>=4.14')).to.be.false;
 	});
 
 	test('compares a Red Hat build as its upstream version', () => {
-		expect(versionSatisfies('4.14.2.redhat-00006', '>=4.14')).to.equal(true);
-		expect(versionSatisfies('4.10.7.redhat-00009', '>=4.14')).to.equal(false);
+		expect(versionSatisfies('4.14.2.redhat-00006', '>=4.14')).to.be.true;
+		expect(versionSatisfies('4.10.7.redhat-00009', '>=4.14')).to.be.false;
 	});
 
 	test('is undefined for a version that cannot be read', () => {
-		expect(versionSatisfies('next', '>=4.14')).to.equal(undefined);
-		expect(versionSatisfies('', '>=4.14')).to.equal(undefined);
-		expect(versionSatisfies('4.10.7.redhat-00009-0001', '>=4.14')).to.equal(undefined);
+		expect(versionSatisfies('next', '>=4.14')).to.be.undefined;
+		expect(versionSatisfies('', '>=4.14')).to.be.undefined;
+		expect(versionSatisfies('4.10.7.redhat-00009-0001', '>=4.14')).to.be.undefined;
 	});
 });
