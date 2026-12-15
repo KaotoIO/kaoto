@@ -13,9 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { satisfies, validate } from 'compare-versions';
 
 export function normalizeVersionForSemver(version: string): string {
 	return version.replace(/\.redhat-\d+$/, '');
+}
+
+/**
+ * Whether the version satisfies the range, with a Red Hat build compared as its upstream version, or undefined for a
+ * version that cannot be read.
+ */
+export function versionSatisfies(version: string, range: string): boolean | undefined {
+	const normalized = normalizeVersionForSemver(version);
+	return validate(normalized) ? satisfies(normalized, range) : undefined;
 }
 
 export function isRedHatBuild(version: string): boolean {
