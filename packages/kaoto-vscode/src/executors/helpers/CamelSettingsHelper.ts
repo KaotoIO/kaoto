@@ -47,6 +47,18 @@ function getInProcessRuntime(cliVersion: string): string | undefined {
 }
 
 /**
+ * Whether `camel run` of the Camel CLI of the given version has `--skip-plugins`, which exists since Camel 4.14, or
+ * undefined for a version that cannot be read.
+ */
+function hasSkipPluginsOption(cliVersion: string): boolean | undefined {
+	const version = normalizeVersionForSemver(cliVersion);
+	if (!validate(version)) {
+		return undefined;
+	}
+	return satisfies(version, '>=4.14');
+}
+
+/**
  * Helper class for processing Camel settings and arguments.
  * Catalog context is resolved once per instance via a cached promise.
  */
@@ -230,9 +242,30 @@ export class CamelSettingsHelper {
 	}
 
 	/**
+	 * The run arguments without `--skip-plugins` when a Camel CLI that reads them is older than Camel 4.14 and so does not
+	 * have this option: JBang hands a run with `--camel-version` over to that version's Camel CLI with the same
+	 * arguments, so a Camel Main 4.10 catalog would fail with an unknown option. When a version cannot be read, the
+	 * arguments stay as they are.
+	 */
+	getSupportedRunArguments(executor: ExecutorConfig, userArgs: string[]): string[] {
+		if (!ArgumentConflictDetector.hasArgument(userArgs, 'skip-plugins')) {
+			return userArgs;
+		}
+
+		const unsupported = this.getRunCliVersions(executor, userArgs).find((version) => hasSkipPluginsOption(version) === false);
+		if (!unsupported) {
+			return userArgs;
+		}
+
+		KaotoOutputChannel.logInfo(`Running without --skip-plugins: Camel ${unsupported} does not have this option (it was added in Camel 4.14).`);
+		return ArgumentConflictDetector.removeArguments(userArgs, ['skip-plugins']);
+	}
+
+	/**
 	 * The versions of the Camel CLIs that read the arguments of `camel run`: the Camel Launcher that runs the command,
 	 * which comes from the catalog of the workspace and not from the one of the file or folder of the run, or the Camel
-	 * CLI of JBang and the one of the `--camel-version` that it hands the run over to.
+	 * CLI of JBang and, for a Camel Main catalog, the one of the `--camel-version` that it hands the run over to. Camel
+	 * Quarkus and Camel Spring Boot runs are not handed over.
 	 */
 	private getRunCliVersions(executor: ExecutorConfig, userArgs: string[]): string[] {
 		if (executor.type === 'camel-launcher') {
@@ -240,6 +273,10 @@ export class CamelSettingsHelper {
 		}
 
 		const ctx = this.getCatalogContextSync();
+		if (ctx.runtime === RuntimeType.QUARKUS || ctx.runtime === RuntimeType.SPRING_BOOT) {
+			return [ctx.cliVersion].filter(Boolean);
+		}
+
 		const camelVersion = ArgumentConflictDetector.getArgumentValue(userArgs, 'camel-version') ?? ctx.camelVersion;
 		return [ctx.cliVersion, camelVersion].filter(Boolean);
 	}

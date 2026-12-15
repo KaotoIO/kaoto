@@ -16,6 +16,7 @@ import {
 	KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_GLOBAL_SETTING_ID,
 	KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID,
 	KAOTO_EXECUTOR_RUN_ARGUMENTS_SETTING_ID,
+	KAOTO_EXECUTOR_RUN_SOURCE_DIR_ARGUMENTS_SETTING_ID,
 	KAOTO_EXECUTOR_TYPE_SETTING_ID,
 	KAOTO_LOCAL_KAMELET_DIRECTORIES_SETTING_ID,
 } from '../../constants';
@@ -55,6 +56,26 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 	};
 
 	const executor = (type: ExecutorType) => ({ [KAOTO_EXECUTOR_TYPE_SETTING_ID]: type });
+
+	/** The executor that runs the command: JBang runs the Camel CLIs of the catalog of the run, whatever its version */
+	const jbang: ExecutorConfig = { type: 'jbang', version: '4.18.4' };
+	/** The Camel Launcher is one Camel CLI, of its own version */
+	const launcher = (version: string): ExecutorConfig => ({ type: 'camel-launcher', version });
+
+	/** Record the commands that Run and Run: Folder execute, with the executor of the given configuration */
+	const recordCommands = (executorConfig: () => ExecutorConfig) => {
+		const commands: { command: string; args: string[] }[] = [];
+		stub(CamelExecutorFactory, 'createExecutor', async () => ({
+			getConfig: executorConfig,
+			execute: async (command: string, args: CommandArguments) => {
+				commands.push({ command, args: args.map((arg) => (typeof arg === 'string' ? arg : arg.value)) });
+				return { execution: new vscode.ShellExecution('camel') };
+			},
+		}));
+		return commands;
+	};
+	const runFile = () => CamelCommandAPI.run(path.join(folder, 'hello.camel.yaml'), folder);
+	const runFolder = () => CamelCommandAPI.runSourceDir(folder);
 
 	suiteSetup(async () => {
 		restoreCatalogServiceInstance = preserveKaotoCatalogServiceInstance();
@@ -131,11 +152,6 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 	suite('runtime argument of camel run', () => {
 		/** The catalog with another version of the Camel CLI of JBang */
 		const withCliVersion = (selected: CatalogLibraryEntry, cliVersion: string): CatalogLibraryEntry => ({ ...selected, cliVersion });
-
-		/** The executor that runs the command: JBang runs the Camel CLIs of the catalog of the run, whatever its version */
-		const jbang: ExecutorConfig = { type: 'jbang', version: '4.18.4' };
-		/** The Camel Launcher is one Camel CLI, of its own version */
-		const launcher = (version: string): ExecutorConfig => ({ type: 'camel-launcher', version });
 
 		const resolve = async (selected: CatalogLibraryEntry, type: ExecutorType) => {
 			select(selected, executor(type));
@@ -226,19 +242,10 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 			let executorConfig: ExecutorConfig;
 
 			setup(() => {
-				commands = [];
 				executorConfig = jbang;
-				stub(CamelExecutorFactory, 'createExecutor', async () => ({
-					getConfig: () => executorConfig,
-					execute: async (command: string, args: CommandArguments) => {
-						commands.push({ command, args: args.map((arg) => (typeof arg === 'string' ? arg : arg.value)) });
-						return { execution: new vscode.ShellExecution('camel') };
-					},
-				}));
+				commands = recordCommands(() => executorConfig);
 			});
 
-			const runFile = () => CamelCommandAPI.run(path.join(folder, 'hello.camel.yaml'), folder);
-			const runFolder = () => CamelCommandAPI.runSourceDir(folder);
 			const runtimeArguments = () => commands.map(({ args }) => args.filter((arg) => arg.startsWith('--runtime')));
 
 			test('is camel-main for a Camel Main catalog older than 4.23', async () => {
@@ -278,6 +285,104 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 				expect(commands.map(({ command }) => command)).to.deep.equal(['run', 'run']);
 				expect(runtimeArguments()).to.deep.equal([['--runtime=camel-main'], ['--runtime=camel-main']]);
 			});
+		});
+	});
+
+	suite('--skip-plugins argument of camel run', () => {
+		let commands: { command: string; args: string[] }[];
+		let executorConfig: ExecutorConfig;
+
+		setup(() => {
+			executorConfig = jbang;
+			commands = recordCommands(() => executorConfig);
+		});
+
+		/** Run and Run: Folder with these run arguments in both settings */
+		const runWith = async (selected: CatalogLibraryEntry, type: ExecutorType, runArguments: string[]) => {
+			select(selected, {
+				...executor(type),
+				[KAOTO_EXECUTOR_RUN_ARGUMENTS_SETTING_ID]: runArguments,
+				[KAOTO_EXECUTOR_RUN_SOURCE_DIR_ARGUMENTS_SETTING_ID]: runArguments,
+			});
+			await runFile();
+			await runFolder();
+			expect(commands.map(({ command }) => command)).to.deep.equal(['run', 'run']);
+		};
+
+		/** Whether each command line has the argument, after checking that the other run arguments are still there */
+		const withArgument = (argument: string, kept: string[]) =>
+			commands.map(({ args }) => {
+				expect(args).to.include.members(['--dev', '--logging-level=info', ...kept]);
+				return args.includes(argument);
+			});
+
+		const defaults = ['--dev', '--logging-level=info', '--skip-plugins'];
+
+		test('is left out for a Camel Main 4.10 catalog on JBang, whose run is handed over to Camel 4.10', async () => {
+			await runWith(catalog('Main', '4.10.7'), 'jbang', defaults);
+
+			expect(withArgument('--skip-plugins', ['--camel-version=4.10.7'])).to.deep.equal([false, false]);
+		});
+
+		test('is left out for a Red Hat Camel Main 4.10 catalog on JBang', async () => {
+			await runWith(catalog('Main', '4.10.7.redhat-00009'), 'jbang', defaults);
+
+			expect(withArgument('--skip-plugins', ['--camel-version=4.10.7.redhat-00009'])).to.deep.equal([false, false]);
+		});
+
+		test('is kept for a Camel Main 4.14 catalog on JBang', async () => {
+			await runWith(catalog('Main', '4.14.9'), 'jbang', defaults);
+
+			expect(withArgument('--skip-plugins', ['--camel-version=4.14.9'])).to.deep.equal([true, true]);
+		});
+
+		test('is kept for a Camel Spring Boot 4.10 catalog on JBang, whose run stays in the Camel CLI of JBang', async () => {
+			await runWith(catalog('Spring Boot', '4.10.7.redhat-00013'), 'jbang', defaults);
+
+			expect(withArgument('--skip-plugins', [])).to.deep.equal([true, true]);
+		});
+
+		test('is kept for a Camel Quarkus 3.20 catalog on JBang, whose run stays in the Camel CLI of JBang', async () => {
+			await runWith(catalog('Quarkus', '3.20.4'), 'jbang', defaults);
+
+			expect(withArgument('--skip-plugins', [])).to.deep.equal([true, true]);
+		});
+
+		test('is left out when the --camel-version of the user is older than 4.14', async () => {
+			await runWith(catalog('Main', '4.22.2'), 'jbang', [...defaults, '--camel-version=4.10.7']);
+
+			expect(withArgument('--skip-plugins', ['--camel-version=4.10.7'])).to.deep.equal([false, false]);
+		});
+
+		test('is left out when the --camel-version of the user is 4.13, the last version without it', async () => {
+			await runWith(catalog('Main', '4.22.2'), 'jbang', [...defaults, '--camel-version=4.13.0']);
+
+			expect(withArgument('--skip-plugins', ['--camel-version=4.13.0'])).to.deep.equal([false, false]);
+		});
+
+		test('is kept when the --camel-version of the user replaces an older catalog version', async () => {
+			await runWith(catalog('Main', '4.10.7'), 'jbang', [...defaults, '--camel-version=4.18.4']);
+
+			expect(withArgument('--skip-plugins', ['--camel-version=4.18.4'])).to.deep.equal([true, true]);
+		});
+
+		test('is left out also when it has a value, as in --skip-plugins=true', async () => {
+			await runWith(catalog('Main', '4.22.2'), 'jbang', ['--dev', '--logging-level=info', '--skip-plugins=true', '--camel-version=4.10.7']);
+
+			expect(withArgument('--skip-plugins=true', ['--camel-version=4.10.7'])).to.deep.equal([false, false]);
+		});
+
+		test('is kept when the version of a Camel CLI of the run cannot be read', async () => {
+			await runWith(catalog('Main', '4.22.2'), 'jbang', [...defaults, '--camel-version=next']);
+
+			expect(withArgument('--skip-plugins', ['--camel-version=next'])).to.deep.equal([true, true]);
+		});
+
+		test('goes by the version of the Camel Launcher, not by the catalog of the run', async () => {
+			executorConfig = launcher('4.18.4');
+			await runWith(catalog('Main', '4.10.7'), 'camel-launcher', defaults);
+
+			expect(withArgument('--skip-plugins', [])).to.deep.equal([true, true]);
 		});
 	});
 
