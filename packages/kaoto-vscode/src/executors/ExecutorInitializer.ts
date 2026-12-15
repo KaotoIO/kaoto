@@ -18,6 +18,9 @@ export interface IExecutorHandler {
 /** Number of the latest ensureExecutorAvailable call, so that an older call knows that a newer one replaced it */
 let latestInitialization = 0;
 
+/** Settles when the plugin updates requested so far have ended */
+let pendingPluginUpdates: Promise<void> = Promise.resolve();
+
 /** Shows the message and sets the availability, unless a newer initialization replaced the one that calls it */
 type PublishResult = (available: boolean, showMessage: () => void) => Promise<void>;
 
@@ -77,6 +80,17 @@ export async function ensureExecutorAvailable(
 	}
 }
 
+/**
+ * Runs the plugin updates of overlapping initializations one after the other: JBang and all launchers read and rewrite
+ * the same ~/.camel-jbang-plugins.json, so two updates at the same time can lose a plugin. A failed update does not stop
+ * the next one.
+ */
+function runPluginUpdateInTurn(updatePlugins: () => Promise<void>): Promise<void> {
+	const pluginUpdate = pendingPluginUpdates.then(updatePlugins);
+	pendingPluginUpdates = pluginUpdate.catch(() => {});
+	return pluginUpdate;
+}
+
 async function setUpJBang(contextHandler: IExecutorHandler, publishResult: PublishResult): Promise<void> {
 	KaotoOutputChannel.logInfo('Checking JBang availability...');
 
@@ -89,7 +103,7 @@ async function setUpJBang(contextHandler: IExecutorHandler, publishResult: Publi
 	}
 
 	await contextHandler.checkJBangTrustedSources();
-	await contextHandler.checkCamelJBangPlugins();
+	await runPluginUpdateInTurn(() => contextHandler.checkCamelJBangPlugins());
 
 	KaotoOutputChannel.logInfo('JBang is ready');
 	await publishResult(true, () => vscode.window.setStatusBarMessage('$(check) Kaoto: JBang ready', 3000));
@@ -116,7 +130,7 @@ async function setUpCamelLauncher(context: vscode.ExtensionContext, contextHandl
 		const launcherPath = await downloader.ensureLauncher(version);
 		// Limited to Windows, the only system where the missing plugin was seen: the check starts the launcher
 		if (process.platform === 'win32' && !isKubernetesPluginRegisteredByLauncher(version)) {
-			await contextHandler.checkCamelLauncherPlugins(launcherPath);
+			await runPluginUpdateInTurn(() => contextHandler.checkCamelLauncherPlugins(launcherPath));
 		}
 		KaotoOutputChannel.logInfo(`Camel Launcher ${version} ready at: ${launcherPath}`);
 		await publishResult(true, () => vscode.window.setStatusBarMessage('$(check) Kaoto: Camel Launcher ready', 3000));
