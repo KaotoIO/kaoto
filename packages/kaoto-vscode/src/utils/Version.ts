@@ -46,7 +46,7 @@ export function getLauncherVersionAtLeast(version: string, minVersion: string): 
 }
 
 /**
- * Whether the Camel Launcher of this version is known to register its bundled `kubernetes` plugin on Windows. Measured
+ * Whether the Camel Launcher of this version is known to register its bundled `kubernetes` plugin. Measured on Windows
  * with a clean home folder: 4.22.1, 4.22.2 and 4.23.0 register it, 4.14.9 and 4.18.5 do not. The Red Hat builds do not
  * follow their upstream version (4.18.4.redhat-00008 registers it, 4.22.1.redhat-00021 does not), so none of them
  * counts as known, and neither does a version that cannot be read: an unneeded check only costs the time to start Java.

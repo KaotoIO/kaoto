@@ -201,8 +201,9 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 		{ platform: 'win32', version: '4.18.5', isChecked: true },
 		{ platform: 'win32', version: '4.22.1.redhat-00021', isChecked: true },
 		{ platform: 'win32', version: '4.23.0', isChecked: false },
-		{ platform: 'linux', version: '4.18.5', isChecked: false },
-		{ platform: 'darwin', version: '4.18.5', isChecked: false },
+		{ platform: 'linux', version: '4.18.5', isChecked: true },
+		{ platform: 'linux', version: '4.23.0', isChecked: false },
+		{ platform: 'darwin', version: '4.18.5', isChecked: true },
 	]) {
 		test(`Should ${isChecked ? '' : 'not '}check the plugins of Camel Launcher ${version} on ${platform}`, async () => {
 			stub(process, 'platform', platform);
@@ -228,7 +229,6 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 	}
 
 	test('Should check the plugins again when a later selection needs another Camel Launcher', async () => {
-		stub(process, 'platform', 'win32');
 		executorType = 'camel-launcher';
 		launcherDownload.resolve('camel-launcher.jar');
 		const checkedVersions: string[] = [];
@@ -247,7 +247,6 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 	});
 
 	test('Should ignore a Camel Launcher whose plugin check ends after a newer JBang initialization', async () => {
-		stub(process, 'platform', 'win32');
 		const pluginCheckStarted = createDeferred<void>();
 		const pluginCheck = createDeferred<void>();
 		executorType = 'camel-launcher';
@@ -279,7 +278,6 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 		{ firstUpdate: 'fails', endFirstUpdate: (update: Deferred<void>) => update.reject(new Error('plugin update failed')) },
 	]) {
 		test(`Should update the plugins of a Camel Launcher only after the overlapping plugin update of JBang ${firstUpdate}`, async () => {
-			stub(process, 'platform', 'win32');
 			launcherDownload.resolve('camel-launcher.jar');
 			const events: string[] = [];
 			const jbangUpdateStarted = createDeferred<void>();
