@@ -151,7 +151,7 @@ export class ExecutorRegistrar implements IRegistrar {
 			KaotoOutputChannel.logError(`Failed to list the Camel Launcher plugins: ${registeredPlugins.stderr}`);
 		}
 		// The name is the first column of the printed table
-		if (/^\s*kubernetes\s/m.test(registeredPlugins.stdout)) {
+		if (registeredPlugins.stdout.split('\n').some((line) => line.trim().startsWith('kubernetes '))) {
 			return;
 		}
 
