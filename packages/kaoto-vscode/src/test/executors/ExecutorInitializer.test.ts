@@ -273,4 +273,42 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 		assert.deepEqual(publishedAvailability, availabilityOfNewer);
 		assert.notInclude(statusBarMessages, readyMessage);
 	});
+
+	for (const { firstUpdate, endFirstUpdate } of [
+		{ firstUpdate: 'ends', endFirstUpdate: (update: Deferred<void>) => update.resolve() },
+		{ firstUpdate: 'fails', endFirstUpdate: (update: Deferred<void>) => update.reject(new Error('plugin update failed')) },
+	]) {
+		test(`Should update the plugins of a Camel Launcher only after the overlapping plugin update of JBang ${firstUpdate}`, async () => {
+			stub(process, 'platform', 'win32');
+			launcherDownload.resolve('camel-launcher.jar');
+			const events: string[] = [];
+			const jbangUpdateStarted = createDeferred<void>();
+			const jbangUpdate = createDeferred<void>();
+			const handler = createExecutorHandler({
+				checkJbangOnPath: async () => true,
+				checkCamelJBangPlugins: () => {
+					events.push('JBang update started');
+					jbangUpdateStarted.resolve();
+					return jbangUpdate.promise;
+				},
+				checkCamelLauncherPlugins: async () => {
+					events.push('Camel Launcher update started');
+				},
+			});
+
+			const jbangInitialization = ensureExecutorAvailable(context, handler);
+			await jbangUpdateStarted.promise;
+			executorType = 'camel-launcher';
+			const launcherInitialization = ensureExecutorAvailable(context, handler, true);
+			// All other steps are resolved promises, so the launcher initialization gets to its plugin update before this
+			await new Promise((resolve) => setImmediate(resolve));
+			events.push('JBang update ended');
+			endFirstUpdate(jbangUpdate);
+			await Promise.all([jbangInitialization, launcherInitialization]);
+
+			assert.deepEqual(events, ['JBang update started', 'JBang update ended', 'Camel Launcher update started']);
+			assert.deepEqual(publishedAvailability, [false, false, true]);
+			assert.isEmpty(warnings);
+		});
+	}
 });
