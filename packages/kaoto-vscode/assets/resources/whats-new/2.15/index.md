@@ -138,6 +138,8 @@ The Infrastructure view no longer needs the `kaoto.infrastructure.enabled` setti
 
 > **Run arguments:** `--skip-plugins` was added to the default of the `kaoto.executor.runArguments` and `kaoto.executor.runFolderOrWorkspaceArguments` settings. If you set these settings yourself, your values stay as they are. If your integrations need a Camel plugin, remove `--skip-plugins` from these settings. Camel 4.13 and older do not have this option, so Kaoto leaves it out for them.
 
+> **Running Spring Boot and Quarkus on Windows:** with Camel 4.21 and newer, `--dev` needs symbolic links, which Windows does not permit by default, and the run failed ([CAMEL-28391](https://issues.apache.org/jira/browse/CAMEL-28391)). Kaoto now leaves `--dev` out of these runs and logs it in the Kaoto output. Stop the integration and run it again to apply your changes.
+
 > **`.yml` files:** Kaoto now opens Camel routes, Kamelets and Pipes only from `.yaml` files, because Camel does not load `.yml` route files. Rename `*.camel.yml`, `*.kamelet.yml` and `*.pipe.yml` files to `.yaml`.
 
 > **Camel Language Server:** it is on by default, needs Java 17 or newer, and downloads its JAR from Maven Central the first time. On a machine without access to Maven Central, set `kaoto.lsp.serverJarPath` to a JAR you provide, or turn the server off with `kaoto.lsp.enabled`.

@@ -76,6 +76,7 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 	};
 	const runFile = () => CamelCommandAPI.run(path.join(folder, 'hello.camel.yaml'), folder);
 	const runFolder = () => CamelCommandAPI.runSourceDir(folder);
+	const onPlatform = (platform: NodeJS.Platform) => stub(process, 'platform', platform);
 
 	suiteSetup(async () => {
 		restoreCatalogServiceInstance = preserveKaotoCatalogServiceInstance();
@@ -293,6 +294,7 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 		let executorConfig: ExecutorConfig;
 
 		setup(() => {
+			onPlatform('linux'); // where --dev is always kept
 			executorConfig = jbang;
 			commands = recordCommands(() => executorConfig);
 		});
@@ -384,6 +386,105 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 
 			expect(withArgument('--skip-plugins', [])).to.deep.equal([true, true]);
 		});
+	});
+
+	suite('--dev argument of camel run', () => {
+		let commands: { command: string; args: string[] }[];
+		let warnings: string[];
+
+		setup(() => {
+			warnings = [];
+			stub(KaotoOutputChannel, 'logWarning', (message: string) => warnings.push(message));
+		});
+
+		/** Whether Run and Run: Folder pass the --dev argument, after checking that the other run arguments are still there */
+		const isDevPassed = async (
+			platform: NodeJS.Platform,
+			selected: CatalogLibraryEntry,
+			executorConfig: ExecutorConfig,
+			{ dev = '--dev', extraArguments = [] }: { dev?: string; extraArguments?: string[] } = {},
+		) => {
+			const kept = ['--logging-level=info', '--skip-plugins', ...extraArguments];
+			onPlatform(platform);
+			commands = recordCommands(() => executorConfig);
+			select(selected, {
+				...executor(executorConfig.type),
+				[KAOTO_EXECUTOR_RUN_ARGUMENTS_SETTING_ID]: [dev, ...kept],
+				[KAOTO_EXECUTOR_RUN_SOURCE_DIR_ARGUMENTS_SETTING_ID]: [dev, ...kept],
+			});
+			await runFile();
+			await runFolder();
+			expect(commands.map(({ command }) => command)).to.deep.equal(['run', 'run']);
+			return commands.map(({ args }) => {
+				expect(args).to.include.members(kept);
+				return args.includes(dev);
+			});
+		};
+
+		for (const [runtime, catalogVersion, launcherVersion] of [
+			['Spring Boot', '4.23.0', '4.23.0'],
+			['Spring Boot', '4.22.1.redhat-00020', '4.22.1.redhat-00021'],
+			['Quarkus', '3.40.0', '4.22.1'],
+			['Quarkus', '3.40.0.redhat-00003', '4.22.1.redhat-00021'],
+		]) {
+			test(`is left out on Windows, and the reason logged, for Camel ${runtime} ${catalogVersion} on its Camel Launcher`, async () => {
+				expect(await isDevPassed('win32', catalog(runtime, catalogVersion), launcher(launcherVersion))).to.deep.equal([false, false]);
+				expect(warnings).to.have.lengthOf(2);
+				expect(warnings[0]).to.include(`Camel ${launcherVersion}`).and.to.include('CAMEL-28391');
+			});
+		}
+
+		test('is left out from Camel 4.21 on, the first version without the copy of the files', async () => {
+			expect(await isDevPassed('win32', catalog('Spring Boot', '4.18.5'), launcher('4.20.0'))).to.deep.equal([true, true]);
+			expect(warnings).to.be.empty;
+			expect(await isDevPassed('win32', catalog('Spring Boot', '4.18.5'), launcher('4.21.0'))).to.deep.equal([false, false]);
+		});
+
+		test('goes by the Camel CLI of JBang, not by the Camel version of the catalog', async () => {
+			expect(await isDevPassed('win32', { ...catalog('Quarkus', '3.33.3'), cliVersion: '4.22.2' }, jbang)).to.deep.equal([false, false]);
+			expect(await isDevPassed('win32', { ...catalog('Spring Boot', '4.23.0'), cliVersion: '4.18.2' }, jbang)).to.deep.equal([true, true]);
+		});
+
+		test('goes by the Camel CLI of JBang also when the user selects the runtime and the Camel version', async () => {
+			const main = { ...catalog('Main', '4.22.2'), cliVersion: '4.18.2' };
+			const extraArguments = ['--runtime=quarkus', '--camel-version=4.23.0'];
+			expect(await isDevPassed('win32', main, jbang, { extraArguments })).to.deep.equal([true, true]);
+		});
+
+		for (const runtime of ['camel-quarkus', 'QUARKUS', 'camel-spring-boot', 'spring']) {
+			test(`is left out for --runtime=${runtime}, another name that the Camel CLI takes`, async () => {
+				const extraArguments = [`--runtime=${runtime}`];
+				expect(await isDevPassed('win32', catalog('Main', '4.23.0'), launcher('4.23.0'), { extraArguments })).to.deep.equal([false, false]);
+			});
+		}
+
+		test('is left out also when it has a value, as in --dev=true', async () => {
+			expect(await isDevPassed('win32', catalog('Spring Boot', '4.23.0'), launcher('4.23.0'), { dev: '--dev=true' })).to.deep.equal([false, false]);
+		});
+
+		test('goes by the --runtime of the user, not by the runtime of the catalog', async () => {
+			const main = catalog('Main', '4.23.0');
+			expect(await isDevPassed('win32', main, launcher('4.23.0'), { extraArguments: ['--runtime=quarkus'] })).to.deep.equal([false, false]);
+			const springBoot = catalog('Spring Boot', '4.23.0');
+			expect(await isDevPassed('win32', springBoot, launcher('4.23.0'), { extraArguments: ['--runtime=jbang'] })).to.deep.equal([true, true]);
+		});
+
+		test('is kept on Windows for Camel Main, which exports no project', async () => {
+			expect(await isDevPassed('win32', catalog('Main', '4.23.0'), launcher('4.23.0'))).to.deep.equal([true, true]);
+			expect(warnings).to.be.empty;
+		});
+
+		test('is kept when the version of the Camel CLI cannot be read', async () => {
+			expect(await isDevPassed('win32', catalog('Spring Boot', '4.23.0'), launcher('next'))).to.deep.equal([true, true]);
+		});
+
+		for (const platform of ['linux', 'darwin'] as const) {
+			test(`is kept on ${platform}`, async () => {
+				expect(await isDevPassed(platform, catalog('Spring Boot', '4.23.0'), launcher('4.23.0'))).to.deep.equal([true, true]);
+				expect(await isDevPassed(platform, catalog('Quarkus', '3.40.0'), launcher('4.22.1'))).to.deep.equal([true, true]);
+				expect(warnings).to.be.empty;
+			});
+		}
 	});
 
 	suite('Camel version argument', () => {

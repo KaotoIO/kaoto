@@ -55,6 +55,29 @@ function hasSkipPluginsOption(cliVersion: string): boolean | undefined {
 }
 
 /**
+ * The Camel CLIs whose `camel run --dev` fails on Windows for Spring Boot and Quarkus: since Camel 4.21 they link the
+ * exported project to the source files, and Windows does not permit that by default. Once Camel releases have the fix of
+ * CAMEL-28391, exclude them here.
+ */
+const CAMEL_VERSIONS_WITH_BROKEN_DEV_ON_WINDOWS = '>=4.21';
+
+/**
+ * Whether `--dev` of the Camel CLI of the given version fails on Windows for Spring Boot and Quarkus, or undefined for a
+ * version that cannot be read.
+ */
+function isDevBrokenOnWindows(cliVersion: string): boolean | undefined {
+	return versionSatisfies(cliVersion, CAMEL_VERSIONS_WITH_BROKEN_DEV_ON_WINDOWS);
+}
+
+/**
+ * Whether `camel run` with this `--runtime` runs Spring Boot or Quarkus. The Camel CLI ignores the case and also takes
+ * the names `camel-spring-boot`, `spring` and `camel-quarkus`.
+ */
+function isSpringBootOrQuarkus(runtime: string): boolean {
+	return /^(camel-)?(spring-boot|quarkus)$|^spring$/i.test(runtime);
+}
+
+/**
  * Helper class for processing Camel settings and arguments.
  * Catalog context is resolved once per instance via a cached promise.
  */
@@ -238,12 +261,19 @@ export class CamelSettingsHelper {
 	}
 
 	/**
+	 * The run arguments without the ones that would make the run fail.
+	 */
+	getSupportedRunArguments(executor: ExecutorConfig, userArgs: string[]): string[] {
+		return this.withSupportedDev(executor, this.withSupportedSkipPlugins(executor, userArgs));
+	}
+
+	/**
 	 * The run arguments without `--skip-plugins` when a Camel CLI that reads them is older than Camel 4.14 and so does not
 	 * have this option: JBang hands a run with `--camel-version` over to that version's Camel CLI with the same
 	 * arguments, so a Camel Main 4.10 catalog would fail with an unknown option. When a version cannot be read, the
 	 * arguments stay as they are.
 	 */
-	getSupportedRunArguments(executor: ExecutorConfig, userArgs: string[]): string[] {
+	private withSupportedSkipPlugins(executor: ExecutorConfig, userArgs: string[]): string[] {
 		if (!ArgumentConflictDetector.hasArgument(userArgs, 'skip-plugins')) {
 			return userArgs;
 		}
@@ -255,6 +285,30 @@ export class CamelSettingsHelper {
 
 		KaotoOutputChannel.logInfo(`Running without --skip-plugins: Camel ${unsupported} does not have this option (it was added in Camel 4.14).`);
 		return ArgumentConflictDetector.removeArguments(userArgs, ['skip-plugins']);
+	}
+
+	/**
+	 * The run arguments without `--dev` for a Spring Boot or Quarkus run on Windows whose Camel CLI fails with it. Camel
+	 * Main exports no project, so it keeps `--dev`. The Camel CLI that exports the project counts: the Camel Launcher, or
+	 * the one of JBang, which does not hand these runs over to the `--camel-version`. When its version cannot be read, the
+	 * arguments stay as they are.
+	 */
+	private withSupportedDev(executor: ExecutorConfig, userArgs: string[]): string[] {
+		if (process.platform !== 'win32' || !ArgumentConflictDetector.hasArgument(userArgs, 'dev')) {
+			return userArgs;
+		}
+
+		const runtime = ArgumentConflictDetector.getArgumentValue(userArgs, 'runtime') ?? this.getCatalogContextSync().runtime;
+		const cliVersion = executor.type === 'camel-launcher' ? executor.version : this.getCatalogContextSync().cliVersion;
+		if (!isSpringBootOrQuarkus(runtime) || !isDevBrokenOnWindows(cliVersion)) {
+			return userArgs;
+		}
+
+		KaotoOutputChannel.logWarning(
+			`Running without --dev: on Windows, Camel ${cliVersion} fails to run ${runtime} with it, because it needs symbolic links ` +
+				`(https://issues.apache.org/jira/browse/CAMEL-28391). Changes to the files are not reloaded: stop the integration and run it again to apply them.`,
+		);
+		return ArgumentConflictDetector.removeArguments(userArgs, ['dev']);
 	}
 
 	/**
