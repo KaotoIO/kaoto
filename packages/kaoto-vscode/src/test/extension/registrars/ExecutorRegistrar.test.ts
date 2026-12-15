@@ -1,0 +1,132 @@
+/**
+ * Copyright 2026 Red Hat, Inc. and/or its affiliates.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { assert } from 'chai';
+import childProcess from 'child_process';
+import { promisify } from 'util';
+import * as vscode from 'vscode';
+import { ExecutorRegistrar } from '../../../extension/registrars/ExecutorRegistrar';
+import { KaotoOutputChannel } from '../../../extension/KaotoOutputChannel';
+import { KaotoCatalogService } from '../../../services/KaotoCatalogService';
+
+suite('ExecutorRegistrar - checkCamelLauncherPlugins', () => {
+	const launcherJarPath = 'C:\\Users\\R&D %USERNAME% $HOME\\camel-launcher-4.18.5.jar';
+	const pluginGetCommand = ['java', '-jar', launcherJarPath, 'plugin', 'get'];
+	const pluginAddCommand = ['java', '-jar', launcherJarPath, 'plugin', 'add', 'kubernetes'];
+	const tableHeader = ' NAME        COMMAND     DEPENDENCY                                      DESCRIPTION                          ';
+	const kubernetesRow = ' kubernetes  kubernetes  org.apache.camel:camel-jbang-plugin-kubernetes  Run Camel applications on Kubernetes ';
+	const restores: (() => void)[] = [];
+
+	let executedCommands: string[][];
+	let warnings: string[];
+	let errorLogs: string[];
+	let runPluginGet: () => string;
+	let runPluginAdd: () => string;
+
+	function stub<T extends object, K extends keyof T>(target: T, key: K, value: unknown): void {
+		const original = target[key];
+		Object.defineProperty(target, key, { value, configurable: true, writable: true });
+		restores.push(() => Object.defineProperty(target, key, { value: original, configurable: true, writable: true }));
+	}
+
+	function failWith(message: string): () => string {
+		return () => {
+			throw new Error(message);
+		};
+	}
+
+	async function checkPlugins(): Promise<void> {
+		const registrar = new ExecutorRegistrar({} as vscode.ExtensionContext, undefined, {} as KaotoCatalogService);
+		await registrar.checkCamelLauncherPlugins(launcherJarPath);
+	}
+
+	setup(() => {
+		executedCommands = [];
+		warnings = [];
+		errorLogs = [];
+		runPluginGet = () => '';
+		runPluginAdd = () => '';
+
+		const execFile = {
+			[promisify.custom]: async (file: string, args: string[]) => {
+				executedCommands.push([file, ...args]);
+				return { stdout: args.includes('get') ? runPluginGet() : runPluginAdd(), stderr: '' };
+			},
+		};
+		stub(
+			childProcess,
+			'execFile',
+			Object.assign(() => {}, execFile),
+		);
+		stub(vscode.window, 'showWarningMessage', async (message: string) => {
+			warnings.push(message);
+		});
+		stub(KaotoOutputChannel, 'logError', (message: string) => {
+			errorLogs.push(message);
+		});
+	});
+
+	teardown(() => {
+		while (restores.length > 0) {
+			restores.pop()!();
+		}
+	});
+
+	test('Should add the kubernetes plugin when no plugin is registered', async () => {
+		await checkPlugins();
+
+		assert.deepEqual(executedCommands, [pluginGetCommand, pluginAddCommand]);
+		assert.isEmpty(warnings);
+	});
+
+	test('Should add the kubernetes plugin when only the row of another plugin mentions it', async () => {
+		runPluginGet = () =>
+			[tableHeader, ' deploy      deploy      com.example:kubernetes-deploy                   Deploy to kubernetes clusters', ''].join('\r\n');
+
+		await checkPlugins();
+
+		assert.deepEqual(executedCommands, [pluginGetCommand, pluginAddCommand]);
+	});
+
+	for (const lineBreak of ['\r\n', '\n']) {
+		test(`Should not add the kubernetes plugin when it is registered, with ${JSON.stringify(lineBreak)} line breaks`, async () => {
+			runPluginGet = () => ['Installed plugins:', '', tableHeader, kubernetesRow, ''].join(lineBreak);
+
+			await checkPlugins();
+
+			assert.deepEqual(executedCommands, [pluginGetCommand]);
+		});
+	}
+
+	test('Should add the kubernetes plugin when the check fails, as for JBang', async () => {
+		runPluginGet = failWith('check failed');
+
+		await checkPlugins();
+
+		assert.deepEqual(executedCommands, [pluginGetCommand, pluginAddCommand]);
+		assert.deepEqual(errorLogs, ['Failed to list the Camel Launcher plugins: check failed']);
+		assert.isEmpty(warnings);
+	});
+
+	test('Should warn and not throw when the plugin cannot be added', async () => {
+		runPluginAdd = failWith('add failed');
+
+		await checkPlugins();
+
+		const message = 'Failed to add Camel Launcher kubernetes plugin: add failed';
+		assert.deepEqual(errorLogs, [message]);
+		assert.deepEqual(warnings, [message]);
+	});
+});

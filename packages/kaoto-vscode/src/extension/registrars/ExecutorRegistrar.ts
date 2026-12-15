@@ -24,6 +24,7 @@ import {
 } from '../../constants';
 import { sendCommandTrackingEvent } from './TrackingEvent';
 import {
+	runFileWithStatusBar,
 	runJBangCommandWithStatusBar,
 	verifyJavaExists,
 	verifyJBangExists,
@@ -136,6 +137,35 @@ export class ExecutorRegistrar implements IRegistrar {
 					KaotoOutputChannel.logInfo(`Apache Camel JBang ${plugin} plugin was installed.`);
 				}
 			}
+		}
+	}
+
+	/**
+	 * Adds the kubernetes plugin when no launcher or JBang registered it for the user yet. Without it,
+	 * `kubernetes export --cluster-type=openshift` fails with an unknown option. The test plugin is not needed, as the
+	 * launchers that Kaoto uses for `camel test` run it without the plugin.
+	 */
+	public async checkCamelLauncherPlugins(launcherJarPath: string) {
+		const registeredPlugins = await runFileWithStatusBar('java', ['-jar', launcherJarPath, 'plugin', 'get'], 'Checking Camel Launcher plugins...');
+		if (!registeredPlugins.success) {
+			KaotoOutputChannel.logError(`Failed to list the Camel Launcher plugins: ${registeredPlugins.stderr}`);
+		}
+		// The name is the first column of the printed table
+		if (/^\s*kubernetes\s/m.test(registeredPlugins.stdout)) {
+			return;
+		}
+
+		const output = await runFileWithStatusBar(
+			'java',
+			['-jar', launcherJarPath, 'plugin', 'add', 'kubernetes'],
+			'Adding Camel Launcher kubernetes plugin...',
+		);
+		if (output.success) {
+			KaotoOutputChannel.logInfo('Camel Launcher kubernetes plugin was added.');
+		} else {
+			const errorMessage = `Failed to add Camel Launcher kubernetes plugin: ${output.stderr}`;
+			KaotoOutputChannel.logError(errorMessage);
+			vscode.window.showWarningMessage(errorMessage);
 		}
 	}
 }

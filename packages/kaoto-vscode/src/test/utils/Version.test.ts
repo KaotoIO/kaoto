@@ -15,7 +15,7 @@
  */
 import { assert, expect } from 'chai';
 import { MIN_CAMEL_VERSION_FOR_TEST } from '../../constants';
-import { getLauncherVersionAtLeast, versionSatisfies } from '../../utils/Version';
+import { getLauncherVersionAtLeast, isKubernetesPluginRegisteredByLauncher, versionSatisfies } from '../../utils/Version';
 
 suite('Version - versionSatisfies', () => {
 	test('compares a community version with the range', () => {
@@ -59,5 +59,29 @@ suite('Version - getLauncherVersionAtLeast', () => {
 
 	test('Should fall back to the minimum version when the version cannot be read', () => {
 		assert.equal(getLauncherVersionAtLeast('latest', MIN_CAMEL_VERSION_FOR_TEST), MIN_CAMEL_VERSION_FOR_TEST);
+	});
+});
+
+suite('Version - isKubernetesPluginRegisteredByLauncher', () => {
+	test('Should be true for community launchers from 4.22 on', () => {
+		for (const version of ['4.22.0', '4.22.1', '4.22.2', '4.23.0', '5.0.0']) {
+			assert.isTrue(isKubernetesPluginRegisteredByLauncher(version), version);
+		}
+	});
+
+	test('Should be false for community launchers before 4.22', () => {
+		for (const version of ['4.14.9', '4.18.5', '4.21.0']) {
+			assert.isFalse(isKubernetesPluginRegisteredByLauncher(version), version);
+		}
+	});
+
+	test('Should be false for Red Hat builds, also when their upstream version registers the plugin', () => {
+		for (const version of ['4.18.4.redhat-00008', '4.22.1.redhat-00021']) {
+			assert.isFalse(isKubernetesPluginRegisteredByLauncher(version), version);
+		}
+	});
+
+	test('Should be false for a version that cannot be read', () => {
+		assert.isFalse(isKubernetesPluginRegisteredByLauncher('latest'));
 	});
 });
