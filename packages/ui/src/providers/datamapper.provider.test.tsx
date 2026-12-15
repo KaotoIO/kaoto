@@ -1,3 +1,4 @@
+import type { DragEndEvent } from '@dnd-kit/core';
 import { render, renderHook, screen, waitFor } from '@testing-library/react';
 import { act, useContext, useEffect } from 'react';
 import type { Mock } from 'vitest';
@@ -14,18 +15,29 @@ import {
   IDocument,
   IField,
 } from '../models/datamapper/document';
-import { FieldItem, ForEachItem, MappingTree, ValueOfSelector, ValueSelector } from '../models/datamapper/mapping';
+import { DocumentTreeNode } from '../models/datamapper/document-tree-node';
+import {
+  CopyOfSelector,
+  FieldItem,
+  ForEachItem,
+  MappingTree,
+  ValueOfSelector,
+  ValueSelector,
+} from '../models/datamapper/mapping';
 import { CanvasView } from '../models/datamapper/view';
-import { TargetDocumentNodeData } from '../models/datamapper/visualization';
+import { DocumentNodeData, FieldNodeData, TargetDocumentNodeData } from '../models/datamapper/visualization';
 import { DocumentService } from '../services/document/document.service';
 import { JsonSchemaField } from '../services/document/json-schema/json-schema-document.model';
+import { XmlSchemaDocumentService } from '../services/document/xml-schema/xml-schema-document.service';
 import { MappingService } from '../services/mapping/mapping.service';
 import { MappingSerializerService } from '../services/mapping/mapping-serializer.service';
 import { MappingLinksService } from '../services/visualization/mapping-links.service';
 import { TreeUIService } from '../services/visualization/tree-ui.service';
+import { useDocumentTreeStore } from '../store/document-tree.store';
 import {
   getAccountJsonSchema,
   getAccountNameRequiredJsonSchema,
+  getAdtInXsd,
   getCartJsonSchema,
   getChoiceWithAbstractXsd,
   getFieldSubstitutionXsd,
@@ -36,6 +48,7 @@ import {
 } from '../stubs/datamapper/data-mapper';
 import { MappingLinksProvider } from './data-mapping-links.provider';
 import { DataMapperContext, DataMapperProvider } from './datamapper.provider';
+import { SourceTargetDnDHandler } from './dnd/SourceTargetDnDHandler';
 
 describe('DataMapperProvider', () => {
   it.each([
@@ -2504,6 +2517,107 @@ describe('DataMapperProvider', () => {
       expect(getLastTreeRenderIndex()).toBe(result.current.targetRenderIndex);
 
       createTreeSpy.mockRestore();
+    });
+  });
+  describe('target row expansion across a copy-of mapping', () => {
+    const panelWrapper = ({ children }: { children: React.ReactNode }) => (
+      <DataMapperProvider>
+        <MappingLinksProvider>
+          <TargetPanel />
+          {children}
+        </MappingLinksProvider>
+      </DataMapperProvider>
+    );
+
+    const findNamedField = (parent: IDocument | IField, name: string): IField => {
+      const field = parent.fields.find((child) => child.name === name);
+      if (!field) throw new Error(`No field named '${name}'`);
+      return field;
+    };
+
+    it('should keep a collapsed container collapsed when a copy-of is dropped on it and when the mapping is deleted', () => {
+      const { result } = renderHook(() => useDataMapper(), { wrapper: panelWrapper });
+      const sourceDoc = TestUtil.createAdtInDoc().document!;
+      const targetDefinition = new DocumentDefinition(
+        DocumentType.TARGET_BODY,
+        DocumentDefinitionType.XML_SCHEMA,
+        BODY_DOCUMENT_ID,
+        { 'ADT_IN.xsd': getAdtInXsd() },
+      );
+      const targetDoc = XmlSchemaDocumentService.createXmlSchemaDocument(targetDefinition).document!;
+      act(() => {
+        TestUtil.seedDocument(result.current.updateDocument, sourceDoc);
+        TestUtil.seedDocument(result.current.updateDocument, targetDoc);
+      });
+
+      // Pre-create the target HL7 field item, so MSH is the row that gets mapped
+      const hl7Item = MappingService.createFieldItem(result.current.mappingTree, findNamedField(targetDoc, 'HL7'));
+      act(() => {
+        result.current.refreshMappingTree({ structural: true });
+      });
+
+      const targetDocumentId = TargetDocumentNodeData.getId(targetDoc);
+      const isExpanded = (path: string) => useDocumentTreeStore.getState().isExpanded(targetDocumentId, path);
+      const tree = TreeUIService.getTree(targetDocumentId)!;
+      const findRowBy = (
+        node: DocumentTreeNode,
+        predicate: (row: DocumentTreeNode) => boolean,
+      ): DocumentTreeNode | undefined => {
+        if (predicate(node)) return node;
+        for (const child of node.children) {
+          const found = findRowBy(child, predicate);
+          if (found) return found;
+        }
+        return undefined;
+      };
+      const hl7Row = findRowBy(tree.root, (row) => row.nodeData.title === 'HL7')!;
+      const mshRow = hl7Row.children.find((row) => row.nodeData.title === 'MSH')!;
+      const mshPath = mshRow.path;
+
+      act(() => {
+        TreeUIService.toggleNode(targetDocumentId, mshPath);
+      });
+      expect(isExpanded(mshPath)).toBe(false);
+
+      // Drop the source MSH on the collapsed target MSH, as DataMapperDndProvider does on drag end
+      const sourceDocNode = new DocumentNodeData(sourceDoc);
+      const sourceHl7 = new FieldNodeData(sourceDocNode, findNamedField(sourceDoc, 'HL7'));
+      const sourceMsh = new FieldNodeData(sourceHl7, findNamedField(findNamedField(sourceDoc, 'HL7'), 'MSH'));
+      const dropEvent = {
+        active: { id: 'source-msh', data: { current: sourceMsh } },
+        over: { id: 'target-msh', data: { current: mshRow.nodeData } },
+      } as unknown as DragEndEvent;
+      let dropResult: ReturnType<SourceTargetDnDHandler['handleDragEnd']> | undefined;
+      act(() => {
+        dropResult = new SourceTargetDnDHandler().handleDragEnd(
+          dropEvent,
+          result.current.mappingTree,
+          result.current.refreshMappingTree,
+        );
+      });
+      expect(dropResult?.success).toBe(true);
+
+      const mappedMsh = hl7Item.children[0];
+      expect(mappedMsh).toBeInstanceOf(CopyOfSelector);
+      const mappedRow = findRowBy(
+        TreeUIService.getTree(targetDocumentId)!.root,
+        (row) => 'mapping' in row.nodeData && row.nodeData.mapping === mappedMsh,
+      );
+      expect(mappedRow).toBeDefined();
+      expect(mappedRow!.path).not.toBe(mshPath);
+      expect(isExpanded(mappedRow!.path)).toBe(false);
+
+      // Deleting the mapping brings the row back to its original path, still collapsed
+      act(() => {
+        MappingService.deleteMappingItem(mappedMsh);
+        result.current.refreshMappingTree({ structural: true });
+      });
+      const restoredMshRow = findRowBy(
+        TreeUIService.getTree(targetDocumentId)!.root,
+        (row) => row.nodeData.title === 'MSH' && (row.nodeData as { mapping?: unknown }).mapping === undefined,
+      );
+      expect(restoredMshRow).toBeDefined();
+      expect(isExpanded(restoredMshRow!.path)).toBe(false);
     });
   });
 });
