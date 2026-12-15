@@ -4,12 +4,14 @@ import { CamelLauncherDownloader } from '../services/CamelLauncherDownloader';
 import { KaotoCatalogService } from '../services/KaotoCatalogService';
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
 import { DEFAULT_CAMEL_VERSION_FALLBACK, KAOTO_EXECUTOR_TYPE_SETTING_ID } from '../constants';
+import { isKubernetesPluginRegisteredByLauncher } from '../utils/Version';
 
 export interface IExecutorHandler {
 	checkJbangOnPath(): Promise<boolean>;
 	checkJavaOnPath(): Promise<boolean>;
 	checkJBangTrustedSources(): Promise<void>;
 	checkCamelJBangPlugins(): Promise<void>;
+	checkCamelLauncherPlugins(launcherJarPath: string): Promise<void>;
 	setExecutorAvailable(available: boolean): Promise<void>;
 }
 
@@ -86,6 +88,10 @@ export async function ensureExecutorAvailable(
 			const statusBarMessage = vscode.window.setStatusBarMessage(`Kaoto: Preparing Camel Launcher ${version}...`);
 			try {
 				const launcherPath = await downloader.ensureLauncher(version);
+				// Limited to Windows, the only system where the missing plugin was seen: the check starts the launcher
+				if (process.platform === 'win32' && !isKubernetesPluginRegisteredByLauncher(version)) {
+					await contextHandler.checkCamelLauncherPlugins(launcherPath);
+				}
 				KaotoOutputChannel.logInfo(`Camel Launcher ${version} ready at: ${launcherPath}`);
 				await publishResult(true, () => vscode.window.setStatusBarMessage('$(check) Kaoto: Camel Launcher ready', 3000));
 			} finally {

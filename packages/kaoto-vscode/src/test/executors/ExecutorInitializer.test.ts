@@ -24,7 +24,6 @@ function createDeferred<T>(): Deferred<T> {
 }
 
 suite('ExecutorInitializer - ensureExecutorAvailable', () => {
-	const launcherVersion = '4.18.0';
 	const readyMessage = '$(check) Kaoto: Camel Launcher ready';
 	const javaNotFoundMessage = '$(warning) Kaoto: Java not found';
 	const ignoredResultLog = /newer executor initialization/;
@@ -32,6 +31,7 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 
 	let context: vscode.ExtensionContext;
 	let executorType: string;
+	let launcherVersion: string;
 	let publishedAvailability: boolean[];
 	let statusBarMessages: string[];
 	let warnings: string[];
@@ -51,6 +51,7 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 			checkJavaOnPath: async () => true,
 			checkJBangTrustedSources: async () => {},
 			checkCamelJBangPlugins: async () => {},
+			checkCamelLauncherPlugins: async () => {},
 			setExecutorAvailable: async (available) => {
 				publishedAvailability.push(available);
 			},
@@ -69,6 +70,7 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 	setup(() => {
 		context = { globalStorageUri: vscode.Uri.file(getTestWorkspaceFolder()) } as vscode.ExtensionContext;
 		executorType = 'jbang';
+		launcherVersion = '4.18.0';
 		publishedAvailability = [];
 		statusBarMessages = [];
 		warnings = [];
@@ -193,5 +195,82 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 		assert.deepEqual(publishedAvailability, availabilityOfNewer);
 		assert.notInclude(statusBarMessages, javaNotFoundMessage);
 		assert.isTrue(infoLogs.some((message) => ignoredResultLog.test(message)));
+	});
+
+	for (const { platform, version, isChecked } of [
+		{ platform: 'win32', version: '4.18.5', isChecked: true },
+		{ platform: 'win32', version: '4.22.1.redhat-00021', isChecked: true },
+		{ platform: 'win32', version: '4.23.0', isChecked: false },
+		{ platform: 'linux', version: '4.18.5', isChecked: false },
+		{ platform: 'darwin', version: '4.18.5', isChecked: false },
+	]) {
+		test(`Should ${isChecked ? '' : 'not '}check the plugins of Camel Launcher ${version} on ${platform}`, async () => {
+			stub(process, 'platform', platform);
+			executorType = 'camel-launcher';
+			launcherVersion = version;
+			launcherDownload.resolve('camel-launcher.jar');
+			const checkedLaunchers: string[] = [];
+
+			await ensureExecutorAvailable(
+				context,
+				createExecutorHandler({
+					checkCamelLauncherPlugins: async (launcherJarPath) => {
+						// The plugins are checked before the commands of the executor can run
+						assert.deepEqual(publishedAvailability, [false]);
+						checkedLaunchers.push(launcherJarPath);
+					},
+				}),
+			);
+
+			assert.deepEqual(checkedLaunchers, isChecked ? ['camel-launcher.jar'] : []);
+			assert.deepEqual(publishedAvailability, [false, true]);
+		});
+	}
+
+	test('Should check the plugins again when a later selection needs another Camel Launcher', async () => {
+		stub(process, 'platform', 'win32');
+		executorType = 'camel-launcher';
+		launcherDownload.resolve('camel-launcher.jar');
+		const checkedVersions: string[] = [];
+		const handler = createExecutorHandler({
+			checkCamelLauncherPlugins: async () => {
+				checkedVersions.push(launcherVersion);
+			},
+		});
+
+		for (const version of ['4.23.0', '4.18.5', '4.22.1.redhat-00021']) {
+			launcherVersion = version;
+			await ensureExecutorAvailable(context, handler, true);
+		}
+
+		assert.deepEqual(checkedVersions, ['4.18.5', '4.22.1.redhat-00021']);
+	});
+
+	test('Should ignore a Camel Launcher whose plugin check ends after a newer JBang initialization', async () => {
+		stub(process, 'platform', 'win32');
+		const pluginCheckStarted = createDeferred<void>();
+		const pluginCheck = createDeferred<void>();
+		executorType = 'camel-launcher';
+		launcherDownload.resolve('camel-launcher.jar');
+		const initialization = ensureExecutorAvailable(
+			context,
+			createExecutorHandler({
+				checkCamelLauncherPlugins: () => {
+					pluginCheckStarted.resolve();
+					return pluginCheck.promise;
+				},
+			}),
+		);
+		await pluginCheckStarted.promise;
+		executorType = 'jbang';
+		await ensureExecutorAvailable(context, createExecutorHandler());
+		const availabilityOfNewer = [...publishedAvailability];
+
+		pluginCheck.resolve();
+		await initialization;
+
+		assert.isFalse(availabilityOfNewer.at(-1));
+		assert.deepEqual(publishedAvailability, availabilityOfNewer);
+		assert.notInclude(statusBarMessages, readyMessage);
 	});
 });
