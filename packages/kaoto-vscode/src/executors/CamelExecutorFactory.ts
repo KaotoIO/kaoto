@@ -4,10 +4,11 @@ import { JBangExecutor } from './JBangExecutor';
 import { CamelLauncherExecutor } from './CamelLauncherExecutor';
 import { CamelLauncherDownloader } from '../services/CamelLauncherDownloader';
 import { AnyExecutorConfig, CamelLauncherExecutorConfig } from './types/ExecutorConfig';
-import { ExecutorType } from './types/ExecutorTypes';
+import { CamelCommand, ExecutorType } from './types/ExecutorTypes';
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
 import { KaotoCatalogService } from '../services/KaotoCatalogService';
-import { DEFAULT_CAMEL_VERSION_FALLBACK, KAOTO_EXECUTOR_TYPE_SETTING_ID } from '../constants';
+import { DEFAULT_CAMEL_VERSION_FALLBACK, KAOTO_EXECUTOR_TYPE_SETTING_ID, MIN_CAMEL_VERSION_FOR_TEST } from '../constants';
+import { getLauncherVersionAtLeast } from '../utils/Version';
 
 /**
  * Factory for creating executor instances
@@ -30,8 +31,8 @@ export class CamelExecutorFactory {
 	/**
 	 * Create executor based on configuration
 	 */
-	static async createExecutor(): Promise<ICamelExecutor> {
-		const config = await this.loadConfiguration();
+	static async createExecutor(command?: CamelCommand): Promise<ICamelExecutor> {
+		const config = await this.loadConfiguration(command);
 
 		// Reset cache if configuration changed
 		if (this.hasConfigChanged(config)) {
@@ -56,27 +57,29 @@ export class CamelExecutorFactory {
 	 * Load configuration from VS Code settings
 	 * Version is determined from catalog selection
 	 */
-	private static async loadConfiguration(): Promise<AnyExecutorConfig> {
+	private static async loadConfiguration(command?: CamelCommand): Promise<AnyExecutorConfig> {
 		const vscodeConfig = vscode.workspace.getConfiguration();
 		const executorType = vscodeConfig.get<ExecutorType>(KAOTO_EXECUTOR_TYPE_SETTING_ID, 'jbang');
 
 		// Get version from catalog service - use selected catalog, not default
 		const catalogService = KaotoCatalogService.getInstance();
 		const catalog = await catalogService.getSelectedIntegrationCatalog();
-		const version = catalogService.getCamelVersionForCLI(catalog, executorType) || DEFAULT_CAMEL_VERSION_FALLBACK;
+		const rawVersion = catalogService.getCamelVersionForCLI(catalog, executorType) || DEFAULT_CAMEL_VERSION_FALLBACK;
 
 		switch (executorType) {
 			case 'jbang':
 				return {
 					type: 'jbang',
-					version: version,
+					version: rawVersion,
 				};
 
-			case 'camel-launcher':
+			case 'camel-launcher': {
+				const version = command === 'test' ? getLauncherVersionAtLeast(rawVersion, MIN_CAMEL_VERSION_FOR_TEST) : rawVersion;
 				return {
 					type: 'camel-launcher',
 					version: version,
 				};
+			}
 
 			default:
 				throw new Error(`Unknown executor type: ${executorType}`);
