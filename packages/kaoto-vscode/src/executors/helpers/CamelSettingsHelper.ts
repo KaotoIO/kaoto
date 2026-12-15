@@ -1,6 +1,6 @@
 import { workspace, window, Uri, RelativePattern } from 'vscode';
 import { dirname } from 'path'; // NOSONAR
-import { satisfies, validate } from 'compare-versions';
+import { satisfies } from 'compare-versions';
 import { KaotoOutputChannel } from '../../extension/KaotoOutputChannel';
 import { ArgumentConflict, ArgumentConflictDetector } from '../../utils/ArgumentConflictDetector';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
@@ -18,7 +18,7 @@ import {
 	DEFAULT_CAMEL_VERSION_FALLBACK,
 } from '../../constants';
 import { resolvePaths } from '../../utils/Path';
-import { isRedHatBuild, normalizeVersionForSemver } from '../../utils/Version';
+import { isRedHatBuild, normalizeVersionForSemver, versionSatisfies } from '../../utils/Version';
 
 export interface ProcessedArguments {
 	args: string[];
@@ -39,11 +39,11 @@ interface CatalogContext {
  * before, or undefined for a version that cannot be read.
  */
 function getInProcessRuntime(cliVersion: string): string | undefined {
-	const version = normalizeVersionForSemver(cliVersion);
-	if (!validate(version)) {
+	const isJBangRuntime = versionSatisfies(cliVersion, '>=4.23');
+	if (isJBangRuntime === undefined) {
 		return undefined;
 	}
-	return satisfies(version, '>=4.23') ? 'jbang' : RuntimeType.MAIN;
+	return isJBangRuntime ? 'jbang' : RuntimeType.MAIN;
 }
 
 /**
@@ -51,11 +51,7 @@ function getInProcessRuntime(cliVersion: string): string | undefined {
  * undefined for a version that cannot be read.
  */
 function hasSkipPluginsOption(cliVersion: string): boolean | undefined {
-	const version = normalizeVersionForSemver(cliVersion);
-	if (!validate(version)) {
-		return undefined;
-	}
-	return satisfies(version, '>=4.14');
+	return versionSatisfies(cliVersion, '>=4.14');
 }
 
 /**
