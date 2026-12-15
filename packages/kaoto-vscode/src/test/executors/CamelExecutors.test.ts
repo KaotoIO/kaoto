@@ -7,8 +7,35 @@ import * as fs from 'fs';
 import * as os from 'os';
 import { initializeKaotoCatalogService } from '../utils/TestSetup';
 import { SPRING_BOOT_CATALOGS } from '../utils/SpringBootCatalogs';
+import { getRuntimeSystemProperties } from '../../executors/helpers/RuntimeSystemProperties';
+import { COMMUNITY_QUARKUS_CATALOG, RED_HAT_QUARKUS_CATALOG, RED_HAT_QUARKUS_SYSTEM_PROPERTIES } from '../utils/QuarkusCatalogs';
+import { ShellQuotedString } from 'vscode';
 
 suite('Executor Implementation Tests', () => {
+	suite('Runtime system properties', () => {
+		let catalogService: KaotoCatalogService;
+
+		suiteSetup(async () => {
+			catalogService = await initializeKaotoCatalogService();
+		});
+
+		test('Should pass the Red Hat Quarkus platform and registry of a Red Hat Quarkus catalog', () => {
+			const properties = getRuntimeSystemProperties(catalogService, RED_HAT_QUARKUS_CATALOG).map((property) => property.value);
+
+			assert.deepEqual(properties, RED_HAT_QUARKUS_SYSTEM_PROPERTIES);
+		});
+
+		test('Should pass only the Quarkus platform version of a community Quarkus catalog', () => {
+			const properties = getRuntimeSystemProperties(catalogService, COMMUNITY_QUARKUS_CATALOG).map((property) => property.value);
+
+			assert.deepEqual(properties, ['-Dcamel.jbang.quarkusVersion=3.33.4']);
+		});
+
+		test('Should pass nothing without a catalog', () => {
+			assert.deepEqual(getRuntimeSystemProperties(catalogService, undefined), []);
+		});
+	});
+
 	suite('JBangExecutor Tests', () => {
 		let executor: JBangExecutor;
 
@@ -56,7 +83,7 @@ suite('Executor Implementation Tests', () => {
 
 			for (const { name, catalog, camelSpringBootVersion } of SPRING_BOOT_CATALOGS) {
 				test(`Should pass the Camel Spring Boot version of ${name}`, () => {
-					const properties = executor['getRuntimeSystemProperties'](catalogService, catalog).map((property) => property.value);
+					const properties = getRuntimeSystemProperties(catalogService, catalog).map((property) => property.value);
 
 					assert.deepEqual(properties, [
 						`-Dcamel.jbang.camelSpringBootVersion=${camelSpringBootVersion}`,
@@ -188,6 +215,46 @@ suite('Executor Implementation Tests', () => {
 
 			// Should not be available
 			assert.isFalse(isAvailable);
+		});
+
+		suite('Runtime system properties', () => {
+			let catalogService: KaotoCatalogService;
+			let getSelectedIntegrationCatalog: KaotoCatalogService['getSelectedIntegrationCatalog'];
+
+			suiteSetup(async () => {
+				catalogService = await initializeKaotoCatalogService();
+				getSelectedIntegrationCatalog = catalogService.getSelectedIntegrationCatalog;
+			});
+
+			teardown(() => {
+				catalogService.getSelectedIntegrationCatalog = getSelectedIntegrationCatalog;
+			});
+
+			const argValues = (args: (string | ShellQuotedString)[] | undefined) => (args ?? []).map((arg) => (typeof arg === 'string' ? arg : arg.value));
+
+			test('Should pass the Quarkus platform of a Red Hat Quarkus catalog to java before -jar', async () => {
+				catalogService.getSelectedIntegrationCatalog = async () => RED_HAT_QUARKUS_CATALOG;
+
+				const result = await executor.execute('run', ['/path/to/file.yaml'], { cwd: '/workspace' });
+
+				const args = argValues(result.execution.args);
+				assert.deepEqual(args.slice(0, RED_HAT_QUARKUS_SYSTEM_PROPERTIES.length + 2), [...RED_HAT_QUARKUS_SYSTEM_PROPERTIES, '-jar', testLauncherPath]);
+			});
+
+			test('Should pass the Spring Boot versions of a Spring Boot catalog to java before -jar', async () => {
+				const { catalog, camelSpringBootVersion } = SPRING_BOOT_CATALOGS[0];
+				catalogService.getSelectedIntegrationCatalog = async () => catalog;
+
+				const result = await executor.execute('export', ['--runtime=spring-boot'], { cwd: '/workspace' });
+
+				const args = argValues(result.execution.args);
+				assert.deepEqual(args.slice(0, 4), [
+					`-Dcamel.jbang.camelSpringBootVersion=${camelSpringBootVersion}`,
+					`-Dcamel.jbang.springBootVersion=${catalog.frameworkVersion}`,
+					'-jar',
+					testLauncherPath,
+				]);
+			});
 		});
 
 		test('Should execute run command', async () => {
