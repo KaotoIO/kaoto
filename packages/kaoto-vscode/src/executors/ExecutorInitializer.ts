@@ -71,7 +71,6 @@ export async function ensureExecutorAvailable(
 			const version = catalogService.getCamelVersionForCLI(catalog, 'camel-launcher') || DEFAULT_CAMEL_VERSION_FALLBACK;
 			const downloader = new CamelLauncherDownloader(context);
 
-			KaotoOutputChannel.logInfo(`Downloading Camel Launcher ${version}...`);
 			const statusBarMessage = vscode.window.setStatusBarMessage(`Kaoto: Preparing Camel Launcher ${version}...`);
 			try {
 				const launcherPath = await downloader.ensureLauncher(version);
