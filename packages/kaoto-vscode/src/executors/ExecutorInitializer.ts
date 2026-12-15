@@ -128,8 +128,8 @@ async function setUpCamelLauncher(context: vscode.ExtensionContext, contextHandl
 	const statusBarMessage = vscode.window.setStatusBarMessage(`Kaoto: Preparing Camel Launcher ${version}...`);
 	try {
 		const launcherPath = await downloader.ensureLauncher(version);
-		// Limited to Windows, the only system where the missing plugin was seen: the check starts the launcher
-		if (process.platform === 'win32' && !isKubernetesPluginRegisteredByLauncher(version)) {
+		// Skipped when it is not needed, because the check starts the launcher
+		if (!isKubernetesPluginRegisteredByLauncher(version)) {
 			await runPluginUpdateInTurn(() => contextHandler.checkCamelLauncherPlugins(launcherPath));
 		}
 		KaotoOutputChannel.logInfo(`Camel Launcher ${version} ready at: ${launcherPath}`);
