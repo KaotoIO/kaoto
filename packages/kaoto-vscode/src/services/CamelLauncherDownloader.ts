@@ -22,6 +22,8 @@ export class LauncherNotFoundError extends Error {
 export class CamelLauncherDownloader {
 	private static readonly MAVEN_CENTRAL_BASE = 'https://repo1.maven.org/maven2/org/apache/camel/camel-launcher';
 	private static readonly REDHAT_MAVEN_BASE = 'https://maven.repository.redhat.com/ga/org/apache/camel/camel-launcher';
+	/** Downloads that are running, by JAR path, shared by all instances */
+	private static readonly downloadsInProgress = new Map<string, Promise<void>>();
 	private readonly storageDir: string;
 
 	constructor(
@@ -53,10 +55,27 @@ export class CamelLauncherDownloader {
 			return jarPath;
 		}
 
-		// Download JAR
-		KaotoOutputChannel.logInfo(`Downloading Camel Launcher ${version}...`);
-		await this.downloadLauncher(version, launcherDir);
+		await this.downloadOnce(version, launcherDir, jarPath);
 		return jarPath;
+	}
+
+	/**
+	 * Start the download of the JAR, or join the one that is running for the same path,
+	 * also when another downloader instance started it. The entry is dropped when the
+	 * download ends, so that the next call tries again after a failure.
+	 */
+	private downloadOnce(version: string, launcherDir: string, jarPath: string): Promise<void> {
+		const runningDownload = CamelLauncherDownloader.downloadsInProgress.get(jarPath);
+		if (runningDownload) {
+			return runningDownload;
+		}
+
+		KaotoOutputChannel.logInfo(`Downloading Camel Launcher ${version}...`);
+		const download = this.downloadLauncher(version, launcherDir).finally(() => {
+			CamelLauncherDownloader.downloadsInProgress.delete(jarPath);
+		});
+		CamelLauncherDownloader.downloadsInProgress.set(jarPath, download);
+		return download;
 	}
 
 	/**

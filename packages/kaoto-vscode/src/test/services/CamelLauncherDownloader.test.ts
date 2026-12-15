@@ -6,6 +6,29 @@ import { CamelLauncherDownloader, LauncherNotFoundError } from '../../services/C
 import { FileDownload, HttpStatusError } from '../../utils/Download';
 import { isRedHatBuild } from '../../utils/Version';
 
+/**
+ * A download that is still running until `finishDownload` is called. `downloadStarted` resolves once the
+ * download has begun, so that a test can make a second call while the first one is downloading.
+ */
+function createPausedDownload() {
+	const requestedUrls: string[] = [];
+	let markStarted!: () => void;
+	const downloadStarted = new Promise<void>((resolve) => {
+		markStarted = resolve;
+	});
+	let finishDownload!: () => void;
+	const downloadFinished = new Promise<void>((resolve) => {
+		finishDownload = resolve;
+	});
+	const download: FileDownload = async (url, targetPath) => {
+		requestedUrls.push(url);
+		markStarted();
+		await downloadFinished;
+		await fs.promises.writeFile(targetPath, 'downloaded jar content');
+	};
+	return { download, requestedUrls, downloadStarted, finishDownload };
+}
+
 suite('CamelLauncherDownloader Tests', () => {
 	let downloader: CamelLauncherDownloader;
 	let testStoragePath: string;
@@ -144,6 +167,58 @@ suite('CamelLauncherDownloader Tests', () => {
 			assert.include((error as Error).message, 'No data for 60 seconds');
 		}
 		assert.isEmpty(fs.readdirSync(path.join(testStoragePath, `camel-launcher-${version}`)));
+	});
+
+	test('Should join the running download for a call on the same downloader', async () => {
+		const version = '4.18.0';
+		const { download, requestedUrls, downloadStarted, finishDownload } = createPausedDownload();
+		const sharedDownloader = new CamelLauncherDownloader(undefined, testStoragePath, download);
+
+		const firstCall = sharedDownloader.ensureLauncher(version);
+		await downloadStarted;
+		const secondCall = sharedDownloader.ensureLauncher(version);
+		finishDownload();
+		const results = await Promise.all([firstCall, secondCall]);
+
+		assert.lengthOf(requestedUrls, 1);
+		assert.equal(results[0], results[1]);
+	});
+
+	test('Should join the running download for a call on another downloader with the same storage', async () => {
+		const version = '4.18.0';
+		const { download, requestedUrls, downloadStarted, finishDownload } = createPausedDownload();
+
+		const firstCall = new CamelLauncherDownloader(undefined, testStoragePath, download).ensureLauncher(version);
+		await downloadStarted;
+		const secondCall = new CamelLauncherDownloader(undefined, testStoragePath, download).ensureLauncher(version);
+		finishDownload();
+		await Promise.all([firstCall, secondCall]);
+
+		assert.lengthOf(requestedUrls, 1);
+	});
+
+	test('Should download again after a failed download', async () => {
+		const version = '4.18.0';
+		let attempts = 0;
+		const failingOnceDownload: FileDownload = async (_url, targetPath) => {
+			attempts++;
+			if (attempts === 1) {
+				throw new Error('Connection reset');
+			}
+			await fs.promises.writeFile(targetPath, 'downloaded jar content');
+		};
+		const retryingDownloader = new CamelLauncherDownloader(undefined, testStoragePath, failingOnceDownload);
+
+		try {
+			await retryingDownloader.ensureLauncher(version);
+			assert.fail('Should have thrown an error');
+		} catch (error) {
+			assert.include((error as Error).message, 'Connection reset');
+		}
+		const result = await retryingDownloader.ensureLauncher(version);
+
+		assert.equal(attempts, 2);
+		assert.equal(fs.readFileSync(result, 'utf8'), 'downloaded jar content');
 	});
 
 	test('Should return JAR path directly', async () => {
