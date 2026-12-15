@@ -57,7 +57,7 @@ export class CamelCommandAPI {
 	}
 
 	private static async executeSimple(command: CamelCommand, args: CommandArguments, cwd?: string): Promise<CommandResult> {
-		const executor = await CamelExecutorFactory.createExecutor();
+		const executor = await CamelExecutorFactory.createExecutor(command);
 		return await executor.execute(command, args, { cwd });
 	}
 
