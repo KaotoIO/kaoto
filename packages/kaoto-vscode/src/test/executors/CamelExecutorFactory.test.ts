@@ -43,6 +43,29 @@ suite('CamelExecutorFactory Tests', () => {
 		return downloadedVersions;
 	};
 
+	const installPausedMockDownloader = (pausedVersion: string) => {
+		const fakeJarPath = path.join(testStoragePath, 'camel-launcher-fake.jar');
+		fs.writeFileSync(fakeJarPath, 'fake jar content');
+		let markDownloadStarted!: () => void;
+		const downloadStarted = new Promise<void>((resolve) => {
+			markDownloadStarted = resolve;
+		});
+		let finishDownload!: () => void;
+		const downloadFinished = new Promise<void>((resolve) => {
+			finishDownload = resolve;
+		});
+		const mockDownloader = new CamelLauncherDownloader(undefined, testStoragePath);
+		mockDownloader.ensureLauncher = async (version: string) => {
+			if (version === pausedVersion) {
+				markDownloadStarted();
+				await downloadFinished;
+			}
+			return fakeJarPath;
+		};
+		(CamelExecutorFactory as any).downloader = mockDownloader;
+		return { downloadStarted, finishDownload };
+	};
+
 	suiteSetup(async () => {
 		restoreCatalogServiceInstance = preserveKaotoCatalogServiceInstance();
 		catalogService = await initializeKaotoCatalogService();
@@ -136,5 +159,65 @@ suite('CamelExecutorFactory Tests', () => {
 
 		assert.equal(testExecutor.getVersion(), '4.22.1.redhat-00021');
 		assert.deepEqual(downloadedVersions, ['4.22.1.redhat-00021']);
+	});
+
+	test('Should keep the executor of a newer request when an older test-command creation ends last', async () => {
+		await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
+		const redHatQuarkus = findCatalog('Camel Quarkus 3.33.0.redhat-00011');
+		stub(catalogService, 'getSelectedIntegrationCatalog', async () => redHatQuarkus);
+		const { downloadStarted, finishDownload } = installPausedMockDownloader(MIN_CAMEL_VERSION_FOR_TEST);
+
+		const pendingTestExecutor = CamelExecutorFactory.createExecutor('test');
+		try {
+			await downloadStarted;
+			const runExecutor = await CamelExecutorFactory.createExecutor();
+			assert.equal(runExecutor.getVersion(), '4.18.4.redhat-00008');
+		} finally {
+			finishDownload();
+		}
+		const testExecutor = await pendingTestExecutor;
+
+		const nextExecutor = await CamelExecutorFactory.createExecutor();
+
+		assert.instanceOf(testExecutor, CamelLauncherExecutor);
+		assert.equal(testExecutor.getVersion(), MIN_CAMEL_VERSION_FOR_TEST);
+		assert.equal(nextExecutor.getVersion(), '4.18.4.redhat-00008');
+	});
+
+	test('Should keep the executor of the new type when a launcher creation ends after a type switch', async () => {
+		await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
+		const redHatQuarkus = findCatalog('Camel Quarkus 3.33.0.redhat-00011');
+		stub(catalogService, 'getSelectedIntegrationCatalog', async () => redHatQuarkus);
+		const { downloadStarted, finishDownload } = installPausedMockDownloader('4.18.4.redhat-00008');
+
+		const pendingLauncherExecutor = CamelExecutorFactory.createExecutor();
+		try {
+			await downloadStarted;
+			await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'jbang', vscode.ConfigurationTarget.Global);
+			CamelExecutorFactory.resetExecutor();
+			const jbangExecutor = await CamelExecutorFactory.createExecutor();
+			assert.instanceOf(jbangExecutor, JBangExecutor);
+		} finally {
+			finishDownload();
+		}
+		const launcherExecutor = await pendingLauncherExecutor;
+
+		const nextExecutor = await CamelExecutorFactory.createExecutor();
+
+		assert.instanceOf(launcherExecutor, CamelLauncherExecutor);
+		assert.instanceOf(nextExecutor, JBangExecutor);
+	});
+
+	test('Should reuse the cached executor when nothing overlaps', async () => {
+		await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
+		const redHatQuarkus = findCatalog('Camel Quarkus 3.33.0.redhat-00011');
+		stub(catalogService, 'getSelectedIntegrationCatalog', async () => redHatQuarkus);
+		const downloadedVersions = installMockDownloader();
+
+		const firstExecutor = await CamelExecutorFactory.createExecutor();
+		const secondExecutor = await CamelExecutorFactory.createExecutor();
+
+		assert.strictEqual(secondExecutor, firstExecutor);
+		assert.deepEqual(downloadedVersions, ['4.18.4.redhat-00008']);
 	});
 });
