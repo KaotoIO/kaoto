@@ -18,6 +18,9 @@ export interface IExecutorHandler {
 /** Number of the latest ensureExecutorAvailable call, so that an older call knows that a newer one replaced it */
 let latestInitialization = 0;
 
+/** Shows the message and sets the availability, unless a newer initialization replaced the one that calls it */
+type PublishResult = (available: boolean, showMessage: () => void) => Promise<void>;
+
 /**
  * Ensure executor is available and configured.
  * Handles both JBang and Camel Launcher setup with status bar feedback.
@@ -33,7 +36,7 @@ export async function ensureExecutorAvailable(
 	forceReinitialize: boolean = false,
 ): Promise<void> {
 	const initialization = ++latestInitialization;
-	const publishResult = async (available: boolean, showMessage: () => void): Promise<void> => {
+	const publishResult: PublishResult = async (available, showMessage) => {
 		if (initialization !== latestInitialization) {
 			KaotoOutputChannel.logInfo(`A newer executor initialization replaced this one, its result (available: ${available}) is ignored`);
 			return;
@@ -54,49 +57,9 @@ export async function ensureExecutorAvailable(
 		const executorType = config.get<string>(KAOTO_EXECUTOR_TYPE_SETTING_ID, 'jbang');
 
 		if (executorType === 'jbang') {
-			KaotoOutputChannel.logInfo('Checking JBang availability...');
-
-			const resolvedJbang = await contextHandler.checkJbangOnPath();
-
-			if (!resolvedJbang) {
-				KaotoOutputChannel.logWarning('JBang not found on PATH');
-				await publishResult(false, () => vscode.window.setStatusBarMessage('$(warning) Kaoto: JBang not found', 5000));
-				return;
-			}
-
-			await contextHandler.checkJBangTrustedSources();
-			await contextHandler.checkCamelJBangPlugins();
-
-			KaotoOutputChannel.logInfo('JBang is ready');
-			await publishResult(true, () => vscode.window.setStatusBarMessage('$(check) Kaoto: JBang ready', 3000));
+			await setUpJBang(contextHandler, publishResult);
 		} else if (executorType === 'camel-launcher') {
-			KaotoOutputChannel.logInfo('Checking Java availability...');
-
-			const javaAvailable = await contextHandler.checkJavaOnPath();
-
-			if (!javaAvailable) {
-				KaotoOutputChannel.logWarning('Java not found on PATH');
-				await publishResult(false, () => vscode.window.setStatusBarMessage('$(warning) Kaoto: Java not found', 5000));
-				return;
-			}
-
-			const catalogService = KaotoCatalogService.getInstance();
-			const catalog = await catalogService.getSelectedIntegrationCatalog();
-			const version = catalogService.getCamelVersionForCLI(catalog, 'camel-launcher') || DEFAULT_CAMEL_VERSION_FALLBACK;
-			const downloader = new CamelLauncherDownloader(context);
-
-			const statusBarMessage = vscode.window.setStatusBarMessage(`Kaoto: Preparing Camel Launcher ${version}...`);
-			try {
-				const launcherPath = await downloader.ensureLauncher(version);
-				// Limited to Windows, the only system where the missing plugin was seen: the check starts the launcher
-				if (process.platform === 'win32' && !isKubernetesPluginRegisteredByLauncher(version)) {
-					await contextHandler.checkCamelLauncherPlugins(launcherPath);
-				}
-				KaotoOutputChannel.logInfo(`Camel Launcher ${version} ready at: ${launcherPath}`);
-				await publishResult(true, () => vscode.window.setStatusBarMessage('$(check) Kaoto: Camel Launcher ready', 3000));
-			} finally {
-				statusBarMessage.dispose();
-			}
+			await setUpCamelLauncher(context, contextHandler, publishResult);
 		}
 	} catch (error) {
 		const isLauncherNotFound = error instanceof Error && error.name === 'LauncherNotFoundError';
@@ -111,5 +74,53 @@ export async function ensureExecutorAvailable(
 				vscode.window.showWarningMessage(`Failed to setup executor: ${errorMessage}. It will be configured when first needed.`),
 			);
 		}
+	}
+}
+
+async function setUpJBang(contextHandler: IExecutorHandler, publishResult: PublishResult): Promise<void> {
+	KaotoOutputChannel.logInfo('Checking JBang availability...');
+
+	const resolvedJbang = await contextHandler.checkJbangOnPath();
+
+	if (!resolvedJbang) {
+		KaotoOutputChannel.logWarning('JBang not found on PATH');
+		await publishResult(false, () => vscode.window.setStatusBarMessage('$(warning) Kaoto: JBang not found', 5000));
+		return;
+	}
+
+	await contextHandler.checkJBangTrustedSources();
+	await contextHandler.checkCamelJBangPlugins();
+
+	KaotoOutputChannel.logInfo('JBang is ready');
+	await publishResult(true, () => vscode.window.setStatusBarMessage('$(check) Kaoto: JBang ready', 3000));
+}
+
+async function setUpCamelLauncher(context: vscode.ExtensionContext, contextHandler: IExecutorHandler, publishResult: PublishResult): Promise<void> {
+	KaotoOutputChannel.logInfo('Checking Java availability...');
+
+	const javaAvailable = await contextHandler.checkJavaOnPath();
+
+	if (!javaAvailable) {
+		KaotoOutputChannel.logWarning('Java not found on PATH');
+		await publishResult(false, () => vscode.window.setStatusBarMessage('$(warning) Kaoto: Java not found', 5000));
+		return;
+	}
+
+	const catalogService = KaotoCatalogService.getInstance();
+	const catalog = await catalogService.getSelectedIntegrationCatalog();
+	const version = catalogService.getCamelVersionForCLI(catalog, 'camel-launcher') || DEFAULT_CAMEL_VERSION_FALLBACK;
+	const downloader = new CamelLauncherDownloader(context);
+
+	const statusBarMessage = vscode.window.setStatusBarMessage(`Kaoto: Preparing Camel Launcher ${version}...`);
+	try {
+		const launcherPath = await downloader.ensureLauncher(version);
+		// Limited to Windows, the only system where the missing plugin was seen: the check starts the launcher
+		if (process.platform === 'win32' && !isKubernetesPluginRegisteredByLauncher(version)) {
+			await contextHandler.checkCamelLauncherPlugins(launcherPath);
+		}
+		KaotoOutputChannel.logInfo(`Camel Launcher ${version} ready at: ${launcherPath}`);
+		await publishResult(true, () => vscode.window.setStatusBarMessage('$(check) Kaoto: Camel Launcher ready', 3000));
+	} finally {
+		statusBarMessage.dispose();
 	}
 }
