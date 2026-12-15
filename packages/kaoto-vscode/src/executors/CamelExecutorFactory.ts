@@ -30,6 +30,8 @@ export class CamelExecutorFactory {
 
 	/**
 	 * Create executor based on configuration
+	 * When a newer call starts a creation or the cache is reset while this one is created, the executor is returned to
+	 * this caller but not cached.
 	 */
 	static async createExecutor(command?: CamelCommand): Promise<ICamelExecutor> {
 		const config = await this.loadConfiguration(command);
@@ -46,11 +48,20 @@ export class CamelExecutorFactory {
 
 		// Create new executor
 		this.currentConfig = config;
-		this.executorInstance = await this.createExecutorForType(config);
+		const executor = await this.createExecutorForType(config);
 
+		// Every call loads its own config object, so an equal type and version from a newer call still counts as newer
+		if (this.currentConfig !== config) {
+			KaotoOutputChannel.logInfo(
+				`Executor ${config.type} (version: ${config.version}) used for this command only: the executor cache changed while it was created`,
+			);
+			return executor;
+		}
+
+		this.executorInstance = executor;
 		KaotoOutputChannel.logInfo(`Executor initialized: ${config.type} (version: ${config.version})`);
 
-		return this.executorInstance;
+		return executor;
 	}
 
 	/**
