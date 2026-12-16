@@ -165,7 +165,8 @@ export class CamelCommandAPI {
 		const executor = await CamelExecutorFactory.createExecutor();
 		const settingsHelper = new CamelSettingsHelper();
 
-		const { args: userArgs, conflicts } = await settingsHelper.getExportArguments(cwd);
+		const { args: configuredArgs, conflicts } = await settingsHelper.getExportArguments(cwd);
+		const userArgs = settingsHelper.withSupportedCamelVersion(executor.getConfig(), configuredArgs);
 		const common = await this.resolveCommonSettings(settingsHelper, userArgs);
 
 		await settingsHelper.showConflictWarnings(conflicts);
@@ -253,7 +254,8 @@ export class CamelCommandAPI {
 		const executor = await CamelExecutorFactory.createExecutor();
 		const settingsHelper = new CamelSettingsHelper();
 
-		const { args: userArgs, conflicts } = await settingsHelper.getKubernetesRunArguments(cwd || '');
+		const { args: configuredArgs, conflicts } = await settingsHelper.getKubernetesRunArguments(cwd || '');
+		const userArgs = settingsHelper.withSupportedCamelVersion(executor.getConfig(), configuredArgs);
 		const runtimeArg = settingsHelper.getRuntimeArgument(userArgs);
 		const common = await this.resolveCommonSettings(settingsHelper, userArgs);
 

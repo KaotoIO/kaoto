@@ -8,10 +8,11 @@ import { CamelCommandAPI } from '../../executors/api/CamelCommandAPI';
 import { CamelExecutorFactory } from '../../executors/CamelExecutorFactory';
 import { CamelSettingsHelper } from '../../executors/helpers/CamelSettingsHelper';
 import { ExecutorConfig } from '../../executors/types/ExecutorConfig';
-import { CommandArguments, ExecutorType } from '../../executors/types/ExecutorTypes';
+import { CommandArguments, ExecutorType, RuntimeType } from '../../executors/types/ExecutorTypes';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
 import { KaotoOutputChannel } from '../../extension/KaotoOutputChannel';
 import {
+	KAOTO_EXECUTOR_EXPORT_ARGUMENTS_SETTING_ID,
 	KAOTO_EXECUTOR_KUBERNETES_RUN_ARGUMENTS_SETTING_ID,
 	KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_GLOBAL_SETTING_ID,
 	KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID,
@@ -485,6 +486,68 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 				expect(warnings).to.be.empty;
 			});
 		}
+	});
+
+	suite('--camel-version argument of the user', () => {
+		let warnings: string[];
+		let notifications: string[];
+
+		setup(() => {
+			warnings = [];
+			notifications = [];
+			stub(KaotoOutputChannel, 'logWarning', (message: string) => warnings.push(message));
+			stub(vscode.window, 'showInformationMessage', async (message: string) => notifications.push(message));
+		});
+
+		const integration = () => path.join(folder, 'hello.camel.yaml');
+		const exportProject = (kubernetes: boolean) =>
+			CamelCommandAPI.export(integration(), 'com.acme:hello:1.0', RuntimeType.MAIN, path.join(folder, 'project'), folder, kubernetes);
+
+		/** The arguments that the command executes, with these arguments in its setting */
+		const getExecutedArguments = async (setting: string, execute: () => Promise<unknown>, executorConfig: ExecutorConfig, userArgs: string[]) => {
+			const commands = recordCommands(() => executorConfig);
+			select(catalog('Main', '4.22.2'), { ...executor(executorConfig.type), [setting]: userArgs });
+			await execute();
+			expect(commands).to.have.lengthOf(1);
+			return commands[0].args;
+		};
+
+		for (const [command, setting, execute] of [
+			['Run', KAOTO_EXECUTOR_RUN_ARGUMENTS_SETTING_ID, () => runFile()],
+			['Run: Folder', KAOTO_EXECUTOR_RUN_SOURCE_DIR_ARGUMENTS_SETTING_ID, () => runFolder()],
+			['Export', KAOTO_EXECUTOR_EXPORT_ARGUMENTS_SETTING_ID, () => exportProject(false)],
+			['Export for Kubernetes', KAOTO_EXECUTOR_EXPORT_ARGUMENTS_SETTING_ID, () => exportProject(true)],
+			['Deploy', KAOTO_EXECUTOR_KUBERNETES_RUN_ARGUMENTS_SETTING_ID, () => CamelCommandAPI.kubernetesRun(integration(), folder)],
+		] as const) {
+			for (const camelVersion of [['--camel-version=4.22.1'], ['--camel-version', '4.22.1']]) {
+				const userArgs = ['--verbose', ...camelVersion, '--logging-level=info'];
+
+				test(`is left out of ${command} with the Camel Launcher, and the reason logged: ${camelVersion.join(' ')}`, async () => {
+					const args = await getExecutedArguments(setting, execute, launcher('4.22.2'), userArgs);
+
+					expect(args.filter((arg) => arg.includes('camel-version') || arg === '4.22.1')).to.deep.equal([]);
+					expect(args.join(' ')).to.include('--verbose --logging-level=info');
+					expect(warnings).to.have.lengthOf(1);
+					expect(warnings[0]).to.include('--camel-version').and.to.include('4.22.2').and.to.include('runtime catalog');
+					expect(notifications.join()).to.not.include('camel-version');
+				});
+
+				test(`is passed to ${command} with JBang: ${camelVersion.join(' ')}`, async () => {
+					const args = await getExecutedArguments(setting, execute, jbang, userArgs);
+
+					expect(args.join(' ')).to.include(userArgs.join(' '));
+					expect(args.filter((arg) => arg.startsWith('--camel-version'))).to.have.lengthOf(1);
+					expect(warnings).to.be.empty;
+				});
+			}
+		}
+
+		test('logs nothing with the Camel Launcher when the user does not pass it', async () => {
+			const args = await getExecutedArguments(KAOTO_EXECUTOR_RUN_ARGUMENTS_SETTING_ID, runFile, launcher('4.22.2'), ['--verbose']);
+
+			expect(args).to.include('--verbose');
+			expect(warnings).to.be.empty;
+		});
 	});
 
 	suite('Camel version argument', () => {

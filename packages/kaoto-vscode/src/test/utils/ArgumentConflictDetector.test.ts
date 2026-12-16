@@ -251,6 +251,30 @@ suite('ArgumentConflictDetector', () => {
 		});
 	});
 
+	suite('removeOptionWithValue', () => {
+		for (const [description, args, expected] of [
+			['an option with its value in the same element', ['--dev', '--camel-version=4.22.1', '--verbose'], ['--dev', '--verbose']],
+			['an option with its value in the next element', ['--dev', '--camel-version', '4.22.1', '*.xsl'], ['--dev', '*.xsl']],
+			['a quoted option', ['"--camel-version=4.22.1"', '--dev'], ['--dev']],
+			['every occurrence', ['--camel-version', '4.22.1', '--dev', '--camel-version=4.18.4'], ['--dev']],
+			['only the option when its value is missing', ['--camel-version', '--dev'], ['--dev']],
+			['an option without a value at the end', ['--dev', '--camel-version'], ['--dev']],
+		] as const) {
+			test(`should remove ${description}`, () => {
+				assert.deepEqual(ArgumentConflictDetector.removeOptionWithValue([...args], 'camel-version'), [...expected]);
+			});
+		}
+
+		test('should keep the element after --option=value', () => {
+			assert.deepEqual(ArgumentConflictDetector.removeOptionWithValue(['--camel-version=4.22.1', '*.xsl'], 'camel-version'), ['*.xsl']);
+		});
+
+		test('should keep other options, and a value that has the name of the option', () => {
+			const args = ['--camel-version-suffix=1', '--property', 'camel-version=4.22.1', '--build-property=camel-version=4.22.1'];
+			assert.deepEqual(ArgumentConflictDetector.removeOptionWithValue(args, 'camel-version'), args);
+		});
+	});
+
 	suite('extractPortValue', () => {
 		test('should extract port from --management-port argument', () => {
 			const args: string[] = ['--management-port=8080'];

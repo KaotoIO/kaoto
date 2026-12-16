@@ -152,7 +152,7 @@ The Infrastructure view no longer needs the `kaoto.infrastructure.enabled` setti
 
 > **Red Hat Maven repository:** `kaoto.executor.redHatMavenRepository.global` is now `kaoto.executor.redHatMavenRepositoryGlobal`, off by default. Setting the old name, to `true` or `false`, broke the runs of Red Hat catalogs, because VS Code read it as the value of `kaoto.executor.redHatMavenRepository`. Kaoto now ignores the old line and warns about it in the Kaoto output: remove it from your settings. Turn the new setting on only if your Camel CLI configuration sets `repos`, as Camel 4.14 and newer stop with `URI is not absolute` without it.
 
-> **Default executor:** the default of `kaoto.executor.type` changed from `jbang` to `camel-launcher`. If you set this setting yourself, your value stays as it is. To keep the previous behavior, set `kaoto.executor.type` to `jbang`.
+> **Default executor:** the default of `kaoto.executor.type` changed from `jbang` to `camel-launcher`. If you set this setting yourself, your value stays as it is. The Camel Launcher runs the Camel version of the selected runtime catalog, so Kaoto leaves `--camel-version` out of your arguments and logs it in the Kaoto output. To keep the previous behavior, set `kaoto.executor.type` to `jbang`.
 
 > **`.yml` files:** Kaoto now opens Camel routes, Kamelets and Pipes only from `.yaml` files, because Camel does not load `.yml` route files. Rename `*.camel.yml`, `*.kamelet.yml` and `*.pipe.yml` files to `.yaml`.
 

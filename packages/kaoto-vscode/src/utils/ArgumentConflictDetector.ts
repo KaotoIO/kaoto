@@ -209,6 +209,22 @@ export class ArgumentConflictDetector {
 	}
 
 	/**
+	 * Remove an option that takes a value, in both formats: --option=value and --option value. Use removeArguments for
+	 * flags, where the next element is not a value but another argument.
+	 *
+	 * @param args - Array of argument strings
+	 * @param optionName - The name of the option to remove
+	 * @returns New array without the option and its value
+	 */
+	static removeOptionWithValue(args: string[], optionName: string): string[] {
+		const isOption = (arg: string) => /^['"]?-/.test(arg) && this.parseArgument(arg).name === optionName;
+		const isValueOfOption = (arg: string, previousArg?: string) =>
+			!arg.startsWith('-') && previousArg !== undefined && isOption(previousArg) && this.parseArgument(previousArg).isFlag;
+
+		return args.filter((arg, index) => !isOption(arg) && !isValueOfOption(arg, args[index - 1]));
+	}
+
+	/**
 	 * Extract port number from arguments array
 	 * Checks for --management-port and --port arguments
 	 *

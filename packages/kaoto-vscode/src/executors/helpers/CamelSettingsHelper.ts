@@ -263,7 +263,28 @@ export class CamelSettingsHelper {
 	 * The run arguments without the ones that would make the run fail.
 	 */
 	getSupportedRunArguments(executor: ExecutorConfig, userArgs: string[]): string[] {
-		return this.withSupportedDev(executor, this.withSupportedSkipPlugins(executor, userArgs));
+		return this.withSupportedDev(executor, this.withSupportedSkipPlugins(executor, this.withSupportedCamelVersion(executor, userArgs)));
+	}
+
+	/**
+	 * The arguments of a run, export or deploy without `--camel-version` for the Camel Launcher, which contains exactly one
+	 * Camel version and fails with this option. Kaoto picks that version by the launcher of the selected catalog.
+	 */
+	withSupportedCamelVersion(executor: ExecutorConfig, userArgs: string[]): string[] {
+		if (executor.type !== 'camel-launcher') {
+			return userArgs;
+		}
+
+		const supportedArgs = ArgumentConflictDetector.removeOptionWithValue(userArgs, 'camel-version');
+		if (supportedArgs.length === userArgs.length) {
+			return userArgs;
+		}
+
+		KaotoOutputChannel.logWarning(
+			`Ignoring --camel-version from the settings: the Camel Launcher ${executor.version} only runs its own Camel version, which comes from ` +
+				`the selected runtime catalog. To use another Camel version, select another runtime catalog.`,
+		);
+		return supportedArgs;
 	}
 
 	/**
