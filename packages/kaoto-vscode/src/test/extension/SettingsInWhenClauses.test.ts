@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import { extensions } from 'vscode';
+import { getContributedSettings } from '../utils/TestSetup';
 
 /**
  * A `config.kaoto.*` key in a when or enablement clause reads a Kaoto setting. Once the extension no longer contributes
@@ -10,9 +11,7 @@ import { extensions } from 'vscode';
 suite('Settings in when clauses', () => {
 	test('every Kaoto setting that a when or enablement clause reads is a setting of the extension', () => {
 		const contributes = extensions.getExtension('redhat.vscode-kaoto')!.packageJSON.contributes;
-		const settings = new Set(
-			[contributes.configuration].flat().flatMap((section: { properties?: Record<string, unknown> }) => Object.keys(section.properties ?? {})),
-		);
+		const settings = new Set(Object.keys(getContributedSettings()));
 
 		const unknownSettings: string[] = [];
 		const collect = (value: unknown, location: string) => {

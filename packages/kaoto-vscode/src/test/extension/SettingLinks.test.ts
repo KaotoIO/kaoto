@@ -1,5 +1,5 @@
 import { expect } from 'chai';
-import { extensions } from 'vscode';
+import { getContributedSettings } from '../utils/TestSetup';
 
 /**
  * A setting description links to another setting with `#setting.id#`. A link to a setting that the extension no longer
@@ -8,11 +8,7 @@ import { extensions } from 'vscode';
  */
 suite('Setting links', () => {
 	test('every Kaoto setting that a setting description links to is a setting of the extension', () => {
-		const contributes = extensions.getExtension('redhat.vscode-kaoto')!.packageJSON.contributes;
-		const settings: Record<string, unknown> = Object.assign(
-			{},
-			...[contributes.configuration].flat().map((section: { properties?: Record<string, unknown> }) => section.properties ?? {}),
-		);
+		const settings = getContributedSettings();
 
 		const deadLinks = Object.entries(settings).flatMap(([setting, schema]) =>
 			[...JSON.stringify(schema).matchAll(/#(kaoto\.[\w.-]+)#/g)].filter(([, link]) => !(link in settings)).map(([, link]) => `${setting}: ${link}`),

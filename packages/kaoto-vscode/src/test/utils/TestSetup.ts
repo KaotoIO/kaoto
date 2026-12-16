@@ -49,6 +49,18 @@ export function getExtensionUri(): vscode.Uri {
 }
 
 /**
+ * The settings that the extension contributes in its package.json, by setting name, with the schema of each one.
+ */
+export function getContributedSettings(): Record<string, unknown> {
+	const extension = vscode.extensions.getExtension('redhat.vscode-kaoto');
+	if (!extension) {
+		throw new Error('Extension not found');
+	}
+	const sections: { properties?: Record<string, unknown> }[] = [extension.packageJSON.contributes.configuration].flat();
+	return Object.assign({}, ...sections.map((section) => section.properties ?? {}));
+}
+
+/**
  * Absolute path of the workspace folder opened for the tests.
  * It is a per-run copy of the fixture folder, see .vscode-test.mjs
  */
