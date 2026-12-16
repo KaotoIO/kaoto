@@ -7,8 +7,8 @@ import { AnyExecutorConfig, CamelLauncherExecutorConfig } from './types/Executor
 import { CamelCommand, ExecutorType } from './types/ExecutorTypes';
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
 import { KaotoCatalogService } from '../services/KaotoCatalogService';
-import { DEFAULT_CAMEL_VERSION_FALLBACK, KAOTO_EXECUTOR_TYPE_SETTING_ID, MIN_CAMEL_VERSION_FOR_TEST } from '../constants';
-import { getLauncherVersionAtLeast } from '../utils/Version';
+import { DEFAULT_CAMEL_VERSION_FALLBACK, KAOTO_EXECUTOR_TYPE_SETTING_ID, MIN_CAMEL_VERSION_FOR_INFRA, MIN_CAMEL_VERSION_FOR_TEST } from '../constants';
+import { getLauncherVersionAtLeast, versionSatisfies } from '../utils/Version';
 
 /**
  * Factory for creating executor instances
@@ -84,17 +84,30 @@ export class CamelExecutorFactory {
 					version: rawVersion,
 				};
 
-			case 'camel-launcher': {
-				const version = command === 'test' ? getLauncherVersionAtLeast(rawVersion, MIN_CAMEL_VERSION_FOR_TEST) : rawVersion;
+			case 'camel-launcher':
 				return {
 					type: 'camel-launcher',
-					version: version,
+					version: this.getLauncherVersionForCommand(rawVersion, command),
 				};
-			}
 
 			default:
 				throw new Error(`Unknown executor type: ${executorType}`);
 		}
+	}
+
+	/**
+	 * The Camel Launcher version to run the command with: the version of the catalog, raised for the commands that older
+	 * launchers cannot run. A raised `infra` launcher is the one of the `test` commands, so that it needs no download of its
+	 * own when tests run too.
+	 */
+	private static getLauncherVersionForCommand(catalogVersion: string, command?: CamelCommand): string {
+		if (command === 'test') {
+			return getLauncherVersionAtLeast(catalogVersion, MIN_CAMEL_VERSION_FOR_TEST);
+		}
+		if (command === 'infra' && versionSatisfies(catalogVersion, `>=${MIN_CAMEL_VERSION_FOR_INFRA}`) !== true) {
+			return MIN_CAMEL_VERSION_FOR_TEST;
+		}
+		return catalogVersion;
 	}
 
 	/**

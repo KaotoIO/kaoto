@@ -7,6 +7,12 @@ export const DEFAULT_CAMEL_VERSION_FALLBACK: string = '4.22.1';
  */
 export const MIN_CAMEL_VERSION_FOR_TEST: string = '4.23.0';
 
+/**
+ * Minimum version of the Camel Launcher for the 'camel infra' commands. From 4.14.1 to 4.16.0, `infra list --json` fails
+ * with a NullPointerException (fixed by CAMEL-22732 in 4.17.0), so Kaoto cannot list the services.
+ */
+export const MIN_CAMEL_VERSION_FOR_INFRA: string = '4.17.0';
+
 export const KAOTO_EDITOR_VIEW_TYPE = 'webviewEditorsKaoto';
 
 /**
