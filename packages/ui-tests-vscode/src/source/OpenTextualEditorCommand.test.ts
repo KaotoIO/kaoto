@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { By, EditorView, Key, TextEditor, until, VSBrowser, Workbench } from 'vscode-extension-tester';
+import { By, EditorView, InputBox, Key, TextEditor, until, VSBrowser, Workbench } from 'vscode-extension-tester';
 import { expect } from 'chai';
 import * as path from 'path';
 import * as os from 'os';
@@ -286,7 +286,7 @@ describe('Toggle Source Code', function () {
 		const destination = path.join(temporaryFolder, 'copy.camel.yaml');
 		const input = await kaotoEditor.saveAs();
 		await input.setText(destination);
-		await input.confirm();
+		await confirmPathUntilDialogCloses(input, destination);
 		// Save As creates the target before it writes the route, so wait for the content, not the file. A wait
 		// that times out falls through to the assertion, which shows the difference or the read error.
 		await driver.wait(async () => (await readFile(destination, 'utf8').catch(() => '')) === updated, 5_000).catch(() => undefined);
@@ -315,6 +315,45 @@ describe('Toggle Source Code', function () {
 		expect(await (await getSourceEditor()).isDirty()).to.equal(false);
 		expect(await readFile(path.join(temporaryFolder, CAMEL_FILE), 'utf8')).to.equal(original);
 	});
+
+	/**
+	 * Presses Enter in the Save As dialog until it closes. The dialog looks up the folder of the path on every typed
+	 * character, and these lookups can finish late or out of order. When Enter arrives while the dialog still shows
+	 * another folder, it only loads the folder of the path and stays open, so it needs Enter again.
+	 */
+	async function confirmPathUntilDialogCloses(input: InputBox, destination: string, timeout: number = 10_000): Promise<void> {
+		try {
+			await input.getDriver().wait(
+				async () => {
+					try {
+						if (!(await input.isDisplayed())) {
+							return true;
+						}
+						// Another value is another file, or the question whether to overwrite one, so leave that alone.
+						if ((await input.getText()) === destination) {
+							await input.confirm();
+						}
+					} catch (error) {
+						// The dialog can close between the check and the key press; the next check sees that.
+						if (!(error instanceof Error) || error.name !== 'ElementNotInteractableError') {
+							throw error;
+						}
+					}
+					return false;
+				},
+				timeout,
+				undefined,
+				500,
+			);
+		} catch (error) {
+			if (!(error instanceof Error) || error.name !== 'TimeoutError') {
+				throw error;
+			}
+			throw new Error(`The Save As dialog did not close within ${timeout}ms. Path: "${await input.getText()}", message: "${await input.getMessage()}"`, {
+				cause: error,
+			});
+		}
+	}
 
 	async function editSourceRoute(routeId: string) {
 		const driver = VSBrowser.instance.driver;
