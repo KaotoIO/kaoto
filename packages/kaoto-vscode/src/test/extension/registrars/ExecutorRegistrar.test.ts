@@ -130,3 +130,98 @@ suite('ExecutorRegistrar - checkCamelLauncherPlugins', () => {
 		assert.deepEqual(warnings, [message]);
 	});
 });
+
+suite('ExecutorRegistrar - checkToolOnPath', () => {
+	const toolName = 'Test tool';
+	const installUrl = 'https://example.com/test-tool/installation';
+	const missingPrompt = /^Test tool is missing on a system PATH/;
+	const notInstalledWarning = /^Test tool is not installed/;
+	const restores: (() => void)[] = [];
+
+	let selection: string | undefined;
+	let replaceOnPrompt: boolean;
+	let latest: boolean;
+	let warnings: string[];
+	let openedUrls: string[];
+
+	function stub<T extends object, K extends keyof T>(target: T, key: K, value: unknown): void {
+		const original = target[key];
+		Object.defineProperty(target, key, { value, configurable: true, writable: true });
+		restores.push(() => Object.defineProperty(target, key, { value: original, configurable: true, writable: true }));
+	}
+
+	async function checkTool(): Promise<boolean> {
+		const registrar = new ExecutorRegistrar({} as vscode.ExtensionContext, undefined, {} as KaotoCatalogService);
+		return registrar['checkToolOnPath'](
+			toolName,
+			async () => false,
+			installUrl,
+			() => latest,
+		);
+	}
+
+	setup(() => {
+		selection = undefined;
+		replaceOnPrompt = false;
+		latest = true;
+		warnings = [];
+		openedUrls = [];
+
+		// The activated extension shares the vscode object: a tool name that it never checks keeps its own prompts out
+		stub(vscode.window, 'showWarningMessage', async (message: string) => {
+			if (!message.startsWith(toolName)) {
+				return undefined;
+			}
+			warnings.push(message);
+			if (replaceOnPrompt && missingPrompt.test(message)) {
+				latest = false;
+			}
+			return missingPrompt.test(message) ? selection : undefined;
+		});
+		const executeCommand = vscode.commands.executeCommand;
+		stub(vscode.commands, 'executeCommand', async (command: string, ...args: unknown[]) => {
+			if (command === 'vscode.open') {
+				openedUrls.push(String(args[0]));
+				return undefined;
+			}
+			return executeCommand(command, ...args);
+		});
+	});
+
+	teardown(() => {
+		while (restores.length > 0) {
+			restores.pop()!();
+		}
+	});
+
+	test('Should skip the not-installed warning when a newer initialization started while the prompt was open', async () => {
+		replaceOnPrompt = true;
+
+		const found = await checkTool();
+
+		assert.isFalse(found);
+		assert.lengthOf(warnings, 1);
+		assert.match(warnings[0], missingPrompt);
+	});
+
+	test('Should show the not-installed warning while the initialization is still the latest', async () => {
+		const found = await checkTool();
+
+		assert.isFalse(found);
+		assert.lengthOf(warnings, 2);
+		assert.match(warnings[0], missingPrompt);
+		assert.match(warnings[1], notInstalledWarning);
+	});
+
+	test('Should open the installation guide when Install is chosen after a newer initialization started', async () => {
+		selection = 'Install';
+		replaceOnPrompt = true;
+
+		const found = await checkTool();
+
+		assert.isFalse(found);
+		assert.deepEqual(openedUrls, [installUrl]);
+		assert.lengthOf(warnings, 1);
+		assert.match(warnings[0], missingPrompt);
+	});
+});

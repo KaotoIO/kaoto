@@ -79,15 +79,20 @@ export class ExecutorRegistrar implements IRegistrar {
 		});
 	}
 
-	public async checkJbangOnPath(): Promise<boolean> {
-		return this.checkToolOnPath('JBang', verifyJBangExists, 'https://www.jbang.dev/documentation/jbang/latest/installation.html');
+	public async checkJbangOnPath(isLatestInitialization: () => boolean): Promise<boolean> {
+		return this.checkToolOnPath('JBang', verifyJBangExists, 'https://www.jbang.dev/documentation/jbang/latest/installation.html', isLatestInitialization);
 	}
 
-	public async checkJavaOnPath(): Promise<boolean> {
-		return this.checkToolOnPath('Java', verifyJavaExists, 'https://adoptium.net/installation/');
+	public async checkJavaOnPath(isLatestInitialization: () => boolean): Promise<boolean> {
+		return this.checkToolOnPath('Java', verifyJavaExists, 'https://adoptium.net/installation/', isLatestInitialization);
 	}
 
-	private async checkToolOnPath(toolName: string, verifyFn: () => Promise<boolean>, installUrl: string): Promise<boolean> {
+	private async checkToolOnPath(
+		toolName: string,
+		verifyFn: () => Promise<boolean>,
+		installUrl: string,
+		isLatestInitialization: () => boolean,
+	): Promise<boolean> {
 		if (await verifyFn()) {
 			return true;
 		}
@@ -96,7 +101,7 @@ export class ExecutorRegistrar implements IRegistrar {
 		const selection = await vscode.window.showWarningMessage(msg, 'Install');
 		if (selection !== undefined) {
 			await vscode.commands.executeCommand('vscode.open', installUrl);
-		} else {
+		} else if (isLatestInitialization()) {
 			await vscode.window.showWarningMessage(`${toolName} is not installed. Some Kaoto extension features may not work properly.`, 'OK');
 		}
 		return false;
