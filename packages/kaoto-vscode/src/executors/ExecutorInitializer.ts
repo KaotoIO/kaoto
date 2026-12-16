@@ -7,8 +7,16 @@ import { DEFAULT_CAMEL_VERSION_FALLBACK, KAOTO_EXECUTOR_TYPE_SETTING_ID } from '
 import { isKubernetesPluginRegisteredByLauncher } from '../utils/Version';
 
 export interface IExecutorHandler {
-	checkJbangOnPath(): Promise<boolean>;
-	checkJavaOnPath(): Promise<boolean>;
+	/**
+	 * @param isLatestInitialization - Whether the initialization that asked is still the latest one; read after the
+	 * missing-tool prompt closes, and when it returns false the check shows no further warning
+	 */
+	checkJbangOnPath(isLatestInitialization: () => boolean): Promise<boolean>;
+	/**
+	 * @param isLatestInitialization - Whether the initialization that asked is still the latest one; read after the
+	 * missing-tool prompt closes, and when it returns false the check shows no further warning
+	 */
+	checkJavaOnPath(isLatestInitialization: () => boolean): Promise<boolean>;
 	checkJBangTrustedSources(): Promise<void>;
 	checkCamelJBangPlugins(): Promise<void>;
 	checkCamelLauncherPlugins(launcherJarPath: string): Promise<void>;
@@ -39,8 +47,9 @@ export async function ensureExecutorAvailable(
 	forceReinitialize: boolean = false,
 ): Promise<void> {
 	const initialization = ++latestInitialization;
+	const isLatestInitialization = () => initialization === latestInitialization;
 	const publishResult: PublishResult = async (available, showMessage) => {
-		if (initialization !== latestInitialization) {
+		if (!isLatestInitialization()) {
 			KaotoOutputChannel.logInfo(`A newer executor initialization replaced this one, its result (available: ${available}) is ignored`);
 			return;
 		}
@@ -60,9 +69,9 @@ export async function ensureExecutorAvailable(
 		const executorType = config.get<string>(KAOTO_EXECUTOR_TYPE_SETTING_ID, 'jbang');
 
 		if (executorType === 'jbang') {
-			await setUpJBang(contextHandler, publishResult);
+			await setUpJBang(contextHandler, publishResult, isLatestInitialization);
 		} else if (executorType === 'camel-launcher') {
-			await setUpCamelLauncher(context, contextHandler, publishResult);
+			await setUpCamelLauncher(context, contextHandler, publishResult, isLatestInitialization);
 		}
 	} catch (error) {
 		const isLauncherNotFound = error instanceof Error && error.name === 'LauncherNotFoundError';
@@ -91,10 +100,10 @@ function runPluginUpdateInTurn(updatePlugins: () => Promise<void>): Promise<void
 	return pluginUpdate;
 }
 
-async function setUpJBang(contextHandler: IExecutorHandler, publishResult: PublishResult): Promise<void> {
+async function setUpJBang(contextHandler: IExecutorHandler, publishResult: PublishResult, isLatestInitialization: () => boolean): Promise<void> {
 	KaotoOutputChannel.logInfo('Checking JBang availability...');
 
-	const resolvedJbang = await contextHandler.checkJbangOnPath();
+	const resolvedJbang = await contextHandler.checkJbangOnPath(isLatestInitialization);
 
 	if (!resolvedJbang) {
 		KaotoOutputChannel.logWarning('JBang not found on PATH');
@@ -109,10 +118,15 @@ async function setUpJBang(contextHandler: IExecutorHandler, publishResult: Publi
 	await publishResult(true, () => vscode.window.setStatusBarMessage('$(check) Kaoto: JBang ready', 3000));
 }
 
-async function setUpCamelLauncher(context: vscode.ExtensionContext, contextHandler: IExecutorHandler, publishResult: PublishResult): Promise<void> {
+async function setUpCamelLauncher(
+	context: vscode.ExtensionContext,
+	contextHandler: IExecutorHandler,
+	publishResult: PublishResult,
+	isLatestInitialization: () => boolean,
+): Promise<void> {
 	KaotoOutputChannel.logInfo('Checking Java availability...');
 
-	const javaAvailable = await contextHandler.checkJavaOnPath();
+	const javaAvailable = await contextHandler.checkJavaOnPath(isLatestInitialization);
 
 	if (!javaAvailable) {
 		KaotoOutputChannel.logWarning('Java not found on PATH');

@@ -309,4 +309,55 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 			assert.isEmpty(warnings);
 		});
 	}
+
+	test('Should tell the JBang check that a newer initialization replaced it', async () => {
+		const jbangCheckStarted = createDeferred<void>();
+		const jbangCheck = createDeferred<boolean>();
+		let isLatestInitialization: (() => boolean) | undefined;
+		executorType = 'jbang';
+		const initialization = ensureExecutorAvailable(
+			context,
+			createExecutorHandler({
+				checkJbangOnPath: (isLatest) => {
+					isLatestInitialization = isLatest;
+					jbangCheckStarted.resolve();
+					return jbangCheck.promise;
+				},
+			}),
+		);
+		await jbangCheckStarted.promise;
+		assert.isTrue(isLatestInitialization?.());
+
+		await ensureExecutorAvailable(context, createExecutorHandler({ checkJbangOnPath: async () => true }));
+		assert.isFalse(isLatestInitialization?.());
+
+		jbangCheck.resolve(false);
+		await initialization;
+	});
+
+	test('Should tell the Java check that a newer initialization replaced it', async () => {
+		const javaCheckStarted = createDeferred<void>();
+		const javaCheck = createDeferred<boolean>();
+		let isLatestInitialization: (() => boolean) | undefined;
+		executorType = 'camel-launcher';
+		const initialization = ensureExecutorAvailable(
+			context,
+			createExecutorHandler({
+				checkJavaOnPath: (isLatest) => {
+					isLatestInitialization = isLatest;
+					javaCheckStarted.resolve();
+					return javaCheck.promise;
+				},
+			}),
+		);
+		await javaCheckStarted.promise;
+		assert.isTrue(isLatestInitialization?.());
+
+		executorType = 'jbang';
+		await ensureExecutorAvailable(context, createExecutorHandler({ checkJbangOnPath: async () => true }));
+		assert.isFalse(isLatestInitialization?.());
+
+		javaCheck.resolve(false);
+		await initialization;
+	});
 });
