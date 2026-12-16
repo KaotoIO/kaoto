@@ -140,6 +140,8 @@ The Infrastructure view no longer needs the `kaoto.infrastructure.enabled` setti
 
 > **Running Spring Boot and Quarkus on Windows:** with Camel 4.21 and newer, `--dev` needs symbolic links, which Windows does not permit by default, and the run failed ([CAMEL-28391](https://issues.apache.org/jira/browse/CAMEL-28391)). Kaoto now leaves `--dev` out of these runs and logs it in the Kaoto output. Stop the integration and run it again to apply your changes.
 
+> **Red Hat Maven repository:** `kaoto.executor.redHatMavenRepository.global` is now `kaoto.executor.redHatMavenRepositoryGlobal`, off by default. Setting the old name, to `true` or `false`, broke the runs of Red Hat catalogs, because VS Code read it as the value of `kaoto.executor.redHatMavenRepository`. Kaoto now ignores the old line and warns about it in the Kaoto output: remove it from your settings. Turn the new setting on only if your Camel CLI configuration sets `repos`, as Camel 4.14 and newer stop with `URI is not absolute` without it.
+
 > **`.yml` files:** Kaoto now opens Camel routes, Kamelets and Pipes only from `.yaml` files, because Camel does not load `.yml` route files. Rename `*.camel.yml`, `*.kamelet.yml` and `*.pipe.yml` files to `.yaml`.
 
 > **Camel Language Server:** it is on by default, needs Java 17 or newer, and downloads its JAR from Maven Central the first time. On a machine without access to Maven Central, set `kaoto.lsp.serverJarPath` to a JAR you provide, or turn the server off with `kaoto.lsp.enabled`.
