@@ -9,6 +9,7 @@ import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
 import { KaotoCatalogService } from '../services/KaotoCatalogService';
 import { DEFAULT_CAMEL_VERSION_FALLBACK, KAOTO_EXECUTOR_TYPE_SETTING_ID, MIN_CAMEL_VERSION_FOR_INFRA, MIN_CAMEL_VERSION_FOR_TEST } from '../constants';
 import { getLauncherVersionAtLeast, versionSatisfies } from '../utils/Version';
+import { findCamelLauncherJava } from './helpers/CamelLauncherJava';
 
 /**
  * Factory for creating executor instances
@@ -137,9 +138,10 @@ export class CamelExecutorFactory {
 		}
 
 		const jarPath = await this.downloader.ensureLauncher(config.version);
-		KaotoOutputChannel.logInfo(`Using Camel Launcher ${config.version}: ${jarPath}`);
+		const javaExecutable = (await findCamelLauncherJava()) ?? 'java';
+		KaotoOutputChannel.logInfo(`Using Camel Launcher ${config.version}: ${jarPath}, on ${javaExecutable}`);
 
-		return new CamelLauncherExecutor(config, jarPath);
+		return new CamelLauncherExecutor(config, jarPath, javaExecutable);
 	}
 
 	/**

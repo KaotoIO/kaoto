@@ -9,8 +9,8 @@ import { CamelCommand, CommandArg, CommandArguments, CommandContext, CommandResu
  * Configuration for command builder
  */
 export interface CommandBuilderConfig {
-	/** Executable path (e.g., 'jbang' or '/path/to/camel-launcher/bin/camel') */
-	executable: string;
+	/** Executable (e.g., 'jbang', or the Java of the Camel Launcher, strongly quoted so that a shell takes its path literally) */
+	executable: CommandArg;
 
 	/** Prefix arguments to add before the Camel command (e.g., JBang needs [strongQuote('-Dcamel.jbang.version=X'), 'camel@apache/camel']) */
 	prefixArgs?: CommandArg[];
@@ -55,7 +55,7 @@ export class CamelCommandBuilder {
 	 * Build shell execution from command components.
 	 * ShellExecution accepts mixed (string | ShellQuotedString)[] natively.
 	 */
-	private buildExecution(executable: string, commandParts: CommandArg[], context?: CommandContext): ShellExecution {
+	private buildExecution(executable: CommandArg, commandParts: CommandArg[], context?: CommandContext): ShellExecution {
 		return new ShellExecution(executable, commandParts, { cwd: context?.cwd });
 	}
 

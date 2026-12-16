@@ -13,13 +13,15 @@ export interface IExecutorHandler {
 	 */
 	checkJbangOnPath(isLatestInitialization: () => boolean): Promise<boolean>;
 	/**
+	 * Finds the Java to run the Camel Launcher on, and asks the user to install Java when there is none.
 	 * @param isLatestInitialization - Whether the initialization that asked is still the latest one; read after the
 	 * missing-tool prompt closes, and when it returns false the check shows no further warning
+	 * @returns the java executable, or undefined when there is no Java
 	 */
-	checkJavaOnPath(isLatestInitialization: () => boolean): Promise<boolean>;
+	findJavaForCamelLauncher(isLatestInitialization: () => boolean): Promise<string | undefined>;
 	checkJBangTrustedSources(): Promise<void>;
 	checkCamelJBangPlugins(): Promise<void>;
-	checkCamelLauncherPlugins(launcherJarPath: string): Promise<void>;
+	checkCamelLauncherPlugins(javaExecutable: string, launcherJarPath: string): Promise<void>;
 	setExecutorAvailable(available: boolean): Promise<void>;
 }
 
@@ -126,9 +128,9 @@ async function setUpCamelLauncher(
 ): Promise<void> {
 	KaotoOutputChannel.logInfo('Checking Java availability...');
 
-	const javaAvailable = await contextHandler.checkJavaOnPath(isLatestInitialization);
+	const javaExecutable = await contextHandler.findJavaForCamelLauncher(isLatestInitialization);
 
-	if (!javaAvailable) {
+	if (!javaExecutable) {
 		KaotoOutputChannel.logWarning('Java not found on PATH');
 		await publishResult(false, () => vscode.window.setStatusBarMessage('$(warning) Kaoto: Java not found', 5000));
 		return;
@@ -144,7 +146,7 @@ async function setUpCamelLauncher(
 		const launcherPath = await downloader.ensureLauncher(version);
 		// Skipped when it is not needed, because the check starts the launcher
 		if (!isKubernetesPluginRegisteredByLauncher(version)) {
-			await runPluginUpdateInTurn(() => contextHandler.checkCamelLauncherPlugins(launcherPath));
+			await runPluginUpdateInTurn(() => contextHandler.checkCamelLauncherPlugins(javaExecutable, launcherPath));
 		}
 		KaotoOutputChannel.logInfo(`Camel Launcher ${version} ready at: ${launcherPath}`);
 		await publishResult(true, () => vscode.window.setStatusBarMessage('$(check) Kaoto: Camel Launcher ready', 3000));

@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { execFile } from 'node:child_process';
+import { execFile } from 'child_process'; // NOSONAR
 import * as fs from 'fs'; // NOSONAR
 import * as path from 'path'; // NOSONAR
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';

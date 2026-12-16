@@ -9,7 +9,7 @@ import { initializeKaotoCatalogService } from '../utils/TestSetup';
 import { SPRING_BOOT_CATALOGS } from '../utils/SpringBootCatalogs';
 import { getRuntimeSystemProperties } from '../../executors/helpers/RuntimeSystemProperties';
 import { COMMUNITY_QUARKUS_CATALOG, RED_HAT_QUARKUS_CATALOG, RED_HAT_QUARKUS_SYSTEM_PROPERTIES } from '../utils/QuarkusCatalogs';
-import { ShellQuotedString } from 'vscode';
+import { ShellQuotedString, ShellQuoting } from 'vscode';
 
 suite('Executor Implementation Tests', () => {
 	suite('Runtime system properties', () => {
@@ -177,6 +177,7 @@ suite('Executor Implementation Tests', () => {
 					version: '4.18.0',
 				},
 				testLauncherPath,
+				'java',
 			);
 		});
 
@@ -202,6 +203,19 @@ suite('Executor Implementation Tests', () => {
 			assert.isTrue(isAvailable);
 		});
 
+		test('Should not be available when its Java cannot run', async () => {
+			const executorWithMissingJava = new CamelLauncherExecutor(
+				{
+					type: 'camel-launcher',
+					version: '4.18.0',
+				},
+				testLauncherPath,
+				path.join(testDir, 'missing jdk', 'bin', 'java'),
+			);
+
+			assert.isFalse(await executorWithMissingJava.isAvailable());
+		});
+
 		test('Should not be available when launcher path does not exist', async () => {
 			const nonExistentExecutor = new CamelLauncherExecutor(
 				{
@@ -209,12 +223,25 @@ suite('Executor Implementation Tests', () => {
 					version: '4.18.0',
 				},
 				'/non/existent/path/camel',
+				'java',
 			);
 
 			const isAvailable = await nonExistentExecutor.isAvailable();
 
 			// Should not be available
 			assert.isFalse(isAvailable);
+		});
+
+		test('Should quote its Java strongly, so that a shell keeps the backslashes of a Windows path', async () => {
+			await initializeKaotoCatalogService();
+			const javaExecutable = String.raw`C:\jdk-21\bin\java.exe`;
+			const executorWithWindowsJava = new CamelLauncherExecutor({ type: 'camel-launcher', version: '4.18.0' }, testLauncherPath, javaExecutable);
+			// that Java does not exist here; isAvailable() has its own tests
+			executorWithWindowsJava.isAvailable = async () => true;
+
+			const result = await executorWithWindowsJava.execute('run', ['route.camel.yaml']);
+
+			assert.deepEqual(result.execution.command, { value: javaExecutable, quoting: ShellQuoting.Strong });
 		});
 
 		suite('Runtime system properties', () => {
@@ -345,6 +372,7 @@ suite('Executor Implementation Tests', () => {
 					version: '4.18.0',
 				},
 				'/non/existent/path/camel',
+				'java',
 			);
 
 			try {
