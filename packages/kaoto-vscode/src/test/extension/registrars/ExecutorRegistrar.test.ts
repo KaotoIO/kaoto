@@ -15,6 +15,9 @@
  */
 import { assert } from 'chai';
 import childProcess from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { promisify } from 'util';
 import * as vscode from 'vscode';
 import { ExecutorRegistrar } from '../../../extension/registrars/ExecutorRegistrar';
@@ -284,5 +287,52 @@ suite('ExecutorRegistrar - findJavaForCamelLauncher', () => {
 
 		assert.isUndefined(await findJava());
 		assert.deepEqual(warnings, ['Java is missing on a system PATH']);
+	});
+});
+
+suite('ExecutorRegistrar - scheduleUnusedLauncherCleanup', () => {
+	let storage: string;
+	let errorLogs: string[];
+	let restoreLogError: () => void;
+
+	setup(() => {
+		storage = fs.mkdtempSync(path.join(os.tmpdir(), 'kaoto-registrar-storage-'));
+		errorLogs = [];
+		const logError = KaotoOutputChannel.logError;
+		KaotoOutputChannel.logError = (message: string) => {
+			errorLogs.push(message);
+		};
+		restoreLogError = () => {
+			KaotoOutputChannel.logError = logError;
+		};
+	});
+
+	teardown(() => {
+		restoreLogError();
+		fs.rmSync(storage, { recursive: true, force: true });
+	});
+
+	test('Should log, not throw, when the launcher storage cannot be created, so that the extension still activates', () => {
+		// a folder below a file cannot be created
+		const fileInTheWay = path.join(storage, 'file-in-the-way');
+		fs.writeFileSync(fileInTheWay, '');
+		const subscriptions: vscode.Disposable[] = [];
+		const context = { globalStorageUri: vscode.Uri.file(path.join(fileInTheWay, 'storage')), subscriptions } as unknown as vscode.ExtensionContext;
+		const registrar = new ExecutorRegistrar(context, undefined, {} as KaotoCatalogService);
+
+		assert.doesNotThrow(() => registrar.scheduleUnusedLauncherCleanup());
+		assert.deepEqual(errorLogs, ['Failed to schedule the removal of the unused Camel Launchers']);
+		assert.isEmpty(subscriptions);
+	});
+
+	test('Should add the scheduled cleanup to the subscriptions, so that it is cancelled on deactivation', () => {
+		const subscriptions: vscode.Disposable[] = [];
+		const context = { globalStorageUri: vscode.Uri.file(storage), subscriptions } as unknown as vscode.ExtensionContext;
+		const registrar = new ExecutorRegistrar(context, undefined, {} as KaotoCatalogService);
+
+		registrar.scheduleUnusedLauncherCleanup();
+
+		assert.lengthOf(subscriptions, 1);
+		subscriptions[0].dispose();
 	});
 });

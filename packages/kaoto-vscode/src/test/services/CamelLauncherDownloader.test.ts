@@ -2,6 +2,7 @@ import { assert } from 'chai';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
+import { KaotoOutputChannel } from '../../extension/KaotoOutputChannel';
 import { CamelLauncherDownloader, LauncherNotFoundError } from '../../services/CamelLauncherDownloader';
 import { FileDownload, HttpStatusError } from '../../utils/Download';
 import { isRedHatBuild } from '../../utils/Version';
@@ -99,6 +100,60 @@ suite('CamelLauncherDownloader Tests', () => {
 		assert.equal(result, jarPath);
 	});
 
+	test('Should mark an available launcher as used', async () => {
+		const version = '4.18.0';
+		const launcherDir = path.join(testStoragePath, `camel-launcher-${version}`);
+		fs.mkdirSync(launcherDir, { recursive: true });
+		fs.writeFileSync(path.join(launcherDir, `camel-launcher-${version}.jar`), 'fake jar content');
+		const before = Date.now() - 1000;
+
+		await downloader.ensureLauncher(version);
+
+		assert.isAtLeast(fs.statSync(path.join(launcherDir, 'last-used')).mtimeMs, before);
+	});
+
+	test('Should mark a launcher as used before its download starts', async () => {
+		const version = '4.18.0';
+		let markedBeforeDownload = false;
+		const download: FileDownload = async (_url, targetPath) => {
+			markedBeforeDownload = fs.existsSync(path.join(testStoragePath, `camel-launcher-${version}`, 'last-used'));
+			await fs.promises.writeFile(targetPath, 'downloaded jar content');
+		};
+
+		await new CamelLauncherDownloader(undefined, testStoragePath, download).ensureLauncher(version);
+
+		assert.isTrue(markedBeforeDownload);
+	});
+
+	test('Should return an available launcher and warn when it cannot be marked as used', async () => {
+		const version = '4.18.0';
+		const launcherDir = path.join(testStoragePath, `camel-launcher-${version}`);
+		fs.mkdirSync(launcherDir, { recursive: true });
+		const jarPath = path.join(launcherDir, `camel-launcher-${version}.jar`);
+		fs.writeFileSync(jarPath, 'fake jar content');
+		// as in a read-only storage: neither updating nor creating the mark works
+		const { utimes, writeFile } = fs.promises;
+		const logWarning = KaotoOutputChannel.logWarning;
+		const warningLogs: string[] = [];
+		fs.promises.utimes = () => Promise.reject(new Error('EROFS: read-only file system'));
+		fs.promises.writeFile = () => Promise.reject(new Error('EROFS: read-only file system'));
+		KaotoOutputChannel.logWarning = (message: string) => {
+			warningLogs.push(message);
+		};
+
+		try {
+			const result = await downloader.ensureLauncher(version);
+
+			assert.equal(result, jarPath);
+			assert.isFalse(fs.existsSync(path.join(launcherDir, 'last-used')));
+			assert.isTrue(warningLogs.some((message) => message.includes(launcherDir) && message.includes('EROFS')));
+		} finally {
+			fs.promises.utimes = utimes;
+			fs.promises.writeFile = writeFile;
+			KaotoOutputChannel.logWarning = logWarning;
+		}
+	});
+
 	test('Should find launcher JAR in directory', async () => {
 		const version = '4.18.0';
 		const launcherDir = path.join(testStoragePath, `camel-launcher-${version}`);
@@ -155,7 +210,7 @@ suite('CamelLauncherDownloader Tests', () => {
 		assert.equal(result, path.join(launcherDir, `camel-launcher-${version}.jar`));
 		assert.equal(fs.readFileSync(result, 'utf8'), 'downloaded jar content');
 		assert.deepEqual(requestedUrls, [`https://repo1.maven.org/maven2/org/apache/camel/camel-launcher/${version}/camel-launcher-${version}.jar`]);
-		assert.deepEqual(fs.readdirSync(launcherDir), [`camel-launcher-${version}.jar`]);
+		assert.deepEqual(fs.readdirSync(launcherDir), [`camel-launcher-${version}.jar`, 'last-used']);
 	});
 
 	test('Should download a RedHat build from the RedHat Maven repository', async () => {
@@ -187,7 +242,7 @@ suite('CamelLauncherDownloader Tests', () => {
 			assert.include((error as Error).message, `Failed to download Camel Launcher ${version}`);
 			assert.include((error as Error).message, 'No data for 60 seconds');
 		}
-		assert.isEmpty(fs.readdirSync(path.join(testStoragePath, `camel-launcher-${version}`)));
+		assert.deepEqual(fs.readdirSync(path.join(testStoragePath, `camel-launcher-${version}`)), ['last-used']);
 	});
 
 	test('Should join the running download for a call on the same downloader', async () => {
@@ -230,7 +285,7 @@ suite('CamelLauncherDownloader Tests', () => {
 		await CamelLauncherDownloader.cancelRunningDownloads();
 
 		assert.equal(await outcome, 'failed');
-		assert.isEmpty(fs.readdirSync(path.join(testStoragePath, `camel-launcher-${version}`)));
+		assert.deepEqual(fs.readdirSync(path.join(testStoragePath, `camel-launcher-${version}`)), ['last-used']);
 	});
 
 	test('Should download again after the running downloads were cancelled', async () => {
@@ -305,5 +360,216 @@ suite('CamelLauncherDownloader Tests', () => {
 
 		assert.include(redhatUrl, 'maven.repository.redhat.com');
 		assert.include(communityUrl, 'repo1.maven.org');
+	});
+});
+
+suite('CamelLauncherDownloader - removeUnusedLaunchers', () => {
+	const DAY_MS = 24 * 60 * 60 * 1000;
+	const now = Date.UTC(2026, 11, 16);
+	let storage: string;
+	let downloader: CamelLauncherDownloader;
+	let infoLogs: string[];
+	let warningLogs: string[];
+	const restores: (() => void)[] = [];
+
+	/** Sets the modification time of a file or folder to the given number of days before `now` */
+	function age(filePath: string, days: number): void {
+		const time = new Date(now - days * DAY_MS);
+		fs.utimesSync(filePath, time, time);
+	}
+
+	/** Creates a launcher folder with its JAR; `lastUsedDaysAgo` adds the last-used mark, older launchers have none */
+	function createLauncher(version: string, { jarDaysAgo, lastUsedDaysAgo }: { jarDaysAgo: number; lastUsedDaysAgo?: number }): string {
+		const launcherDir = path.join(storage, `camel-launcher-${version}`);
+		fs.mkdirSync(launcherDir, { recursive: true });
+		const jarPath = path.join(launcherDir, `camel-launcher-${version}.jar`);
+		fs.writeFileSync(jarPath, 'fake jar content');
+		age(jarPath, jarDaysAgo);
+		if (lastUsedDaysAgo !== undefined) {
+			const markPath = path.join(launcherDir, 'last-used');
+			fs.writeFileSync(markPath, '');
+			age(markPath, lastUsedDaysAgo);
+		}
+		age(launcherDir, jarDaysAgo);
+		return launcherDir;
+	}
+
+	function createPartialDownload(version: string, daysAgo: number): string {
+		const launcherDir = path.join(storage, `camel-launcher-${version}`);
+		fs.mkdirSync(launcherDir, { recursive: true });
+		const partPath = path.join(launcherDir, `camel-launcher-${version}.jar.1234-${daysAgo}.part`);
+		fs.writeFileSync(partPath, 'partial content');
+		age(partPath, daysAgo);
+		return partPath;
+	}
+
+	function stubLog(key: 'logInfo' | 'logWarning', logs: string[]): void {
+		const original = KaotoOutputChannel[key];
+		KaotoOutputChannel[key] = (message: string) => {
+			logs.push(message);
+		};
+		restores.push(() => {
+			KaotoOutputChannel[key] = original;
+		});
+	}
+
+	/** Makes the removal of the given folder fail with the given error code */
+	function rejectRemovalOf(dir: string, code: string): void {
+		const rm = fs.promises.rm;
+		fs.promises.rm = (target, options) =>
+			String(target) === dir ? Promise.reject(Object.assign(new Error(`${code}: cannot remove ${dir}`), { code })) : rm(target, options);
+		restores.push(() => {
+			fs.promises.rm = rm;
+		});
+	}
+
+	async function waitUntil(condition: () => boolean): Promise<void> {
+		for (let attempt = 0; attempt < 100 && !condition(); attempt++) {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+	}
+
+	setup(() => {
+		storage = fs.mkdtempSync(path.join(os.tmpdir(), 'kaoto-launcher-cleanup-'));
+		downloader = new CamelLauncherDownloader(undefined, storage);
+		infoLogs = [];
+		warningLogs = [];
+		stubLog('logInfo', infoLogs);
+		stubLog('logWarning', warningLogs);
+	});
+
+	teardown(() => {
+		while (restores.length > 0) {
+			restores.pop()!();
+		}
+		fs.rmSync(storage, { recursive: true, force: true });
+	});
+
+	test('Should remove a launcher that was not used for more than 30 days', async () => {
+		const launcherDir = createLauncher('4.14.9', { jarDaysAgo: 90, lastUsedDaysAgo: 31 });
+
+		await downloader.removeUnusedLaunchers(now);
+
+		assert.isFalse(fs.existsSync(launcherDir));
+	});
+
+	test('Should keep a launcher that was used in the last 30 days', async () => {
+		const launcherDir = createLauncher('4.14.9', { jarDaysAgo: 90, lastUsedDaysAgo: 29 });
+
+		await downloader.removeUnusedLaunchers(now);
+
+		assert.isTrue(fs.existsSync(launcherDir));
+	});
+
+	test('Should go by the JAR date for a launcher without a last-used mark', async () => {
+		const oldLauncher = createLauncher('4.14.9', { jarDaysAgo: 31 });
+		const recentLauncher = createLauncher('4.18.0', { jarDaysAgo: 2 });
+
+		await downloader.removeUnusedLaunchers(now);
+
+		assert.isFalse(fs.existsSync(oldLauncher));
+		assert.isTrue(fs.existsSync(recentLauncher));
+	});
+
+	test('Should go by the folder date for a launcher folder with neither a mark nor a JAR', async () => {
+		const partPath = createPartialDownload('4.14.9', 40);
+		const launcherDir = path.dirname(partPath);
+		age(launcherDir, 40);
+
+		await downloader.removeUnusedLaunchers(now);
+
+		assert.isFalse(fs.existsSync(launcherDir));
+	});
+
+	test('Should leave other files and folders of the storage alone', async () => {
+		const lspDir = path.join(storage, 'camel-lsp-server');
+		fs.mkdirSync(lspDir);
+		age(lspDir, 90);
+		const otherFile = path.join(storage, 'camel-launcher-notes.txt');
+		fs.writeFileSync(otherFile, '');
+		age(otherFile, 90);
+
+		await downloader.removeUnusedLaunchers(now);
+
+		assert.isTrue(fs.existsSync(lspDir));
+		assert.isTrue(fs.existsSync(otherFile));
+	});
+
+	test('Should warn about a launcher it cannot remove and remove the others', async () => {
+		const lockedLauncher = createLauncher('4.10.7', { jarDaysAgo: 90, lastUsedDaysAgo: 60 });
+		const unusedLauncher = createLauncher('4.14.9', { jarDaysAgo: 90, lastUsedDaysAgo: 60 });
+		// as on Windows, where a running launcher holds its JAR open
+		rejectRemovalOf(lockedLauncher, 'EBUSY');
+
+		await downloader.removeUnusedLaunchers(now);
+
+		assert.isTrue(fs.existsSync(lockedLauncher));
+		assert.isFalse(fs.existsSync(unusedLauncher));
+		assert.isTrue(warningLogs.some((message) => message.includes(lockedLauncher)));
+	});
+
+	for (const code of ['ENOENT', 'EPERM']) {
+		test(`Should not warn when another window is removing the launcher at the same time (${code})`, async () => {
+			const launcherDir = createLauncher('4.14.9', { jarDaysAgo: 90, lastUsedDaysAgo: 60 });
+			rejectRemovalOf(launcherDir, code);
+
+			await downloader.removeUnusedLaunchers(now);
+
+			assert.isEmpty(warningLogs);
+			assert.isTrue(infoLogs.some((message) => message.includes(launcherDir)));
+		});
+	}
+
+	test('Should log the start, each removed launcher and the number removed', async () => {
+		const launcherDir = createLauncher('4.14.9', { jarDaysAgo: 90, lastUsedDaysAgo: 60 });
+		createLauncher('4.23.0', { jarDaysAgo: 90, lastUsedDaysAgo: 1 });
+
+		await downloader.removeUnusedLaunchers(now);
+
+		assert.match(infoLogs[0], /^Removing the Camel Launchers not used for 30 days/);
+		assert.isTrue(infoLogs.some((message) => message.includes(launcherDir)));
+		assert.match(infoLogs.at(-1)!, /removed 1 /);
+	});
+
+	suite('removeUnusedLaunchersLater', () => {
+		test('Should remove the unused launchers once the delay is over', async () => {
+			const launcherDir = createLauncher('4.14.9', { jarDaysAgo: 400, lastUsedDaysAgo: 400 });
+
+			downloader.removeUnusedLaunchersLater(10);
+			await waitUntil(() => !fs.existsSync(launcherDir));
+
+			assert.isFalse(fs.existsSync(launcherDir));
+		});
+
+		test('Should log an error and no result when the storage cannot be read', async () => {
+			fs.rmSync(storage, { recursive: true, force: true });
+			// a file in place of the storage folder makes reading it fail with ENOTDIR
+			fs.writeFileSync(storage, '');
+			const errors: { message: string; error: unknown }[] = [];
+			const logError = KaotoOutputChannel.logError;
+			KaotoOutputChannel.logError = (message: string, error?: unknown) => {
+				errors.push({ message, error });
+			};
+			restores.push(() => {
+				KaotoOutputChannel.logError = logError;
+			});
+
+			downloader.removeUnusedLaunchersLater(10);
+			await waitUntil(() => errors.length > 0);
+
+			assert.lengthOf(errors, 1);
+			assert.equal(errors[0].message, 'Failed to remove the unused Camel Launchers');
+			assert.equal((errors[0].error as NodeJS.ErrnoException).code, 'ENOTDIR');
+			assert.isFalse(infoLogs.some((message) => message.startsWith('Camel Launcher cleanup done')));
+		});
+
+		test('Should not remove anything when disposed before the delay is over', async () => {
+			const launcherDir = createLauncher('4.14.9', { jarDaysAgo: 400, lastUsedDaysAgo: 400 });
+
+			downloader.removeUnusedLaunchersLater(10).dispose();
+			await new Promise((resolve) => setTimeout(resolve, 100));
+
+			assert.isTrue(fs.existsSync(launcherDir));
+		});
 	});
 });

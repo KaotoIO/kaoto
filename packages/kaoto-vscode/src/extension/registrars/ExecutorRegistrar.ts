@@ -34,6 +34,7 @@ import {
 import { KaotoOutputChannel } from '../KaotoOutputChannel';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
 import { ensureExecutorAvailable } from '../../executors/ExecutorInitializer';
+import { CamelLauncherDownloader } from '../../services/CamelLauncherDownloader';
 import { findCamelLauncherJava } from '../../executors/helpers/CamelLauncherJava';
 import { IRegistrar } from './IRegistrar';
 
@@ -46,10 +47,24 @@ export class ExecutorRegistrar implements IRegistrar {
 
 	/**
 	 * Register executor-related configuration listeners, catalog selection command,
-	 * and trigger initial executor setup (non-blocking).
+	 * and trigger initial executor setup (non-blocking). Removes the unused Camel Launchers 5 minutes later.
 	 */
 	public register(): void {
 		this.registerExecutorSetup(this.catalogService);
+		// with every executor type: the launchers that an earlier Camel Launcher setup left behind go too
+		this.scheduleUnusedLauncherCleanup();
+	}
+
+	/**
+	 * Removes the unused Camel Launchers 5 minutes later. A storage that cannot be created is logged, and the extension
+	 * activates without the cleanup.
+	 */
+	public scheduleUnusedLauncherCleanup(): void {
+		try {
+			this.context.subscriptions.push(new CamelLauncherDownloader(this.context).removeUnusedLaunchersLater());
+		} catch (error) {
+			KaotoOutputChannel.logError('Failed to schedule the removal of the unused Camel Launchers', error);
+		}
 	}
 
 	public registerExecutorSetup(catalogService: KaotoCatalogService): void {
