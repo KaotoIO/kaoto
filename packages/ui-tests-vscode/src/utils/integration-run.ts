@@ -53,8 +53,13 @@ export function integrationRunTests(label: 'Run' | 'Deploy'): void {
 		});
 
 		it(`'${label}' button is available`, async function () {
-			const item = await getTreeItem(driver, integrationsSection, 'pipe1.pipe.yaml');
-			const button = await item?.getActionButton(label);
+			// The button shows up when the executor is ready, which can take a download of the Camel Launcher
+			const button = await driver.wait(
+				async () => (await getTreeItem(driver, integrationsSection, 'pipe1.pipe.yaml'))?.getActionButton(label),
+				180_000,
+				`'${label}' action button was not found!`,
+				1_000,
+			);
 			expect(button).to.not.be.undefined;
 		});
 
