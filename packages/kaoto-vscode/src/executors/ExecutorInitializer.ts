@@ -84,10 +84,19 @@ export async function ensureExecutorAvailable(
 			await publishResult(false, () => vscode.window.showWarningMessage(errorMessage));
 		} else {
 			KaotoOutputChannel.logError('Failed to setup executor', error);
-			await publishResult(false, () =>
-				vscode.window.showWarningMessage(`Failed to setup executor: ${errorMessage}. It will be configured when first needed.`),
-			);
+			await publishResult(false, () => offerRetry(errorMessage, () => ensureExecutorAvailable(context, contextHandler, true)));
 		}
+	}
+}
+
+/** Warns that the setup failed, for example without a network connection, and sets the executor up again on Retry */
+async function offerRetry(errorMessage: string, setUpAgain: () => Promise<void>): Promise<void> {
+	const selection = await vscode.window.showWarningMessage(
+		`Failed to setup executor: ${errorMessage}. The actions that need it are hidden until the setup succeeds.`,
+		'Retry',
+	);
+	if (selection === 'Retry') {
+		await setUpAgain();
 	}
 }
 
