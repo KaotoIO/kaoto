@@ -1,5 +1,6 @@
 import { assert } from 'chai';
 import * as vscode from 'vscode';
+import { ShellQuoting } from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -10,6 +11,7 @@ import { JBangExecutor } from '../../executors/JBangExecutor';
 import { CamelLauncherExecutor } from '../../executors/CamelLauncherExecutor';
 import { CamelLauncherDownloader } from '../../services/CamelLauncherDownloader';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
+import { JavaVersionChecker } from '../../utils/JavaVersionChecker';
 import { initializeKaotoCatalogService, preserveKaotoCatalogServiceInstance } from '../utils/TestSetup';
 
 suite('CamelExecutorFactory Tests', () => {
@@ -115,6 +117,30 @@ suite('CamelExecutorFactory Tests', () => {
 
 		assert.instanceOf(executor, CamelLauncherExecutor);
 	});
+
+	for (const { lookup, javaExecutable } of [
+		{ lookup: { status: 'found', executable: '/opt/jdk 21/bin/java', version: 21 }, javaExecutable: '/opt/jdk 21/bin/java' },
+		{ lookup: { status: 'tooOld', executable: '/usr/lib/jvm/java-11/bin/java', version: 11 }, javaExecutable: 'java' },
+		{ lookup: { status: 'notFound' }, javaExecutable: 'java' },
+	]) {
+		test(`Should run the Camel Launcher on ${javaExecutable} when the Java lookup reports ${lookup.status}`, async () => {
+			await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
+			installMockDownloader();
+			const requiredJavaVersions: number[] = [];
+			stub(JavaVersionChecker, 'findJava', async (requiredVersion: number) => {
+				requiredJavaVersions.push(requiredVersion);
+				return lookup;
+			});
+			// The Java of the lookup does not exist here; isAvailable() has its own tests
+			stub(CamelLauncherExecutor.prototype, 'isAvailable', async () => true);
+
+			const executor = await CamelExecutorFactory.createExecutor();
+			const result = await executor.execute('run', ['route.camel.yaml']);
+
+			assert.deepEqual(result.execution.command, { value: javaExecutable, quoting: ShellQuoting.Strong });
+			assert.deepEqual(requiredJavaVersions, [17]);
+		});
+	}
 
 	test('Should use jbang as default when no type specified', async () => {
 		await vscode.workspace.getConfiguration().update('kaoto.executor.type', undefined, vscode.ConfigurationTarget.Global);

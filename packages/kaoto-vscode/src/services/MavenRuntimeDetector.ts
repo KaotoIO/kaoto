@@ -1,4 +1,4 @@
-import { execSync } from 'child_process'; // NOSONAR
+import { execFileSync, execSync } from 'child_process'; // NOSONAR
 import { satisfies } from 'compare-versions';
 import { RuntimeMavenInformation } from '@kaoto/kaoto';
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
@@ -36,20 +36,18 @@ export class MavenRuntimeDetector {
 			// Ensure minimum version 4.13 for dependency runtime --json support
 			const camelVersionToUse = satisfies(normalizeVersionForSemver(camelVersion), '>=4.13') ? camelVersion : '4.13.0';
 
-			// Build command string based on executor type
-			// Use double quotes for -D and paths: single quotes are literal in cmd.exe on Windows
-			let fullCommand: string;
+			let response: string;
 			if (config.type === 'jbang') {
-				fullCommand = `jbang "-Dcamel.jbang.version=${camelVersionToUse}" camel@apache/camel dependency runtime --json pom.xml`;
+				// JBang is a script (jbang.cmd on Windows), so it needs a shell
+				// Use double quotes for -D: single quotes are literal in cmd.exe on Windows
+				const fullCommand = `jbang "-Dcamel.jbang.version=${camelVersionToUse}" camel@apache/camel dependency runtime --json pom.xml`;
+				response = execSync(fullCommand, { stdio: 'pipe', cwd: folderOfPomXml }).toString();
 			} else {
-				const jarPath = (executor as CamelLauncherExecutor).getJarPath();
-				fullCommand = `java -jar "${jarPath}" dependency runtime --json pom.xml`;
+				// Java runs without a shell, which could change its path, such as one with a $ in it
+				const launcherExecutor = executor as CamelLauncherExecutor;
+				const args = ['-jar', launcherExecutor.getJarPath(), 'dependency', 'runtime', '--json', 'pom.xml'];
+				response = execFileSync(launcherExecutor.getJavaExecutable(), args, { stdio: 'pipe', cwd: folderOfPomXml }).toString();
 			}
-
-			const response: string = execSync(fullCommand, {
-				stdio: 'pipe',
-				cwd: folderOfPomXml,
-			}).toString();
 
 			return JSON.parse(response) as RuntimeMavenInformation;
 		} catch (ex) {

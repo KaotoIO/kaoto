@@ -48,7 +48,7 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 	function createExecutorHandler(overrides: Partial<IExecutorHandler> = {}): IExecutorHandler {
 		return {
 			checkJbangOnPath: async () => false,
-			checkJavaOnPath: async () => true,
+			findJavaForCamelLauncher: async () => 'java',
 			checkJBangTrustedSources: async () => {},
 			checkCamelJBangPlugins: async () => {},
 			checkCamelLauncherPlugins: async () => {},
@@ -172,12 +172,12 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 
 	test('Should ignore that Java is missing after a newer JBang initialization', async () => {
 		const javaCheckStarted = createDeferred<void>();
-		const javaCheck = createDeferred<boolean>();
+		const javaCheck = createDeferred<string | undefined>();
 		executorType = 'camel-launcher';
 		const initialization = ensureExecutorAvailable(
 			context,
 			createExecutorHandler({
-				checkJavaOnPath: () => {
+				findJavaForCamelLauncher: () => {
 					javaCheckStarted.resolve();
 					return javaCheck.promise;
 				},
@@ -188,7 +188,7 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 		await ensureExecutorAvailable(context, createExecutorHandler({ checkJbangOnPath: async () => true }));
 		const availabilityOfNewer = [...publishedAvailability];
 
-		javaCheck.resolve(false);
+		javaCheck.resolve(undefined);
 		await initialization;
 
 		assert.isTrue(availabilityOfNewer.at(-1));
@@ -215,7 +215,7 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 			await ensureExecutorAvailable(
 				context,
 				createExecutorHandler({
-					checkCamelLauncherPlugins: async (launcherJarPath) => {
+					checkCamelLauncherPlugins: async (_javaExecutable, launcherJarPath) => {
 						// The plugins are checked before the commands of the executor can run
 						assert.deepEqual(publishedAvailability, [false]);
 						checkedLaunchers.push(launcherJarPath);
@@ -227,6 +227,26 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 			assert.deepEqual(publishedAvailability, [false, true]);
 		});
 	}
+
+	test('Should check the plugins with the Java that the Java lookup finds', async () => {
+		executorType = 'camel-launcher';
+		launcherVersion = '4.18.5';
+		launcherDownload.resolve('camel-launcher.jar');
+		const pluginChecks: string[][] = [];
+
+		await ensureExecutorAvailable(
+			context,
+			createExecutorHandler({
+				findJavaForCamelLauncher: async () => '/opt/jdk 21/bin/java',
+				checkCamelLauncherPlugins: async (javaExecutable, launcherJarPath) => {
+					pluginChecks.push([javaExecutable, launcherJarPath]);
+				},
+			}),
+		);
+
+		assert.deepEqual(pluginChecks, [['/opt/jdk 21/bin/java', 'camel-launcher.jar']]);
+		assert.deepEqual(publishedAvailability, [false, true]);
+	});
 
 	test('Should check the plugins again when a later selection needs another Camel Launcher', async () => {
 		executorType = 'camel-launcher';
@@ -337,13 +357,13 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 
 	test('Should tell the Java check that a newer initialization replaced it', async () => {
 		const javaCheckStarted = createDeferred<void>();
-		const javaCheck = createDeferred<boolean>();
+		const javaCheck = createDeferred<string | undefined>();
 		let isLatestInitialization: (() => boolean) | undefined;
 		executorType = 'camel-launcher';
 		const initialization = ensureExecutorAvailable(
 			context,
 			createExecutorHandler({
-				checkJavaOnPath: (isLatest) => {
+				findJavaForCamelLauncher: (isLatest) => {
 					isLatestInitialization = isLatest;
 					javaCheckStarted.resolve();
 					return javaCheck.promise;
@@ -357,7 +377,7 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 		await ensureExecutorAvailable(context, createExecutorHandler({ checkJbangOnPath: async () => true }));
 		assert.isFalse(isLatestInitialization?.());
 
-		javaCheck.resolve(false);
+		javaCheck.resolve(undefined);
 		await initialization;
 	});
 });

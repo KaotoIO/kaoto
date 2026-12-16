@@ -34,6 +34,7 @@ import {
 import { KaotoOutputChannel } from '../KaotoOutputChannel';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
 import { ensureExecutorAvailable } from '../../executors/ExecutorInitializer';
+import { findCamelLauncherJava } from '../../executors/helpers/CamelLauncherJava';
 import { IRegistrar } from './IRegistrar';
 
 export class ExecutorRegistrar implements IRegistrar {
@@ -83,7 +84,16 @@ export class ExecutorRegistrar implements IRegistrar {
 		return this.checkToolOnPath('JBang', verifyJBangExists, 'https://www.jbang.dev/documentation/jbang/latest/installation.html', isLatestInitialization);
 	}
 
-	public async checkJavaOnPath(isLatestInitialization: () => boolean): Promise<boolean> {
+	public async findJavaForCamelLauncher(isLatestInitialization: () => boolean): Promise<string | undefined> {
+		const javaExecutable = await findCamelLauncherJava();
+		if (javaExecutable) {
+			return javaExecutable;
+		}
+		// No Java 17 or later: keep java of the PATH, as before
+		return (await this.checkJavaOnPath(isLatestInitialization)) ? 'java' : undefined;
+	}
+
+	private async checkJavaOnPath(isLatestInitialization: () => boolean): Promise<boolean> {
 		return this.checkToolOnPath('Java', verifyJavaExists, 'https://adoptium.net/installation/', isLatestInitialization);
 	}
 
@@ -150,8 +160,8 @@ export class ExecutorRegistrar implements IRegistrar {
 	 * `kubernetes export --cluster-type=openshift` fails with an unknown option. The test plugin is not needed, as the
 	 * launchers that Kaoto uses for `camel test` run it without the plugin.
 	 */
-	public async checkCamelLauncherPlugins(launcherJarPath: string) {
-		const registeredPlugins = await runFileWithStatusBar('java', ['-jar', launcherJarPath, 'plugin', 'get'], 'Checking Camel Launcher plugins...');
+	public async checkCamelLauncherPlugins(javaExecutable: string, launcherJarPath: string) {
+		const registeredPlugins = await runFileWithStatusBar(javaExecutable, ['-jar', launcherJarPath, 'plugin', 'get'], 'Checking Camel Launcher plugins...');
 		if (!registeredPlugins.success) {
 			KaotoOutputChannel.logError(`Failed to list the Camel Launcher plugins: ${registeredPlugins.stderr}`);
 		}
@@ -161,7 +171,7 @@ export class ExecutorRegistrar implements IRegistrar {
 		}
 
 		const output = await runFileWithStatusBar(
-			'java',
+			javaExecutable,
 			['-jar', launcherJarPath, 'plugin', 'add', 'kubernetes'],
 			'Adding Camel Launcher kubernetes plugin...',
 		);
