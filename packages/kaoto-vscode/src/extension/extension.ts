@@ -19,6 +19,7 @@ import { VIEW_HELP } from '../constants';
 import { KaotoOutputChannel } from './KaotoOutputChannel';
 import { PortManager } from '../services/PortManager';
 import { CamelExecutorFactory } from '../executors/CamelExecutorFactory';
+import { CamelLauncherDownloader } from '../services/CamelLauncherDownloader';
 import { StepUpdateAction } from '@kaoto/kaoto/models';
 import { findClasspathRoot } from '../utils/ClasspathRootFinder';
 import { resolvePathsForFile } from '../utils/Path';
@@ -120,6 +121,8 @@ export async function activate(context: vscode.ExtensionContext) {
 }
 
 export async function deactivate() {
+	// first, as VS Code waits only a few seconds: a download that still runs when the extension host ends keeps its partial file
+	await CamelLauncherDownloader.cancelRunningDownloads();
 	if (languageServerRegistrar) {
 		await languageServerRegistrar.stop();
 	}
