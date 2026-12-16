@@ -39,6 +39,7 @@ import { XmlSchemaSimpleTypeRestriction } from '../../../xml-schema-ts/simple/Xm
 import { XmlSchemaSimpleTypeUnion } from '../../../xml-schema-ts/simple/XmlSchemaSimpleTypeUnion';
 import { XmlSchemaAnnotated } from '../../../xml-schema-ts/XmlSchemaAnnotated';
 import { parseQNameString } from '../../namespace-util';
+import { canTrustStoredPaths } from '../../schema-fingerprint';
 import { DocumentUtilService } from '../document-util.service';
 import { DependencyEdge, XmlSchemaAnalysisService } from './xml-schema-analysis.service';
 import { XmlSchemaAssembly, XmlSchemaDerivation } from './xml-schema-assembly.model';
@@ -176,6 +177,7 @@ export class XmlSchemaDocumentService {
     const restoration = DocumentUtilService.processOverrides(document, resolvedDefinition, namespaceMap, {
       parseTypeOverride: XmlSchemaTypesService.parseTypeOverride,
       resolveSubstituteFn: XmlSchemaTypesService.resolveSubstitution,
+      strict: !canTrustStoredPaths(resolvedDefinition, definitionFiles),
     });
 
     const rootElementOptions = XmlSchemaDocumentUtilService.collectRootElementOptions(collection, analysis.edges);

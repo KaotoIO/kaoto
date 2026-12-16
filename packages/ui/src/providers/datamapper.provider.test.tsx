@@ -22,6 +22,7 @@ import { DocumentService } from '../services/document/document.service';
 import { JsonSchemaField } from '../services/document/json-schema/json-schema-document.model';
 import { MappingService } from '../services/mapping/mapping.service';
 import { MappingSerializerService } from '../services/mapping/mapping-serializer.service';
+import { computeSchemaFingerprint } from '../services/schema-fingerprint';
 import { MappingLinksService } from '../services/visualization/mapping-links.service';
 import { TreeUIService } from '../services/visualization/tree-ui.service';
 import {
@@ -629,6 +630,174 @@ describe('DataMapperProvider', () => {
       expect(persisted.documentType).toBe(DocumentType.TARGET_BODY);
       expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([KEPT_PATH]);
       expect(screen.queryByText(/could not be restored/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('persisted overrides the documents restored at a new location', () => {
+    const choicesXsd = (choices: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="urn:t" targetNamespace="urn:t" elementFormDefault="qualified">
+  <xs:element name="Root">
+    <xs:complexType><xs:sequence>${choices}</xs:sequence></xs:complexType>
+  </xs:element>
+</xs:schema>`;
+    const EMAIL_CHOICE = '<xs:choice><xs:element name="email" type="xs:string"/></xs:choice>';
+    const INSERTED_CHOICE = '<xs:choice><xs:element name="fax" type="xs:string"/></xs:choice>';
+
+    const SAVED_PATH = '/ns0:Root/{choice:0}/ns0:email';
+    const NEW_PATH = '/ns0:Root/{choice:1}/ns0:email';
+    const GONE_PATH = '/ns0:Root/{choice:0}/ns0:gone';
+    const RELOCATED_TITLE = /1 saved setting was restored at a new location in Source body/;
+    const UNRESTORED_TITLE = /1 saved setting could not be restored in Source body/;
+
+    /**
+     * A source body saved against one compositor and reopened after another was inserted before it:
+     * one override is found at its new path, the other addresses a field that is gone.
+     */
+    const shiftedModel = () => {
+      const definition = new DocumentDefinition(
+        DocumentType.SOURCE_BODY,
+        DocumentDefinitionType.XML_SCHEMA,
+        BODY_DOCUMENT_ID,
+        { 'root.xsd': choicesXsd(INSERTED_CHOICE + EMAIL_CHOICE) },
+      );
+      definition.schemaFingerprint = computeSchemaFingerprint({ 'root.xsd': choicesXsd(EMAIL_CHOICE) });
+      definition.fieldTypeOverrides = [SAVED_PATH, GONE_PATH].map((schemaPath) => ({
+        schemaPath,
+        type: 'xs:int',
+        originalType: 'xs:string',
+        variant: FieldOverrideVariant.FORCE,
+      }));
+      const model = new DocumentInitializationModel();
+      model.sourceBody = definition;
+      model.namespaceMap = { ns0: 'urn:t' };
+      return model;
+    };
+
+    const renderShifted = (onUpdateDocument?: Mock) => {
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <DataMapperProvider documentInitializationModel={shiftedModel()} onUpdateDocument={onUpdateDocument}>
+          {children}
+        </DataMapperProvider>
+      );
+      return renderHook(() => useDataMapper(), { wrapper });
+    };
+
+    it('shows the moved setting apart from the unrestored one, with where it moved', async () => {
+      renderShifted();
+
+      const relocatedAlert = await screen.findByTestId(
+        `relocated-overrides-alert-${DocumentType.SOURCE_BODY}-${BODY_DOCUMENT_ID}`,
+      );
+      expect(within(relocatedAlert).getByText(RELOCATED_TITLE)).toBeInTheDocument();
+      expect(screen.getByText(UNRESTORED_TITLE)).toBeInTheDocument();
+
+      await act(async () => {
+        within(relocatedAlert)
+          .getByRole('button', { name: /alert details/i })
+          .click();
+      });
+      expect(
+        within(relocatedAlert).getByText(`Override Field moved from "${SAVED_PATH}" to "${NEW_PATH}"`),
+      ).toBeInTheDocument();
+    });
+
+    it('saves the new location on Keep, and leaves the unrestored setting listed', async () => {
+      const onUpdateDocument = vi.fn();
+      renderShifted(onUpdateDocument);
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: 'Keep the new location' })).click();
+      });
+
+      expect(onUpdateDocument).toHaveBeenCalledTimes(1);
+      const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
+      expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([NEW_PATH, GONE_PATH]);
+      expect(screen.queryByText(RELOCATED_TITLE)).not.toBeInTheDocument();
+      expect(screen.getByText(UNRESTORED_TITLE)).toBeInTheDocument();
+    });
+
+    it('closes the moved-setting alert alone, without saving', async () => {
+      const onUpdateDocument = vi.fn();
+      renderShifted(onUpdateDocument);
+
+      const relocatedAlert = await screen.findByTestId(
+        `relocated-overrides-alert-${DocumentType.SOURCE_BODY}-${BODY_DOCUMENT_ID}`,
+      );
+      await act(async () => {
+        within(relocatedAlert)
+          .getByRole('button', { name: /close info alert/i })
+          .click();
+      });
+
+      expect(onUpdateDocument).not.toHaveBeenCalled();
+      expect(screen.queryByText(RELOCATED_TITLE)).not.toBeInTheDocument();
+      expect(screen.getByText(UNRESTORED_TITLE)).toBeInTheDocument();
+    });
+
+    it('closes the unrestored-setting alert alone, leaving the moved one to confirm', async () => {
+      renderShifted();
+
+      const unrestoredAlert = await screen.findByTestId(
+        `unrestored-overrides-alert-${DocumentType.SOURCE_BODY}-${BODY_DOCUMENT_ID}`,
+      );
+      await act(async () => {
+        within(unrestoredAlert)
+          .getByRole('button', { name: /close warning alert/i })
+          .click();
+      });
+
+      expect(screen.queryByText(UNRESTORED_TITLE)).not.toBeInTheDocument();
+      expect(screen.getByText(RELOCATED_TITLE)).toBeInTheDocument();
+    });
+
+    it('takes the moved setting off once any change saves the document', async () => {
+      // Discarding the unrestored setting saves the definition, new path included.
+      const onUpdateDocument = vi.fn();
+      renderShifted(onUpdateDocument);
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: 'Discard this setting' })).click();
+      });
+
+      const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
+      expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([NEW_PATH]);
+      expect(screen.queryByText(RELOCATED_TITLE)).not.toBeInTheDocument();
+      expect(screen.queryByText(UNRESTORED_TITLE)).not.toBeInTheDocument();
+    });
+
+    it('only closes the moved-setting alert when the parameter is gone by the time Keep is pressed', async () => {
+      const definition = shiftedModel().sourceBody;
+      const param = new DocumentDefinition(
+        DocumentType.PARAM,
+        DocumentDefinitionType.XML_SCHEMA,
+        'orderId',
+        definition.definitionFiles,
+      );
+      param.schemaFingerprint = definition.schemaFingerprint;
+      param.fieldTypeOverrides = definition.fieldTypeOverrides!.slice(0, 1);
+      const model = new DocumentInitializationModel();
+      model.sourceParameters = { orderId: param };
+      model.namespaceMap = { ns0: 'urn:t' };
+      const onUpdateDocument = vi.fn();
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <DataMapperProvider documentInitializationModel={model} onUpdateDocument={onUpdateDocument}>
+          {children}
+        </DataMapperProvider>
+      );
+      const { result } = renderHook(() => useDataMapper(), { wrapper });
+      expect(await screen.findByText(/restored at a new location in Parameter "orderId"/)).toBeInTheDocument();
+
+      act(() => {
+        result.current.sourceParameterMap.delete('orderId');
+        result.current.refreshSourceParameters();
+      });
+      await act(async () => {
+        screen.getByRole('button', { name: 'Keep the new location' }).click();
+      });
+
+      expect(onUpdateDocument).not.toHaveBeenCalled();
+      expect(screen.queryByText(/restored at a new location/)).not.toBeInTheDocument();
     });
   });
 

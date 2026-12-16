@@ -187,13 +187,27 @@ export type TaggedOverride =
  *
  * - `unresolved` — the schema no longer has the field the path names, or the field it names is no
  *   longer the kind of field the override applies to.
+ * - `ambiguous` — several fields match and nothing distinguishes them. Not applied on purpose:
+ *   an override silently moved to a neighbouring field is worse than one that is missing, because
+ *   a missing override is visible and a misplaced one reads as the user's own choice.
+ * - `searchExhausted` — the search for the field grew too large to finish, so nothing can be said
+ *   either way. Distinct from `ambiguous`, which asserts that several fields really do match.
  * - `missingMember` — the choice is still there, but no longer has the member the selection names.
  * - `unreadableType` — the field was found but the recorded type cannot be parsed, typically a
  *   namespace prefix the document no longer registers.
  * - `unknownSubstitute` — the field was found but the recorded substitute element is not among
  *   the candidates it offers.
+ * - `conflict` — two overrides resolved onto the same field, so at least one of them was recorded
+ *   for a field the schema no longer tells apart. Applying both would let array order decide.
  */
-export type OverrideRestorationFailureReason = 'unresolved' | 'missingMember' | 'unreadableType' | 'unknownSubstitute';
+export type OverrideRestorationFailureReason =
+  | 'unresolved'
+  | 'ambiguous'
+  | 'searchExhausted'
+  | 'missingMember'
+  | 'unreadableType'
+  | 'unknownSubstitute'
+  | 'conflict';
 
 /**
  * A persisted override that was left unapplied. It carries the entry itself rather than only its
@@ -203,14 +217,23 @@ export type OverrideRestorationFailureReason = 'unresolved' | 'missingMember' | 
 export type OverrideRestorationFailure = TaggedOverride & { reason: OverrideRestorationFailureReason };
 
 /**
- * What could not be restored on one document. The entries stay in the document's definition, and
- * so in `.kaoto`: a failed lookup is no proof the field is gone for good, and the schema may be
- * fixed. Whether to drop them is the user's decision.
+ * A persisted override restored on a field its stored path no longer names: the schema changed
+ * around it, and exactly one field still matched. The entry already holds the new path, so the
+ * next save of the document records it; `from` is the path it was saved under.
+ */
+export type RelocatedOverride = TaggedOverride & { from: string };
+
+/**
+ * What one document could not restore as saved. Unrestored entries stay in the document's
+ * definition, and so in `.kaoto`: a failed lookup is no proof the field is gone for good, and the
+ * schema may be fixed. Whether to drop them is the user's decision. Relocated entries are applied,
+ * but on a field the user has not confirmed yet.
  */
 export interface IOverrideRestorationReport {
   documentType: DocumentType;
   documentId: string;
   failures: OverrideRestorationFailure[];
+  relocated: RelocatedOverride[];
 }
 
 /**

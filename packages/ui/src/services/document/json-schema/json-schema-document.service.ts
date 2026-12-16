@@ -3,6 +3,7 @@ import { JSONSchema7Definition } from 'json-schema';
 import { DocumentDefinition } from '../../../models/datamapper';
 import { Types } from '../../../models/datamapper/types';
 import { QName } from '../../../xml-schema-ts/QName';
+import { canTrustStoredPaths } from '../../schema-fingerprint';
 import { DocumentUtilService } from '../document-util.service';
 import type { JsonSchemaAnalysisReport } from './json-schema-analysis.service';
 import { JsonSchemaAnalysisService } from './json-schema-analysis.service';
@@ -127,7 +128,10 @@ export class JsonSchemaDocumentService {
       // JSON Schema has no element substitution, so only two of the three kinds are restored.
       { fieldTypeOverrides: definition.fieldTypeOverrides, choiceSelections: definition.choiceSelections },
       namespaceMap,
-      { parseTypeOverride: JsonSchemaTypesService.parseTypeOverride },
+      {
+        parseTypeOverride: JsonSchemaTypesService.parseTypeOverride,
+        strict: !canTrustStoredPaths(definition, definition.definitionFiles),
+      },
     );
 
     const validationWarnings = analysisResult.warnings;

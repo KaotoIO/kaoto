@@ -27,7 +27,7 @@ import {
   useState,
 } from 'react';
 
-import { UnrestoredOverridesAlert } from '../components/Document/UnrestoredOverridesAlert';
+import { RelocatedOverridesAlert, UnrestoredOverridesAlert } from '../components/Document/OverrideRestorationAlerts';
 import { Loading } from '../components/Loading';
 import {
   DEFAULT_DATAMAPPER_SETTINGS,
@@ -345,9 +345,9 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
     (name: string) => {
       sourceParameterMap.delete(name);
       refreshSourceParameters();
-      // The parameter's saved settings go with it, so its unrestored ones have nothing left to report.
+      // The parameter's saved settings go with it, so its report has nothing left to say.
       setOverrideRestorations((reports) =>
-        DocumentUtilService.retainPersistedFailures(reports, DocumentType.PARAM, name, {}),
+        DocumentUtilService.reconcileWithSavedDefinition(reports, DocumentType.PARAM, name, {}),
       );
       onDeleteParameter?.(name);
     },
@@ -525,8 +525,14 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
       }
       // An unrestored entry is listed only while it is still saved: discarded, replaced by a setting
       // reapplied on the same field, or wiped by attaching a schema, it has nothing left to report.
+      // A relocated one is saved at its new location now, so there is nothing left to confirm.
       setOverrideRestorations((reports) =>
-        DocumentUtilService.retainPersistedFailures(reports, document.documentType, document.documentId, definition),
+        DocumentUtilService.reconcileWithSavedDefinition(
+          reports,
+          document.documentType,
+          document.documentId,
+          definition,
+        ),
       );
       applyStepSettingsPatch(onUpdateDocument?.(definition));
     },
@@ -549,33 +555,66 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
     setAlerts((prev) => prev.filter((a) => a !== option));
   }, []);
 
-  /** Hides the report for this session. The entries stay saved, so it is raised again on the next open. */
-  const closeOverrideRestoration = useCallback((report: IOverrideRestorationReport) => {
-    setOverrideRestorations((reports) => reports.filter((r) => r !== report));
+  /**
+   * Hides one part of a report for this session: the unrestored entries stay saved, so they are
+   * raised again on the next open, and relocated ones are saved at their new location with the
+   * next change to the document.
+   */
+  const closeOverrideRestoration = useCallback((report: IOverrideRestorationReport, part: 'failures' | 'relocated') => {
+    setOverrideRestorations((reports) =>
+      reports.flatMap((r) => {
+        if (r !== report) return [r];
+        const rest = { ...r, [part]: [] };
+        return rest.failures.length > 0 || rest.relocated.length > 0 ? [rest] : [];
+      }),
+    );
   }, []);
+
+  const getReportDocument = useCallback(
+    (report: IOverrideRestorationReport): IDocument | undefined => {
+      switch (report.documentType) {
+        case DocumentType.SOURCE_BODY:
+          return sourceBodyDocument;
+        case DocumentType.TARGET_BODY:
+          return targetBodyDocument;
+        case DocumentType.PARAM:
+          return sourceParameterMap.get(report.documentId);
+      }
+    },
+    [sourceBodyDocument, sourceParameterMap, targetBodyDocument],
+  );
+
+  /** Saves the document's definition, which reconciles its report with what is now saved. */
+  const saveReportDocument = useCallback(
+    (document: IDocument) => {
+      updateDocument(document, document.definition, document.getReferenceId(latestMappingTree.current.namespaceMap));
+    },
+    [updateDocument],
+  );
 
   const discardUnrestoredOverrides = useCallback(
     (report: IOverrideRestorationReport) => {
-      let document: IDocument | undefined;
-      switch (report.documentType) {
-        case DocumentType.SOURCE_BODY:
-          document = sourceBodyDocument;
-          break;
-        case DocumentType.TARGET_BODY:
-          document = targetBodyDocument;
-          break;
-        case DocumentType.PARAM:
-          document = sourceParameterMap.get(report.documentId);
-      }
+      const document = getReportDocument(report);
       if (!document) {
-        closeOverrideRestoration(report);
+        closeOverrideRestoration(report, 'failures');
         return;
       }
       DocumentUtilService.discardUnrestoredOverrides(document, report.failures);
-      // Persists the pruned definition, which also takes the discarded entries off the report.
-      updateDocument(document, document.definition, document.getReferenceId(latestMappingTree.current.namespaceMap));
+      saveReportDocument(document);
     },
-    [closeOverrideRestoration, sourceBodyDocument, sourceParameterMap, targetBodyDocument, updateDocument],
+    [closeOverrideRestoration, getReportDocument, saveReportDocument],
+  );
+
+  const keepRelocatedOverrides = useCallback(
+    (report: IOverrideRestorationReport) => {
+      const document = getReportDocument(report);
+      if (!document) {
+        closeOverrideRestoration(report, 'relocated');
+        return;
+      }
+      saveReportDocument(document);
+    },
+    [closeOverrideRestoration, getReportDocument, saveReportDocument],
   );
 
   // Show all variables regardless of scope depth — they are defined via target-side context menu
@@ -646,18 +685,35 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
       ) : (
         <>
           <AlertGroup isToast>
-            {overrideRestorations.map((report) => (
-              <UnrestoredOverridesAlert
-                key={`${report.documentType}|${report.documentId}`}
-                report={report}
-                onDiscard={() => {
-                  discardUnrestoredOverrides(report);
-                }}
-                onClose={() => {
-                  closeOverrideRestoration(report);
-                }}
-              />
-            ))}
+            {overrideRestorations.flatMap((report) => {
+              const key = `${report.documentType}|${report.documentId}`;
+              return [
+                report.failures.length > 0 && (
+                  <UnrestoredOverridesAlert
+                    key={`unrestored|${key}`}
+                    report={report}
+                    onDiscard={() => {
+                      discardUnrestoredOverrides(report);
+                    }}
+                    onClose={() => {
+                      closeOverrideRestoration(report, 'failures');
+                    }}
+                  />
+                ),
+                report.relocated.length > 0 && (
+                  <RelocatedOverridesAlert
+                    key={`relocated|${key}`}
+                    report={report}
+                    onKeep={() => {
+                      keepRelocatedOverrides(report);
+                    }}
+                    onClose={() => {
+                      closeOverrideRestoration(report, 'relocated');
+                    }}
+                  />
+                ),
+              ];
+            })}
             {alerts.map((option, index) => (
               <Alert
                 key={option.key ?? `alert-key-${index}`}
