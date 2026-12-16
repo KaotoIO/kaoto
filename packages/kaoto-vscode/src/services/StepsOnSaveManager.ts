@@ -2,8 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'path'; // NOSONAR
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
 import { findFolderOfPomXml } from '../utils/Path';
-import { normalizeVersionForSemver } from '../utils/Version';
-import { satisfies } from 'compare-versions';
+import { versionSatisfies } from '../utils/Version';
 import { CamelTaskFactory } from '../tasks/CamelTaskFactory';
 import { CamelCommandAPI } from '../executors/api/CamelCommandAPI';
 import { KaotoCatalogService } from './KaotoCatalogService';
@@ -50,7 +49,8 @@ export class StepsOnSaveManager {
 		const catalog = await catalogService.getSelectedIntegrationCatalog();
 		const camelVersion = catalogService.getCamelVersionForCLI(catalog, executorType) || DEFAULT_CAMEL_VERSION_FALLBACK;
 
-		if (satisfies(normalizeVersionForSemver(camelVersion), '<4.14')) {
+		// Only skip when the version is known to be <4.14; proceed with the update when the version cannot be read
+		if (versionSatisfies(camelVersion, '<4.14') === true) {
 			KaotoOutputChannel.logWarning('Camel version is <4.14. Skipping update on save for Camel dependencies in pom.xml.');
 			vscode.window.setStatusBarMessage('Kaoto: Camel version is <4.14. Skipping update on save for Camel dependencies in pom.xml.', 5_000);
 			return; // skip update on save for Camel <4.14
