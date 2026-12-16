@@ -14,7 +14,7 @@ Kaoto now runs Camel commands with the **Camel Launcher** by default, instead of
 
 Kaoto now runs Camel commands with the [Camel Launcher](https://camel.apache.org/manual/camel-jbang-launcher.html) by default, instead of Camel JBang. To run, export and deploy your integrations, you only need Java 17 or newer, from `JAVA_HOME` or the `PATH`: Kaoto downloads the launcher for you.
 
-**Known limitation:** deploying does not work yet with the Red Hat catalogs of Camel Main, which include the default catalog, because the Maven build needs two plugins that are not available in a Red Hat version. This will be fixed in the next release of Kaoto. Until then, select a community catalog, such as Camel Main 4.22.2, to deploy your integration. Running and exporting work with the Red Hat catalogs.
+**Known limitation:** deploying does not work yet with the Red Hat catalogs of Camel Main, which include the default catalog, because the Maven build needs two plugins that are not available in a Red Hat version. A fix is in progress and will come soon in a future version of Kaoto. Until then, select a community catalog, such as Camel Main 4.22.2, to deploy your integration. Running and exporting work with the Red Hat catalogs.
 
 You still need JBang for Citrus tests that run a Camel route, because Citrus starts the route with JBang, and for catalogs without a Camel Launcher, such as Camel 4.10.
 
