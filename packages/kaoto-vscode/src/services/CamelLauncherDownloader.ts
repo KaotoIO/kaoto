@@ -27,8 +27,8 @@ export class LauncherNotFoundError extends Error {
 export class CamelLauncherDownloader {
 	private static readonly MAVEN_CENTRAL_BASE = 'https://repo1.maven.org/maven2/org/apache/camel/camel-launcher';
 	private static readonly REDHAT_MAVEN_BASE = 'https://maven.repository.redhat.com/ga/org/apache/camel/camel-launcher';
-	/** Downloads that are running, by JAR path, shared by all instances */
-	private static readonly downloadsInProgress = new Map<string, Promise<void>>();
+	/** Downloads that are running, by JAR path, shared by all instances, with the controller that stops each one */
+	private static readonly downloadsInProgress = new Map<string, { download: Promise<void>; abort: AbortController }>();
 	private readonly storageDir: string;
 
 	constructor(
@@ -72,15 +72,29 @@ export class CamelLauncherDownloader {
 	private downloadOnce(version: string, launcherDir: string, jarPath: string): Promise<void> {
 		const runningDownload = CamelLauncherDownloader.downloadsInProgress.get(jarPath);
 		if (runningDownload) {
-			return runningDownload;
+			return runningDownload.download;
 		}
 
 		KaotoOutputChannel.logInfo(`Downloading Camel Launcher ${version}...`);
-		const download = this.downloadLauncher(version, launcherDir).finally(() => {
+		const abort = new AbortController();
+		const download = this.downloadLauncher(version, launcherDir, abort.signal).finally(() => {
 			CamelLauncherDownloader.downloadsInProgress.delete(jarPath);
 		});
-		CamelLauncherDownloader.downloadsInProgress.set(jarPath, download);
+		CamelLauncherDownloader.downloadsInProgress.set(jarPath, { download, abort });
 		return download;
+	}
+
+	/**
+	 * Stops the running downloads of all instances and waits until they end, so that each removes its partial file.
+	 * The extension calls it when it stops: VS Code ends the extension host right after, and a download that is still
+	 * running then keeps its partial file in the storage.
+	 */
+	static async cancelRunningDownloads(): Promise<void> {
+		const runningDownloads = [...CamelLauncherDownloader.downloadsInProgress.values()];
+		for (const { abort } of runningDownloads) {
+			abort.abort();
+		}
+		await Promise.allSettled(runningDownloads.map(({ download }) => download));
 	}
 
 	/**
@@ -93,14 +107,14 @@ export class CamelLauncherDownloader {
 	/**
 	 * Download Camel Launcher JAR from appropriate Maven repository
 	 */
-	private async downloadLauncher(version: string, targetDir: string): Promise<void> {
+	private async downloadLauncher(version: string, targetDir: string, signal: AbortSignal): Promise<void> {
 		const jarPath = path.join(targetDir, `camel-launcher-${version}.jar`);
 		const mavenBaseUrl = this.getMavenBaseUrl(version);
 		const downloadUrl = `${mavenBaseUrl}/${version}/camel-launcher-${version}.jar`;
 
 		try {
 			KaotoOutputChannel.logInfo(`Downloading JAR from: ${downloadUrl}`);
-			await downloadIntoPlace(this.download, downloadUrl, jarPath);
+			await downloadIntoPlace(this.download, downloadUrl, jarPath, { signal });
 			KaotoOutputChannel.logInfo(`JAR downloaded successfully to: ${jarPath}`);
 		} catch (error) {
 			// Handle 404 errors with a specific error type

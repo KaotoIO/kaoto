@@ -29,6 +29,25 @@ function createPausedDownload() {
 	return { download, requestedUrls, downloadStarted, finishDownload };
 }
 
+/**
+ * A download that writes part of the JAR and then runs until its signal aborts it, as a download does when the
+ * extension stops during it. `downloadStarted` resolves once the partial file is written.
+ */
+function createAbortableDownload() {
+	let markStarted!: () => void;
+	const downloadStarted = new Promise<void>((resolve) => {
+		markStarted = resolve;
+	});
+	const download: FileDownload = async (_url, targetPath, _onProgress, signal) => {
+		await fs.promises.writeFile(targetPath, 'partial content');
+		markStarted();
+		await new Promise<void>((_resolve, reject) => {
+			signal?.addEventListener('abort', () => reject(signal.reason));
+		});
+	};
+	return { download, downloadStarted };
+}
+
 suite('CamelLauncherDownloader Tests', () => {
 	let downloader: CamelLauncherDownloader;
 	let testStoragePath: string;
@@ -197,6 +216,37 @@ suite('CamelLauncherDownloader Tests', () => {
 		await Promise.all([firstCall, secondCall]);
 
 		assert.lengthOf(requestedUrls, 1);
+	});
+
+	test('Should stop a running download and keep no partial JAR when the running downloads are cancelled', async () => {
+		const version = '4.18.0';
+		const { download, downloadStarted } = createAbortableDownload();
+		const outcome = new CamelLauncherDownloader(undefined, testStoragePath, download).ensureLauncher(version).then(
+			() => 'downloaded',
+			() => 'failed',
+		);
+		await downloadStarted;
+
+		await CamelLauncherDownloader.cancelRunningDownloads();
+
+		assert.equal(await outcome, 'failed');
+		assert.isEmpty(fs.readdirSync(path.join(testStoragePath, `camel-launcher-${version}`)));
+	});
+
+	test('Should download again after the running downloads were cancelled', async () => {
+		const version = '4.18.0';
+		const { download: abortableDownload, downloadStarted } = createAbortableDownload();
+		const cancelledCall = new CamelLauncherDownloader(undefined, testStoragePath, abortableDownload).ensureLauncher(version).catch(() => undefined);
+		await downloadStarted;
+		await CamelLauncherDownloader.cancelRunningDownloads();
+		await cancelledCall;
+		const download: FileDownload = async (_url, targetPath) => {
+			await fs.promises.writeFile(targetPath, 'downloaded jar content');
+		};
+
+		const result = await new CamelLauncherDownloader(undefined, testStoragePath, download).ensureLauncher(version);
+
+		assert.equal(fs.readFileSync(result, 'utf8'), 'downloaded jar content');
 	});
 
 	test('Should download again after a failed download', async () => {
