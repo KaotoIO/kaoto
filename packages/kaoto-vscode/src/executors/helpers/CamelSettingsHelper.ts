@@ -1,6 +1,5 @@
 import { workspace, window, Uri, RelativePattern } from 'vscode';
 import { dirname } from 'path'; // NOSONAR
-import { satisfies } from 'compare-versions';
 import { KaotoOutputChannel } from '../../extension/KaotoOutputChannel';
 import { ArgumentConflict, ArgumentConflictDetector } from '../../utils/ArgumentConflictDetector';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
@@ -18,7 +17,7 @@ import {
 	DEFAULT_CAMEL_VERSION_FALLBACK,
 } from '../../constants';
 import { resolvePaths } from '../../utils/Path';
-import { isRedHatBuild, normalizeVersionForSemver, versionSatisfies } from '../../utils/Version';
+import { isRedHatBuild, versionSatisfies } from '../../utils/Version';
 
 export interface ProcessedArguments {
 	args: string[];
@@ -153,9 +152,9 @@ export class CamelSettingsHelper {
 		}
 
 		const ctx = this.getCatalogContextSync();
-		const normalizedVersion = normalizeVersionForSemver(ctx.camelVersion);
+		// Treat a version that cannot be read (including an empty one) as >=4.14, using --management-port
 		const useManagementPort =
-			ctx.runtime === RuntimeType.QUARKUS || ctx.runtime === RuntimeType.SPRING_BOOT || !normalizedVersion || satisfies(normalizedVersion, '>=4.14');
+			ctx.runtime === RuntimeType.QUARKUS || ctx.runtime === RuntimeType.SPRING_BOOT || versionSatisfies(ctx.camelVersion, '>=4.14') !== false;
 		const effectivePort = port ?? 8080;
 		const argument = useManagementPort ? `--management-port=${effectivePort}` : `--port=${effectivePort}`;
 

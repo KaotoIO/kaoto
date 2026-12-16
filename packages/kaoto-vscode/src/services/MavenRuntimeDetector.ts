@@ -1,12 +1,11 @@
 import { execFileSync, execSync } from 'child_process'; // NOSONAR
-import { satisfies } from 'compare-versions';
 import { RuntimeMavenInformation } from '@kaoto/kaoto';
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
 import { KaotoCatalogService } from './KaotoCatalogService';
 import { CamelExecutorFactory } from '../executors/CamelExecutorFactory';
 import { CamelLauncherExecutor } from '../executors/CamelLauncherExecutor';
 import { findFolderOfPomXml } from '../utils/Path';
-import { normalizeVersionForSemver } from '../utils/Version';
+import { versionSatisfies } from '../utils/Version';
 import { DEFAULT_CAMEL_VERSION_FALLBACK } from '../constants';
 
 /**
@@ -33,8 +32,8 @@ export class MavenRuntimeDetector {
 			const catalog = await catalogService.getSelectedIntegrationCatalog();
 			const camelVersion = catalogService.getCamelVersionForCLI(catalog, config.type) || DEFAULT_CAMEL_VERSION_FALLBACK;
 
-			// Ensure minimum version 4.13 for dependency runtime --json support
-			const camelVersionToUse = satisfies(normalizeVersionForSemver(camelVersion), '>=4.13') ? camelVersion : '4.13.0';
+			// Ensure minimum version 4.13 for dependency runtime --json support; fall back to 4.13.0 when the version cannot be read
+			const camelVersionToUse = versionSatisfies(camelVersion, '>=4.13') === true ? camelVersion : '4.13.0';
 
 			let response: string;
 			if (config.type === 'jbang') {

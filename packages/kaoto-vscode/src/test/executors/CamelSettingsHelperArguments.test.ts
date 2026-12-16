@@ -603,6 +603,15 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 			});
 		}
 
+		for (const unreadableVersion of ['next', '4.10.7.redhat-00009-0001']) {
+			test(`uses the management port when the Camel version cannot be read (${unreadableVersion})`, async () => {
+				select({ ...catalog('Main', '4.14.9'), version: unreadableVersion, camelCatalogVersion: undefined }, executor('jbang'));
+				await helper.getRunSourceDirArguments(folder);
+
+				expect(helper.getPortArgument(8081).argument).to.equal('--management-port=8081');
+			});
+		}
+
 		test('defaults to port 8080', () => {
 			expect(helper.getPortArgument().resolvedPort).to.equal(8080);
 		});

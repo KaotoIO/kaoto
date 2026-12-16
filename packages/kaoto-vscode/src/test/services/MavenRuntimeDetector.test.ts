@@ -26,7 +26,10 @@ import { preserveKaotoCatalogServiceInstance } from '../utils/TestSetup';
 
 suite('MavenRuntimeDetector', () => {
 	const restores: (() => void)[] = [];
+	const expectedRuntimeInfo = { runtime: 'camel-main', camelVersion: '4.18.5' };
 	let projectFolder: string;
+	let integrationFilePath: string;
+	let configuredVersion: string;
 	let executedCommands: string[];
 	let executedFiles: { file: string; args: string[]; cwd: string | undefined }[];
 
@@ -36,24 +39,32 @@ suite('MavenRuntimeDetector', () => {
 		restores.push(() => Object.defineProperty(target, key, { value: original, configurable: true, writable: true }));
 	}
 
+	function stubJBangExecutor(): void {
+		stub(CamelExecutorFactory, 'createExecutor', async () => ({
+			getConfig: () => ({ type: 'jbang', version: '4.18.5' }),
+		}));
+	}
+
 	setup(() => {
 		projectFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'kaoto-maven-project-'));
 		fs.writeFileSync(path.join(projectFolder, 'pom.xml'), '<project/>');
+		integrationFilePath = path.join(projectFolder, 'route.camel.yaml');
+		configuredVersion = '4.18.5';
 		executedCommands = [];
 		executedFiles = [];
 
 		restores.push(preserveKaotoCatalogServiceInstance());
 		(KaotoCatalogService as unknown as { instance: unknown }).instance = {
 			getSelectedIntegrationCatalog: async () => undefined,
-			getCamelVersionForCLI: () => '4.18.5',
+			getCamelVersionForCLI: () => configuredVersion,
 		};
 		stub(childProcess, 'execSync', (command: string) => {
 			executedCommands.push(command);
-			return Buffer.from('{"runtime":"camel-main","camelVersion":"4.18.5"}');
+			return Buffer.from(JSON.stringify(expectedRuntimeInfo));
 		});
 		stub(childProcess, 'execFileSync', (file: string, args: string[], options: { cwd?: string }) => {
 			executedFiles.push({ file, args, cwd: options.cwd });
-			return Buffer.from('{"runtime":"camel-main","camelVersion":"4.18.5"}');
+			return Buffer.from(JSON.stringify(expectedRuntimeInfo));
 		});
 	});
 
@@ -70,12 +81,51 @@ suite('MavenRuntimeDetector', () => {
 		const executor = new CamelLauncherExecutor({ type: 'camel-launcher', version: '4.18.5' }, '/launchers/camel-launcher.jar', javaExecutable);
 		stub(CamelExecutorFactory, 'createExecutor', async () => executor);
 
-		const runtimeInfo = await MavenRuntimeDetector.getRuntimeInfoFromMavenContext(path.join(projectFolder, 'route.camel.yaml'));
+		const runtimeInfo = await MavenRuntimeDetector.getRuntimeInfoFromMavenContext(integrationFilePath);
 
 		assert.isEmpty(executedCommands);
 		assert.deepEqual(executedFiles, [
 			{ file: javaExecutable, args: ['-jar', '/launchers/camel-launcher.jar', 'dependency', 'runtime', '--json', 'pom.xml'], cwd: projectFolder },
 		]);
-		assert.deepEqual(runtimeInfo, { runtime: 'camel-main', camelVersion: '4.18.5' } as unknown as typeof runtimeInfo);
+		assert.deepEqual(runtimeInfo, expectedRuntimeInfo as unknown as typeof runtimeInfo);
 	});
+
+	for (const version of ['4.14.0', '4.14.2.redhat-00006']) {
+		test(`Should keep the Camel version when it is at least 4.13 (${version})`, async () => {
+			configuredVersion = version;
+			stubJBangExecutor();
+
+			const runtimeInfo = await MavenRuntimeDetector.getRuntimeInfoFromMavenContext(integrationFilePath);
+
+			assert.isEmpty(executedFiles);
+			assert.deepEqual(executedCommands, [`jbang "-Dcamel.jbang.version=${version}" camel@apache/camel dependency runtime --json pom.xml`]);
+			assert.deepEqual(runtimeInfo, expectedRuntimeInfo as unknown as typeof runtimeInfo);
+		});
+	}
+
+	for (const version of ['4.10.7', '4.10.7.redhat-00009']) {
+		test(`Should fall back to 4.13.0 when the Camel version is older than 4.13 (${version})`, async () => {
+			configuredVersion = version;
+			stubJBangExecutor();
+
+			const runtimeInfo = await MavenRuntimeDetector.getRuntimeInfoFromMavenContext(integrationFilePath);
+
+			assert.isEmpty(executedFiles);
+			assert.deepEqual(executedCommands, ['jbang "-Dcamel.jbang.version=4.13.0" camel@apache/camel dependency runtime --json pom.xml']);
+			assert.deepEqual(runtimeInfo, expectedRuntimeInfo as unknown as typeof runtimeInfo);
+		});
+	}
+
+	for (const unreadableVersion of ['next', '4.10.7.redhat-00009-0001']) {
+		test(`Should fall back to 4.13.0 when the Camel version cannot be read (${unreadableVersion})`, async () => {
+			configuredVersion = unreadableVersion;
+			stubJBangExecutor();
+
+			const runtimeInfo = await MavenRuntimeDetector.getRuntimeInfoFromMavenContext(integrationFilePath);
+
+			assert.isEmpty(executedFiles);
+			assert.deepEqual(executedCommands, ['jbang "-Dcamel.jbang.version=4.13.0" camel@apache/camel dependency runtime --json pom.xml']);
+			assert.deepEqual(runtimeInfo, expectedRuntimeInfo as unknown as typeof runtimeInfo);
+		});
+	}
 });
