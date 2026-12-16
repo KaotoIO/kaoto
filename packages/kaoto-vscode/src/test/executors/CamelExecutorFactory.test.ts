@@ -172,7 +172,8 @@ suite('CamelExecutorFactory Tests', () => {
 		assert.equal(testExecutor.getVersion(), MIN_CAMEL_VERSION_FOR_TEST);
 		assert.equal(runExecutor.getVersion(), '4.18.4.redhat-00008');
 		assert.equal(defaultExecutor.getVersion(), '4.18.4.redhat-00008');
-		assert.deepEqual(downloadedVersions, [MIN_CAMEL_VERSION_FOR_TEST, '4.18.4.redhat-00008']);
+		// the cached executor of the last command asks for its launcher again, to mark it as used
+		assert.deepEqual(downloadedVersions, [MIN_CAMEL_VERSION_FOR_TEST, '4.18.4.redhat-00008', '4.18.4.redhat-00008']);
 	});
 
 	for (const [catalogVersion, testVersion] of [
@@ -276,6 +277,56 @@ suite('CamelExecutorFactory Tests', () => {
 		const secondExecutor = await CamelExecutorFactory.createExecutor();
 
 		assert.strictEqual(secondExecutor, firstExecutor);
-		assert.deepEqual(downloadedVersions, ['4.18.4.redhat-00008']);
+		// asked again for the cached launcher, so that it is marked as used
+		assert.deepEqual(downloadedVersions, ['4.18.4.redhat-00008', '4.18.4.redhat-00008']);
+	});
+
+	test('Should return the cached executor that it marks as used, also when the cache is reset meanwhile', async () => {
+		await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
+		const redHatQuarkus = findCatalog('Camel Quarkus 3.33.0.redhat-00011');
+		stub(catalogService, 'getSelectedIntegrationCatalog', async () => redHatQuarkus);
+		installMockDownloader();
+		const cachedExecutor = await CamelExecutorFactory.createExecutor();
+		const { downloadStarted, finishDownload } = installPausedMockDownloader('4.18.4.redhat-00008');
+
+		const nextExecutor = CamelExecutorFactory.createExecutor();
+		await downloadStarted;
+		CamelExecutorFactory.resetExecutor();
+		finishDownload();
+
+		assert.strictEqual(await nextExecutor, cachedExecutor);
+	});
+
+	suite('Launcher of the cached executor', () => {
+		const version = '4.18.4.redhat-00008';
+		let launcherDir: string;
+
+		setup(async () => {
+			await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
+			const redHatQuarkus = findCatalog('Camel Quarkus 3.33.0.redhat-00011');
+			stub(catalogService, 'getSelectedIntegrationCatalog', async () => redHatQuarkus);
+			const download = async (_url: string, targetPath: string) => fs.promises.writeFile(targetPath, 'downloaded jar content');
+			(CamelExecutorFactory as any).downloader = new CamelLauncherDownloader(undefined, testStoragePath, download);
+			launcherDir = path.join(testStoragePath, `camel-launcher-${version}`);
+		});
+
+		test('Should mark the launcher of the cached executor as used on each command', async () => {
+			await CamelExecutorFactory.createExecutor();
+			const longAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+			fs.utimesSync(path.join(launcherDir, 'last-used'), longAgo, longAgo);
+
+			await CamelExecutorFactory.createExecutor();
+
+			assert.isAbove(fs.statSync(path.join(launcherDir, 'last-used')).mtimeMs, longAgo.getTime());
+		});
+
+		test('Should download the launcher of the cached executor again when a cleanup removed it', async () => {
+			await CamelExecutorFactory.createExecutor();
+			fs.rmSync(launcherDir, { recursive: true, force: true });
+
+			await CamelExecutorFactory.createExecutor();
+
+			assert.isTrue(fs.existsSync(path.join(launcherDir, `camel-launcher-${version}.jar`)));
+		});
 	});
 });

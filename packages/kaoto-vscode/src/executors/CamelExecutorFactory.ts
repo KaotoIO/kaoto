@@ -42,9 +42,14 @@ export class CamelExecutorFactory {
 			this.resetExecutor();
 		}
 
-		// Return cached instance
-		if (this.executorInstance) {
-			return this.executorInstance;
+		// Return cached instance, read before the wait: another command can replace or reset the cache meanwhile
+		const cachedExecutor = this.executorInstance;
+		if (cachedExecutor) {
+			if (config.type === 'camel-launcher') {
+				// marks its launcher as used for the cleanups, and downloads it again if a cleanup removed it
+				await this.downloader.ensureLauncher(config.version);
+			}
+			return cachedExecutor;
 		}
 
 		// Create new executor
