@@ -35,6 +35,7 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 	let publishedAvailability: boolean[];
 	let statusBarMessages: string[];
 	let warnings: string[];
+	let warningAnswer: string | undefined;
 	let infoLogs: string[];
 	let launcherRequested: Deferred<void>;
 	let launcherDownload: Deferred<string>;
@@ -100,8 +101,10 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 			statusBarMessages.push(message);
 			return new vscode.Disposable(() => {});
 		});
-		stub(vscode.window, 'showWarningMessage', async (message: string) => {
+		warningAnswer = undefined;
+		stub(vscode.window, 'showWarningMessage', async (message: string, ...items: string[]) => {
 			warnings.push(message);
+			return items.find((item) => item === warningAnswer);
 		});
 		stub(KaotoOutputChannel, 'logInfo', (message: string) => {
 			infoLogs.push(message);
@@ -130,7 +133,37 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 		await initialization;
 
 		assert.deepEqual(publishedAvailability, [false, false]);
-		assert.include(warnings, 'Failed to setup executor: download failed. It will be configured when first needed.');
+		assert.deepEqual(warnings, ['Failed to setup executor: download failed. The actions that need it are hidden until the setup succeeds.']);
+	});
+
+	test('Should set up the executor again when the user selects Retry on the warning', async () => {
+		const becameAvailable = createDeferred<void>();
+		let downloads = 0;
+		stub(CamelLauncherDownloader.prototype, 'ensureLauncher', async () => {
+			downloads++;
+			if (downloads === 1) {
+				throw new Error('download failed');
+			}
+			return 'camel-launcher.jar';
+		});
+		executorType = 'camel-launcher';
+		warningAnswer = 'Retry';
+
+		await ensureExecutorAvailable(
+			context,
+			createExecutorHandler({
+				setExecutorAvailable: async (available) => {
+					publishedAvailability.push(available);
+					if (available) {
+						becameAvailable.resolve();
+					}
+				},
+			}),
+		);
+		await becameAvailable.promise;
+
+		assert.isTrue(publishedAvailability.at(-1));
+		assert.lengthOf(warnings, 1);
 	});
 
 	test('Should ignore a Camel Launcher that gets ready after a newer JBang initialization', async () => {
