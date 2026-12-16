@@ -1077,7 +1077,7 @@ describe('DocumentUtilService', () => {
 
       // Observed at the resolution seam every kind goes through, so the assertion is about the
       // order the overrides are processed in rather than which helper happens to carry them.
-      const navigateSpy = vi.spyOn(SchemaPathService, 'navigateToField');
+      const resolveSpy = vi.spyOn(SchemaPathService, 'resolveField');
 
       try {
         DocumentUtilService.processOverrides(
@@ -1087,13 +1087,13 @@ describe('DocumentUtilService', () => {
           { parseTypeOverride: XmlSchemaTypesService.parseTypeOverride, resolveSubstituteFn: () => undefined },
         );
 
-        const resolvedPaths = navigateSpy.mock.calls.map(([, schemaPath]) => schemaPath);
+        const resolvedPaths = resolveSpy.mock.calls.map(([, schemaPath]) => schemaPath);
         expect(resolvedPaths.indexOf('/ns0:ShipOrder/ns0:OrderPerson')).toBeGreaterThanOrEqual(0);
         expect(resolvedPaths.indexOf('/ns0:ShipOrder/ns0:OrderPerson')).toBeLessThan(
           resolvedPaths.indexOf('/ns0:ShipOrder/{choice:0}'),
         );
       } finally {
-        navigateSpy.mockRestore();
+        resolveSpy.mockRestore();
       }
     });
 
@@ -1109,7 +1109,7 @@ describe('DocumentUtilService', () => {
     });
   });
 
-  describe('discardUnrestoredOverrides() and retainPersistedFailures()', () => {
+  describe('discardUnrestoredOverrides() and reconcileWithSavedDefinition()', () => {
     const namespaceMap = { ns0: 'io.kaoto.datamapper.poc.test', xs: NS_XML_SCHEMA };
 
     const KEPT: IFieldTypeOverride = {
@@ -1189,7 +1189,7 @@ describe('DocumentUtilService', () => {
       doc.definition.fieldTypeOverrides = [reapplied];
 
       expect(
-        DocumentUtilService.retainPersistedFailures([report], doc.documentType, doc.documentId, doc.definition),
+        DocumentUtilService.reconcileWithSavedDefinition([report], doc.documentType, doc.documentId, doc.definition),
       ).toEqual([]);
 
       DocumentUtilService.discardUnrestoredOverrides(doc, report.failures);
@@ -1200,7 +1200,9 @@ describe('DocumentUtilService', () => {
     it('drops the report of a document that no longer has saved settings', () => {
       const { doc, report } = restore({ fieldTypeOverrides: [GONE] });
 
-      expect(DocumentUtilService.retainPersistedFailures([report], doc.documentType, doc.documentId, {})).toEqual([]);
+      expect(DocumentUtilService.reconcileWithSavedDefinition([report], doc.documentType, doc.documentId, {})).toEqual(
+        [],
+      );
     });
 
     it('narrows a report to the entries the definition still holds, and drops it once none are left', () => {
@@ -1209,7 +1211,7 @@ describe('DocumentUtilService', () => {
       const { documentType, documentId } = doc;
 
       doc.definition.choiceSelections = [];
-      const narrowed = DocumentUtilService.retainPersistedFailures(
+      const narrowed = DocumentUtilService.reconcileWithSavedDefinition(
         [report, other],
         documentType,
         documentId,
@@ -1219,15 +1221,15 @@ describe('DocumentUtilService', () => {
       expect(narrowed[1]).toBe(other);
 
       doc.definition.fieldTypeOverrides = [];
-      expect(DocumentUtilService.retainPersistedFailures(narrowed, documentType, documentId, doc.definition)).toEqual([
-        other,
-      ]);
+      expect(
+        DocumentUtilService.reconcileWithSavedDefinition(narrowed, documentType, documentId, doc.definition),
+      ).toEqual([other]);
     });
 
     it('returns an unchanged report as is', () => {
       const { doc, report } = restore({ fieldTypeOverrides: [GONE] });
 
-      const [kept] = DocumentUtilService.retainPersistedFailures(
+      const [kept] = DocumentUtilService.reconcileWithSavedDefinition(
         [report],
         doc.documentType,
         doc.documentId,
@@ -1959,7 +1961,7 @@ describe('DocumentUtilService', () => {
           variant: FieldOverrideVariant.FORCE,
         },
       ];
-      const navigateSpy = vi.spyOn(SchemaPathService, 'navigateToField');
+      const resolveSpy = vi.spyOn(SchemaPathService, 'resolveField');
 
       try {
         DocumentUtilService.processOverrides(
@@ -1969,13 +1971,13 @@ describe('DocumentUtilService', () => {
           { parseTypeOverride: XmlSchemaTypesService.parseTypeOverride, resolveSubstituteFn: () => undefined },
         );
 
-        const resolvedPaths = navigateSpy.mock.calls.map(([, schemaPath]) => schemaPath);
+        const resolvedPaths = resolveSpy.mock.calls.map(([, schemaPath]) => schemaPath);
         expect(resolvedPaths.indexOf('/ns0:ShipOrder/ns0:OrderPerson')).toBeGreaterThanOrEqual(0);
         expect(resolvedPaths.indexOf('/ns0:ShipOrder/ns0:OrderPerson')).toBeLessThan(
           resolvedPaths.indexOf('/ns0:ShipOrder/ShipTo'),
         );
       } finally {
-        navigateSpy.mockRestore();
+        resolveSpy.mockRestore();
       }
     });
   });

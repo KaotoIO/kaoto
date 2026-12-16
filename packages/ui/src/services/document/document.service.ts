@@ -283,7 +283,10 @@ export class DocumentService {
     };
     const create = (definition: DocumentDefinition) => {
       const result = DocumentService.doCreateDocumentFromDefinition(definition, namespaceMap);
-      if (result.overrideRestoration?.failures.length) answer.overrideRestorations.push(result.overrideRestoration);
+      const restoration = result.overrideRestoration;
+      if (restoration && (restoration.failures.length > 0 || restoration.relocated.length > 0)) {
+        answer.overrideRestorations.push(restoration);
+      }
       return result;
     };
     if (initModel.sourceBody) {

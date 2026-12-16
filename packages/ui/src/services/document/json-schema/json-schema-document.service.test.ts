@@ -2267,6 +2267,7 @@ describe('JsonSchemaDocumentService', () => {
           { kind: 'typeOverride', override: definition.fieldTypeOverrides![0], reason: 'unresolved' },
           { kind: 'choiceSelection', override: definition.choiceSelections![0], reason: 'unresolved' },
         ],
+        relocated: [],
       });
     });
 

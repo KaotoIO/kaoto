@@ -5,8 +5,8 @@ import { DocumentType } from '../../models/datamapper/document';
 import {
   IOverrideRestorationReport,
   OverrideKind,
-  OverrideRestorationFailure,
   OverrideRestorationFailureReason,
+  TaggedOverride,
 } from '../../models/datamapper/metadata';
 
 /**
@@ -24,14 +24,14 @@ const KIND_LABELS: Record<OverrideKind, string> = {
  * The value each entry was saved with. Discarding removes it from `.kaoto`, so this alert is the
  * last place the user can read what to reapply.
  */
-const getSavedValue = (failure: OverrideRestorationFailure): string => {
-  switch (failure.kind) {
+const getSavedValue = (entry: TaggedOverride): string => {
+  switch (entry.kind) {
     case 'typeOverride':
-      return `type ${failure.override.type}`;
+      return `type ${entry.override.type}`;
     case 'substitution':
-      return `substitute ${failure.override.name}`;
+      return `substitute ${entry.override.name}`;
     case 'choiceSelection':
-      return `member index ${failure.override.selectedMemberIndex}`;
+      return `member index ${entry.override.selectedMemberIndex}`;
   }
 };
 
@@ -42,9 +42,12 @@ const getSavedValue = (failure: OverrideRestorationFailure): string => {
  */
 const REASONS: Record<OverrideRestorationFailureReason, string> = {
   unresolved: 'nothing in the schema matches this path any more',
+  ambiguous: 'the schema changed and more than one field now matches, so it was not applied to a guess',
+  searchExhausted: 'the search for this field grew too large to finish on this schema',
   missingMember: 'the choice no longer has the selected member',
   unreadableType: 'the saved type cannot be resolved against this schema',
   unknownSubstitute: 'the saved substitute is no longer among the available elements',
+  conflict: 'the schema changed and another saved setting now resolves to the same field',
 };
 
 /** Names a document the way the user finds it on the canvas: by side, and a parameter by its name. */
@@ -115,6 +118,65 @@ export const UnrestoredOverridesAlert: FunctionComponent<UnrestoredOverridesAler
           <ListItem key={`${failure.kind}|${failure.override.schemaPath}|${index}`}>
             {KIND_LABELS[failure.kind]} on &quot;{failure.override.schemaPath}&quot; ({getSavedValue(failure)}):{' '}
             {REASONS[failure.reason]}
+          </ListItem>
+        ))}
+      </List>
+    </Alert>
+  );
+};
+
+type RelocatedOverridesAlertProps = {
+  report: IOverrideRestorationReport;
+  /** Saves the document, which records the new locations. */
+  onKeep: () => void;
+  /** Hides the alert. The new locations are still saved with the next change to the document. */
+  onClose: () => void;
+};
+
+/**
+ * Lists the persisted overrides of one document that were restored on a field their saved path no
+ * longer names. Each was the only field that matched once the schema changed around it, so it is
+ * applied, but on a field the user has not confirmed: a setting that moved without a word would
+ * read as the user's own choice. It does not expire, for the same reason the unrestored alert does
+ * not.
+ */
+export const RelocatedOverridesAlert: FunctionComponent<RelocatedOverridesAlertProps> = ({
+  report,
+  onKeep,
+  onClose,
+}) => {
+  const isSingle = report.relocated.length === 1;
+  const documentLabel = getDocumentLabel(report.documentType, report.documentId);
+  const title =
+    `${report.relocated.length} field ${isSingle ? 'setting was' : 'settings were'} restored at a new location in ` +
+    documentLabel;
+  const keepLabel = isSingle ? 'Keep the new location' : 'Keep the new locations';
+
+  return (
+    <Alert
+      variant="info"
+      title={title}
+      timeout={false}
+      isExpandable
+      toggleAriaLabel={`Details: ${title}`}
+      data-testid={`relocated-overrides-alert-${report.documentType}-${report.documentId}`}
+      actionClose={<AlertActionCloseButton onClose={onClose} />}
+      actionLinks={
+        <AlertActionLink onClick={onKeep} aria-label={`${keepLabel} in ${documentLabel}`}>
+          {keepLabel}
+        </AlertActionLink>
+      }
+    >
+      <p>
+        The schema changed around {isSingle ? 'it' : 'them'}. Check that {isSingle ? 'it is' : 'they are'} on the
+        intended {isSingle ? 'field' : 'fields'}: the new {isSingle ? 'location is' : 'locations are'} saved with your
+        next change to this document.
+      </p>
+      <List>
+        {report.relocated.map((relocated, index) => (
+          <ListItem key={`${relocated.kind}|${relocated.from}|${index}`}>
+            {KIND_LABELS[relocated.kind]} ({getSavedValue(relocated)}) moved from &quot;{relocated.from}&quot; to &quot;
+            {relocated.override.schemaPath}&quot;
           </ListItem>
         ))}
       </List>
