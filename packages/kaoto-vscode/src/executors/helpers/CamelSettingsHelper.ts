@@ -338,11 +338,32 @@ export class CamelSettingsHelper {
 
 		const ctx = await this.ensureCatalogContext();
 		if (isRedHatBuild(ctx.camelVersion)) {
-			const url = workspace.getConfiguration().get(KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID) as string;
+			const url = this.getRedHatMavenRepositoryUrl();
 			const reposPlaceholder = this.getCamelGlobalRepos();
 			return url ? `--repos=${reposPlaceholder}${url}` : '';
 		}
 		return '';
+	}
+
+	/**
+	 * Get the Red Hat Maven repository URL. VS Code splits setting names at the dots, so a leftover
+	 * `kaoto.executor.redHatMavenRepository.global` line, the old name of the global option, turns the setting of its
+	 * settings file into an object: then take the URL of the most specific settings file that has one.
+	 */
+	private getRedHatMavenRepositoryUrl(): string | undefined {
+		const configuration = workspace.getConfiguration();
+		const url = configuration.get(KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID);
+		if (typeof url === 'string') {
+			return url;
+		}
+
+		KaotoOutputChannel.logWarning(
+			`Ignoring ${KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID}.global: the option is called ${KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_GLOBAL_SETTING_ID} now. ` +
+				`Remove the old line from your settings: VS Code reads it as the value of ${KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID}, ` +
+				`so Kaoto takes the repository from your other settings or the default.`,
+		);
+		const values = configuration.inspect(KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID);
+		return [values?.workspaceValue, values?.globalValue, values?.defaultValue].find((value): value is string => typeof value === 'string');
 	}
 
 	/**

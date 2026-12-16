@@ -507,22 +507,74 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 	});
 
 	suite('Red Hat Maven repository argument', () => {
-		test('adds the Red Hat repository to the global repositories for a Red Hat catalog', async () => {
-			select(catalog('Main', '4.18.4.redhat-00007'), {
-				[KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID]: RED_HAT_REPOSITORY,
-				[KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_GLOBAL_SETTING_ID]: true,
-			});
+		const MIRROR = 'https://mirror.example.com/maven/';
+		/**
+		 * The settings that a leftover `kaoto.executor.redHatMavenRepository.global` line, the old name of the global option,
+		 * gives: VS Code reads it as the value of `kaoto.executor.redHatMavenRepository`. The tests write that value, because
+		 * VS Code lets an extension write only the settings it contributes.
+		 */
+		const LEFTOVER_GLOBAL_OPTION = { global: true };
+		const written: [string, vscode.ConfigurationTarget][] = [];
+		let warnings: string[];
+
+		/**
+		 * Write a setting to a settings file, as a user does. VS Code builds all the settings from the files as one tree, so a
+		 * setting that clashes with another one shows here, while stubbed settings hide it.
+		 */
+		const write = async (setting: string, value: unknown, target = vscode.ConfigurationTarget.Global) => {
+			written.push([setting, target]);
+			await vscode.workspace.getConfiguration().update(setting, value, target);
+		};
+
+		setup(() => {
+			warnings = [];
+			stub(KaotoOutputChannel, 'logWarning', (message: string) => warnings.push(message));
+		});
+
+		teardown(async () => {
+			while (written.length > 0) {
+				const [setting, target] = written.pop()!;
+				await vscode.workspace.getConfiguration().update(setting, undefined, target);
+			}
+		});
+
+		test('passes only the Red Hat repository for a Red Hat catalog by default', async () => {
+			select(catalog('Main', '4.18.4.redhat-00007'));
+
+			expect(await helper.getRedHatMavenRepositoryArgument()).to.equal(`--repos=${RED_HAT_REPOSITORY}`);
+		});
+
+		test('adds the Red Hat repository to the repositories of the Camel configuration when the global option is on', async () => {
+			await write(KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_GLOBAL_SETTING_ID, true);
+			select(catalog('Main', '4.18.4.redhat-00007'));
 
 			expect(await helper.getRedHatMavenRepositoryArgument()).to.equal(`--repos=#repos,${RED_HAT_REPOSITORY}`);
 		});
 
-		test('passes only the Red Hat repository when it should not be added to the global ones', async () => {
-			select(catalog('Main', '4.18.4.redhat-00007'), {
-				[KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID]: RED_HAT_REPOSITORY,
-				[KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_GLOBAL_SETTING_ID]: false,
-			});
+		test('passes only the Red Hat repository when the global option is off', async () => {
+			await write(KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_GLOBAL_SETTING_ID, false);
+			select(catalog('Main', '4.18.4.redhat-00007'));
 
 			expect(await helper.getRedHatMavenRepositoryArgument()).to.equal(`--repos=${RED_HAT_REPOSITORY}`);
+		});
+
+		test('passes the Red Hat repository when a leftover line of the old global option hides it', async () => {
+			await write(KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID, LEFTOVER_GLOBAL_OPTION);
+			select(catalog('Main', '4.18.4.redhat-00007'));
+
+			expect(await helper.getRedHatMavenRepositoryArgument()).to.equal(`--repos=${RED_HAT_REPOSITORY}`);
+			expect(warnings).to.have.lengthOf(1);
+			expect(warnings[0])
+				.to.include('kaoto.executor.redHatMavenRepository.global')
+				.and.include(KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_GLOBAL_SETTING_ID);
+		});
+
+		test('takes the Red Hat repository from the most specific settings file that sets one', async () => {
+			await write(KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID, MIRROR);
+			await write(KAOTO_EXECUTOR_RED_HAT_MAVEN_REPOSITORY_SETTING_ID, LEFTOVER_GLOBAL_OPTION, vscode.ConfigurationTarget.Workspace);
+			select(catalog('Main', '4.18.4.redhat-00007'));
+
+			expect(await helper.getRedHatMavenRepositoryArgument()).to.equal(`--repos=${MIRROR}`);
 		});
 
 		test('is left out when no Red Hat repository is configured', async () => {

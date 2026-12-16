@@ -1324,10 +1324,10 @@
             "default": "https://maven.repository.redhat.com/ga/",
             "order": 4
           },
-          "kaoto.executor.redHatMavenRepository.global": {
+          "kaoto.executor.redHatMavenRepositoryGlobal": {
             "type": "boolean",
-            "markdownDescription": "The `#repos` placeholder will be added by default to use also repositories defined in global Camel configuration file.\n\n**Note**: The placeholder is available for versions `3.20.7/3.21` onwards.",
-            "default": true,
+            "markdownDescription": "Also use the Maven repositories of the Camel CLI configuration (`repos`, set with `camel config set repos=...`) when Kaoto adds the `#kaoto.executor.redHatMavenRepository#` for a Red Hat build of Camel: Kaoto passes `--repos=#repos,<repository>` instead of `--repos=<repository>`.\n\n**Note**: Camel 4.14 and newer stop with `URI is not absolute` when this is on and the Camel CLI configuration has no `repos`.",
+            "default": false,
             "order": 5
           },
           "kaoto.executor.kubernetesRunArguments": {
