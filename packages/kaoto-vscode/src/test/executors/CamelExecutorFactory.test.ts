@@ -170,6 +170,29 @@ suite('CamelExecutorFactory Tests', () => {
 		});
 	}
 
+	for (const [catalogVersion, infraVersion] of [
+		['4.10.7', MIN_CAMEL_VERSION_FOR_TEST],
+		['4.14.9', MIN_CAMEL_VERSION_FOR_TEST],
+		['4.14.2.redhat-00006', MIN_CAMEL_VERSION_FOR_TEST],
+		['4.16.0', MIN_CAMEL_VERSION_FOR_TEST],
+		['4.17.0', '4.17.0'],
+		['4.18.4.redhat-00008', '4.18.4.redhat-00008'],
+		['4.22.1.redhat-00021', '4.22.1.redhat-00021'],
+		['4.22.2', '4.22.2'],
+	]) {
+		test(`Should use Camel Launcher ${infraVersion} for infra commands of a ${catalogVersion} catalog`, async () => {
+			await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
+			stub(catalogService, 'getCamelVersionForCLI', () => catalogVersion);
+			installMockDownloader();
+
+			const infraExecutor = await CamelExecutorFactory.createExecutor('infra');
+			const runExecutor = await CamelExecutorFactory.createExecutor('run');
+
+			assert.equal(infraExecutor.getVersion(), infraVersion);
+			assert.equal(runExecutor.getVersion(), catalogVersion);
+		});
+	}
+
 	test('Should keep the executor of a newer request when an older test-command creation ends last', async () => {
 		await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
 		const redHatQuarkus = findCatalog('Camel Quarkus 3.33.0.redhat-00011');
