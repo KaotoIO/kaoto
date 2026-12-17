@@ -14,7 +14,7 @@ import {
 	MIN_CAMEL_VERSION_FOR_INFRA,
 	MIN_CAMEL_VERSION_FOR_TEST,
 } from '../constants';
-import { getLauncherVersionAtLeast, versionSatisfies } from '../utils/Version';
+import { getLauncherVersionAtLeast, isRedHatBuild, versionSatisfies } from '../utils/Version';
 import { findCamelLauncherJava } from './helpers/CamelLauncherJava';
 
 /**
@@ -109,14 +109,16 @@ export class CamelExecutorFactory {
 
 	/**
 	 * The Camel Launcher version to run the command with: the version of the catalog, raised for the commands that older
-	 * launchers cannot run. A raised `infra` launcher is the one of the `test` commands, so that it needs no download of its
-	 * own when tests run too.
+	 * launchers cannot run. The `infra` commands of the Red Hat catalogs also get a community launcher: a Red Hat launcher
+	 * loads the camel-test-infra artifacts of its own Red Hat build, which Red Hat does not publish, so it starts no service.
+	 * Such an `infra` launcher is the one of the `test` commands of the catalogs before 4.23, so that it needs no download of
+	 * its own when tests run too.
 	 */
 	private static getLauncherVersionForCommand(catalogVersion: string, command?: CamelCommand): string {
 		if (command === 'test') {
 			return getLauncherVersionAtLeast(catalogVersion, MIN_CAMEL_VERSION_FOR_TEST);
 		}
-		if (command === 'infra' && versionSatisfies(catalogVersion, `>=${MIN_CAMEL_VERSION_FOR_INFRA}`) !== true) {
+		if (command === 'infra' && (isRedHatBuild(catalogVersion) || versionSatisfies(catalogVersion, `>=${MIN_CAMEL_VERSION_FOR_INFRA}`) !== true)) {
 			return MIN_CAMEL_VERSION_FOR_TEST;
 		}
 		return catalogVersion;

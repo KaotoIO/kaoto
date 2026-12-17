@@ -180,7 +180,7 @@ suite('InfrastructureServiceManager service lifecycle', () => {
 			await endServiceTask(started.terminalName, 1);
 
 			await waitFor(() => manager.getRunningService('kafka') === undefined, 'the service is removed');
-			expect(errorMessages).to.deep.equal(['Failed to start kafka (exit code 1). See the Kaoto output channel for details.']);
+			expect(errorMessages).to.deep.equal([`Failed to start kafka (exit code 1). See the terminal "${started.terminalName}" for details.`]);
 		});
 
 		test('a missing container runtime is reported as such', async () => {
