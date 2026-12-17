@@ -184,6 +184,77 @@ suite('JBangService', () => {
 		assert.deepEqual(output, { stdout: '[]', stderr: '' });
 	});
 
+	/** Windows without a jbang.exe: Node finds no jbang.cmd unless cmd.exe looks for it */
+	function stubExecFileWithoutJBangExe(): void {
+		stub(childProcess, 'execFile', () => {
+			throw Object.assign(new Error('spawn jbang ENOENT'), { code: 'ENOENT' });
+		});
+	}
+
+	test('Should run jbang through cmd.exe for an argument list on Windows, where jbang can be jbang.cmd', async () => {
+		runOn('win32');
+		stubExecFileWithoutJBangExe();
+		let cwd: string | undefined;
+		stub(childProcess, 'exec', (command: string, options: { cwd?: string }, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+			started.push(command);
+			cwd = options.cwd;
+			callback(null, '[]', '');
+		});
+
+		const output = await JBangService.execFile(['-Dcamel.jbang.version=4.18.5', 'camel@apache/camel', 'infra', 'list', '--json'], {
+			cwd: 'C:\\work',
+		});
+
+		assert.deepEqual(started, ['jbang "-Dcamel.jbang.version=4.18.5" "camel@apache/camel" "infra" "list" "--json"']);
+		assert.equal(cwd, 'C:\\work');
+		assert.deepEqual(sleeps, [1500]);
+		assert.deepEqual(output, { stdout: '[]', stderr: '' });
+	});
+
+	test('Should keep &, |, <, >, ( and spaces of an argument from cmd.exe on Windows', async () => {
+		runOn('win32');
+		stubExecFileWithoutJBangExe();
+		stubExec();
+
+		await JBangService.execFile(['--name=R&D|ops', '<in>', '(group)', 'with space']);
+
+		assert.deepEqual(started, ['jbang "--name=R&D|ops" "<in>" "(group)" "with space"']);
+	});
+
+	test('Should double the backslashes that end an argument on Windows, so that they do not escape its closing quote', async () => {
+		runOn('win32');
+		stubExecFileWithoutJBangExe();
+		stubExec();
+
+		await JBangService.execFile(['--dir=C:\\cache\\']);
+
+		assert.deepEqual(started, ['jbang "--dir=C:\\cache\\\\"']);
+	});
+
+	for (const [name, character] of [
+		['a double quote', '"'],
+		['a percent sign', '%'],
+		['an exclamation mark', '!'],
+		['a caret', '^'],
+		['a line feed', '\n'],
+		['a carriage return', '\r'],
+	]) {
+		test(`Should refuse an argument with ${name} on Windows, which cmd.exe changes even inside quotes, without taking a turn`, async () => {
+			runOn('win32');
+			stubExecFileWithoutJBangExe();
+			stubExec();
+
+			const error = await JBangService.execFile(['infra', 'run', `--name=a${character}b`]).then(
+				() => assert.fail(`an argument with ${name} should be refused`),
+				(rejection: Error) => rejection,
+			);
+
+			assert.include(error.message, 'cmd.exe');
+			assert.deepEqual(started, []);
+			assert.deepEqual(sleeps, []);
+		});
+	}
+
 	test('Should reject with the error and stderr of a failing jbang', async () => {
 		runOn('linux');
 		stub(childProcess, 'exec', (_command: string, _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {

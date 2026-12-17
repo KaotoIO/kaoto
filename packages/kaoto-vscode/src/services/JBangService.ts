@@ -52,14 +52,24 @@ export class JBangService {
 	}
 
 	/**
-	 * Runs jbang without a shell, so that each argument reaches it as it is.
-	 * @returns the output; rejects with the error of a failed jbang, with its stdout and stderr
+	 * Runs jbang so that each argument reaches it as it is. Outside Windows it runs without a shell. On Windows it runs
+	 * through cmd.exe, with each argument in double quotes: without a shell Node finds only a jbang.exe there, and jbang
+	 * can be only jbang.cmd.
+	 * @returns the output; rejects with the error of a failed jbang, with its stdout and stderr, and on Windows, without
+	 * taking a turn, for an argument that cmd.exe would change, see {@link getCmdCommandLine}
 	 */
 	static async execFile(args: string[], options: { cwd?: string } = {}): Promise<JBangOutput> {
+		const commandLine = process.platform === 'win32' ? getCmdCommandLine(JBANG_EXECUTABLE, args) : undefined;
 		await this.waitForTurn();
 		return new Promise((resolve, reject) => {
+			const callback = (error: Error | null, stdout: string | Buffer, stderr: string | Buffer) =>
+				settle(resolve, reject, error, String(stdout), String(stderr));
 			// jbang is found on the PATH by design: Kaoto asks users to install it there and checks it at startup
-			execFile(JBANG_EXECUTABLE, args, { cwd: options.cwd }, (error, stdout, stderr) => settle(resolve, reject, error, String(stdout), String(stderr))); // NOSONAR
+			if (commandLine === undefined) {
+				execFile(JBANG_EXECUTABLE, args, { cwd: options.cwd }, callback); // NOSONAR
+			} else {
+				exec(commandLine, { cwd: options.cwd }, callback); // NOSONAR
+			}
 		});
 	}
 
@@ -76,6 +86,32 @@ export class JBangService {
 	private static sleep(ms: number): Promise<void> {
 		return new Promise((resolve) => setTimeout(resolve, ms));
 	}
+}
+
+/** What cmd.exe still changes inside double quotes: it expands `%` and, with delayed expansion as in jbang.cmd, `!`; a CALL as in jbang.cmd doubles `^`; `"` ends the quotes; a line break ends the command */
+const CHARACTERS_THAT_CMD_CHANGES_INSIDE_QUOTES = /["%!^\r\n]/;
+
+/**
+ * Builds the line that cmd.exe runs: the program by its bare name, which cmd.exe looks for on the PATH with each
+ * extension of PATHEXT, so it finds jbang.cmd, and each argument in double quotes, which keep `&`, `|`, `<`, `>`, `(`,
+ * `)` and spaces from cmd.exe. The name stays bare: a batch file found on the PATH under a quoted name gets the
+ * current folder as `%~dp0`, and jbang.cmd finds its jar with `%~dp0`.
+ * @throws for an argument with a character that cmd.exe would still change, see {@link CHARACTERS_THAT_CMD_CHANGES_INSIDE_QUOTES}
+ */
+function getCmdCommandLine(command: string, args: string[]): string {
+	return [command, ...args.map(getCmdQuotedArgument)].join(' ');
+}
+
+function getCmdQuotedArgument(argument: string): string {
+	if (CHARACTERS_THAT_CMD_CHANGES_INSIDE_QUOTES.test(argument)) {
+		throw new Error(`Cannot pass the argument ${argument} to jbang through cmd.exe, which changes ", %, !, ^ and line breaks even inside double quotes`);
+	}
+	// A program reads the backslashes before a quote as escaping it: double those at the end, before the closing quote
+	let endOfText = argument.length;
+	while (endOfText > 0 && argument[endOfText - 1] === '\\') {
+		endOfText--;
+	}
+	return `"${argument}${argument.slice(endOfText)}"`;
 }
 
 function settle(resolve: (output: JBangOutput) => void, reject: (error: Error) => void, error: Error | null, stdout: string, stderr: string): void {

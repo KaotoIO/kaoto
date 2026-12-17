@@ -68,8 +68,9 @@ export class CamelCommandAPI {
 	 * Used for commands that need to read CLI output in-process (e.g. infra list, infra ps).
 	 *
 	 * Builds the command via the executor system (preserving executor type, version, and
-	 * quoting), then runs it with execFile so each argument keeps its own boundaries
-	 * without shell interpolation.
+	 * quoting), then runs it so each argument keeps its own boundaries: jbang through the
+	 * JBang service, which quotes them for cmd.exe on Windows, and the java of the Camel
+	 * Launcher with execFile, without shell interpolation of its path.
 	 */
 	private static async captureOutput(command: CamelCommand, args: CommandArguments, cwd?: string): Promise<string> {
 		const execFilePromise = promisify(execFile);
