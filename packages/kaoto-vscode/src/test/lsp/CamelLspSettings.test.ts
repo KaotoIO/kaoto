@@ -478,6 +478,20 @@ suite('CamelLspSettings', () => {
 				path.join(path.sep, 'opt', 'kamelets'),
 			];
 
+			// On Windows a path without a drive, as /workspace is, is not absolute for the canvas and the server alike:
+			// the canvas gives it the current drive and the server leaves it without one. These tests use a root with a drive.
+			const realRoot = path.resolve(path.sep, 'workspace');
+
+			/** @returns the workspace folders of the given paths under the real root, `.` for the root itself, which it sets */
+			const useRealFolders = (...folderPaths: string[]) => {
+				const folders = folderPaths.map((folderPath) => {
+					const absolutePath = path.join(realRoot, folderPath);
+					return { uri: vscode.Uri.file(absolutePath), name: path.basename(absolutePath) };
+				});
+				Object.defineProperty(vscode.workspace, 'workspaceFolders', { get: () => folders, configurable: true });
+				return folders;
+			};
+
 			/**
 			 * @returns the directories that the server reads for the given file, by the rule of LocalKamelets of Camel Language
 			 * Server 1.38.0: the ones of the workspace folder that contains the file and has the most names, compared by whole names
@@ -518,7 +532,8 @@ suite('CamelLspSettings', () => {
 				const file = path.join(fileFolder, 'route.camel.yaml');
 				return {
 					canvas: resolvePathsForFile(DIRECTORIES, vscode.Uri.file(file)).map((directory) => directory.fsPath),
-					server: readByServer(await readCamelLspSettings(catalogService), file),
+					// Uri.fsPath is how the canvas spells a path, with the drive letter in lower case on Windows
+					server: readByServer(await readCamelLspSettings(catalogService), file).map((directory) => vscode.Uri.file(directory).fsPath),
 				};
 			};
 
@@ -527,7 +542,7 @@ suite('CamelLspSettings', () => {
 			});
 
 			test('gives the server the directories of the canvas in a window with one folder', async () => {
-				const [service] = useWorkspaceFolders('service');
+				const [service] = useRealFolders('service');
 
 				const { canvas, server } = await readByCanvasAndServer(path.join(service.uri.fsPath, 'src', 'main', 'resources', 'camel'));
 
@@ -537,13 +552,13 @@ suite('CamelLspSettings', () => {
 			test('gives the server the directories of the canvas in a window without a folder', async () => {
 				Object.defineProperty(vscode.workspace, 'workspaceFolders', { get: () => undefined, configurable: true });
 
-				const { canvas, server } = await readByCanvasAndServer(path.join(path.sep, 'tmp', 'camel'));
+				const { canvas, server } = await readByCanvasAndServer(path.resolve(path.sep, 'tmp', 'camel'));
 
 				expect(server).to.deep.equal(canvas);
 			});
 
 			test('gives the server the directories of the canvas for a file of each folder of a window with several folders', async () => {
-				for (const folder of useWorkspaceFolders('service', 'routes')) {
+				for (const folder of useRealFolders('service', 'routes')) {
 					const { canvas, server } = await readByCanvasAndServer(path.join(folder.uri.fsPath, 'camel'));
 
 					expect(server).to.deep.equal(canvas);
@@ -552,22 +567,22 @@ suite('CamelLspSettings', () => {
 			});
 
 			test('gives the server the directories of the canvas, the ones of the first folder, for a file outside the folders', async () => {
-				const [service] = useWorkspaceFolders('service', 'routes');
+				const [service] = useRealFolders('service', 'routes');
 
-				const { canvas, server } = await readByCanvasAndServer(path.join(path.sep, 'tmp', 'camel'));
+				const { canvas, server } = await readByCanvasAndServer(path.resolve(path.sep, 'tmp', 'camel'));
 
 				expect(server).to.deep.equal(canvas);
 				expect(server).to.include(path.join(service.uri.fsPath, 'kamelets'));
 			});
 
 			test('gives the server the directories of the canvas, the ones of the innermost folder, with nested folders', async () => {
-				const root = vscode.Uri.file('/workspace').fsPath;
-				const app = vscode.Uri.file('/workspace/app').fsPath;
+				const root = vscode.Uri.file(realRoot).fsPath;
+				const app = vscode.Uri.file(path.join(realRoot, 'app')).fsPath;
 				for (const folders of [
 					['.', 'app'],
 					['app', '.'],
 				]) {
-					useWorkspaceFolders(...folders);
+					useRealFolders(...folders);
 
 					const inApp = await readByCanvasAndServer(path.join(app, 'src'));
 					// apple starts like app: a comparison of the start of the paths would read the directories of app
@@ -581,7 +596,7 @@ suite('CamelLspSettings', () => {
 			});
 
 			test('gives the server the directories of the canvas with a folder whose path starts like another one', async () => {
-				const [, appRoutes] = useWorkspaceFolders('app', 'app-routes');
+				const [, appRoutes] = useRealFolders('app', 'app-routes');
 
 				const { canvas, server } = await readByCanvasAndServer(path.join(appRoutes.uri.fsPath, 'camel'));
 
@@ -591,9 +606,9 @@ suite('CamelLspSettings', () => {
 
 			// the server compares the names of the paths as they are, except on Windows
 			test('gives the server the directories of the canvas with a folder whose path differs from the one of the file in case only', async () => {
-				useWorkspaceFolders('.', 'App');
+				useRealFolders('.', 'App');
 
-				const { canvas, server } = await readByCanvasAndServer(path.join(vscode.Uri.file('/workspace/app').fsPath, 'src'));
+				const { canvas, server } = await readByCanvasAndServer(path.join(vscode.Uri.file(path.join(realRoot, 'app')).fsPath, 'src'));
 
 				expect(server).to.deep.equal(canvas);
 			});
