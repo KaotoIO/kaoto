@@ -194,7 +194,7 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 				const folderCatalog = catalog('Main', '4.22.2');
 				const workspaceCatalog = catalog('Spring Boot', '4.18.5');
 				stub(catalogService, 'getSelectedIntegrationCatalog', async (resourceUri?: vscode.Uri) =>
-					resourceUri?.fsPath === folder ? folderCatalog : workspaceCatalog,
+					resourceUri?.fsPath === vscode.Uri.file(folder).fsPath ? folderCatalog : workspaceCatalog,
 				);
 				const commands = recordCommands(() => jbang);
 
