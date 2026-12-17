@@ -1,4 +1,3 @@
-import { execSync } from 'child_process'; // NOSONAR
 import { Uri } from 'vscode';
 import { BaseExecutor } from './BaseExecutor';
 import { CamelCommandBuilder, CommandBuilderConfig } from './builders/CamelCommandBuilder';
@@ -6,10 +5,15 @@ import { JBangExecutorConfig } from './types/ExecutorConfig';
 import { CommandContext } from './types/ExecutorTypes';
 import { getRuntimeSystemProperties } from './helpers/RuntimeSystemProperties';
 import { KaotoCatalogService } from '../services/KaotoCatalogService';
+import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
+import { JBangService } from '../services/JBangService';
 import { DEFAULT_CAMEL_VERSION_FALLBACK, MIN_CAMEL_VERSION_FOR_TEST } from '../constants';
 
 export class JBangExecutor extends BaseExecutor {
 	private static readonly JBANG_EXECUTABLE = 'jbang';
+
+	/** The check of jbang that succeeded or is running; calls at the same time share it */
+	private availabilityCheck: Promise<boolean> | undefined;
 
 	constructor(config: JBangExecutorConfig) {
 		super(config, {
@@ -65,11 +69,25 @@ export class JBangExecutor extends BaseExecutor {
 		return version; // equal
 	}
 
+	/**
+	 * Runs `jbang version` once for this executor: a success is kept, as a change of the settings or of the catalog makes
+	 * a new executor. A failure is not kept, so that JBang installed later is found.
+	 */
 	async isAvailable(): Promise<boolean> {
+		this.availabilityCheck ??= this.checkJBang();
+		const available = await this.availabilityCheck;
+		if (!available) {
+			this.availabilityCheck = undefined;
+		}
+		return available;
+	}
+
+	private async checkJBang(): Promise<boolean> {
 		try {
-			execSync(`${JBangExecutor.JBANG_EXECUTABLE} version`, { stdio: 'pipe' });
+			await JBangService.exec('version');
 			return true;
-		} catch {
+		} catch (error) {
+			KaotoOutputChannel.logError(`'${JBangExecutor.JBANG_EXECUTABLE} version' failed, so the jbang executor is not available`, error);
 			return false;
 		}
 	}

@@ -18,6 +18,7 @@ import { ExecutorConfig } from '../types/ExecutorConfig';
 import { TestFolderResolver } from '../../services/TestFolderResolver';
 import { arePathsEqual } from '../../utils/Path';
 import { KAOTO_EXECUTOR_INFRA_ARGUMENTS_SETTING_ID } from '../../constants';
+import { JBangService } from '../../services/JBangService';
 import { KaotoOutputChannel } from '../../extension/KaotoOutputChannel';
 
 interface ResolvedSettings {
@@ -78,7 +79,8 @@ export class CamelCommandAPI {
 		const binary = typeof execution.command === 'string' ? execution.command : (execution.command?.value ?? 'jbang');
 		const argList = execution.args?.map((arg) => (typeof arg === 'string' ? arg : arg.value)) ?? [];
 
-		const { stdout, stderr } = await execFilePromise(binary, argList, { cwd });
+		// jbang starts through the JBang service, which keeps jbang starts apart on Windows
+		const { stdout, stderr } = binary === 'jbang' ? await JBangService.execFile(argList, { cwd }) : await execFilePromise(binary, argList, { cwd });
 		return stdout || stderr;
 	}
 

@@ -1,7 +1,8 @@
-import { execFileSync, execSync } from 'child_process'; // NOSONAR
+import { execFileSync } from 'child_process'; // NOSONAR
 import { RuntimeMavenInformation } from '@kaoto/kaoto';
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
 import { KaotoCatalogService } from './KaotoCatalogService';
+import { JBangService } from './JBangService';
 import { CamelExecutorFactory } from '../executors/CamelExecutorFactory';
 import { CamelLauncherExecutor } from '../executors/CamelLauncherExecutor';
 import { findFolderOfPomXml } from '../utils/Path';
@@ -39,8 +40,8 @@ export class MavenRuntimeDetector {
 			if (config.type === 'jbang') {
 				// JBang is a script (jbang.cmd on Windows), so it needs a shell
 				// Use double quotes for -D: single quotes are literal in cmd.exe on Windows
-				const fullCommand = `jbang "-Dcamel.jbang.version=${camelVersionToUse}" camel@apache/camel dependency runtime --json pom.xml`;
-				response = execSync(fullCommand, { stdio: 'pipe', cwd: folderOfPomXml }).toString();
+				const args = `"-Dcamel.jbang.version=${camelVersionToUse}" camel@apache/camel dependency runtime --json pom.xml`;
+				response = (await JBangService.exec(args, { cwd: folderOfPomXml })).stdout;
 			} else {
 				// Java runs without a shell, which could change its path, such as one with a $ in it
 				const launcherExecutor = executor as CamelLauncherExecutor;

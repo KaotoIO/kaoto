@@ -20,6 +20,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { CamelExecutorFactory } from '../../executors/CamelExecutorFactory';
 import { CamelLauncherExecutor } from '../../executors/CamelLauncherExecutor';
+import { JBangService } from '../../services/JBangService';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
 import { MavenRuntimeDetector } from '../../services/MavenRuntimeDetector';
 import { preserveKaotoCatalogServiceInstance } from '../utils/TestSetup';
@@ -31,6 +32,7 @@ suite('MavenRuntimeDetector', () => {
 	let integrationFilePath: string;
 	let configuredVersion: string;
 	let executedCommands: string[];
+	let jbangCwds: (string | undefined)[];
 	let executedFiles: { file: string; args: string[]; cwd: string | undefined }[];
 
 	function stub<T extends object, K extends keyof T>(target: T, key: K, value: unknown): void {
@@ -51,6 +53,7 @@ suite('MavenRuntimeDetector', () => {
 		integrationFilePath = path.join(projectFolder, 'route.camel.yaml');
 		configuredVersion = '4.18.5';
 		executedCommands = [];
+		jbangCwds = [];
 		executedFiles = [];
 
 		restores.push(preserveKaotoCatalogServiceInstance());
@@ -58,9 +61,10 @@ suite('MavenRuntimeDetector', () => {
 			getSelectedIntegrationCatalog: async () => undefined,
 			getCamelVersionForCLI: () => configuredVersion,
 		};
-		stub(childProcess, 'execSync', (command: string) => {
-			executedCommands.push(command);
-			return Buffer.from(JSON.stringify(expectedRuntimeInfo));
+		stub(JBangService, 'exec', async (args: string, options?: { cwd?: string }) => {
+			executedCommands.push(`jbang ${args}`);
+			jbangCwds.push(options?.cwd);
+			return { stdout: JSON.stringify(expectedRuntimeInfo), stderr: '' };
 		});
 		stub(childProcess, 'execFileSync', (file: string, args: string[], options: { cwd?: string }) => {
 			executedFiles.push({ file, args, cwd: options.cwd });
@@ -99,6 +103,7 @@ suite('MavenRuntimeDetector', () => {
 
 			assert.isEmpty(executedFiles);
 			assert.deepEqual(executedCommands, [`jbang "-Dcamel.jbang.version=${version}" camel@apache/camel dependency runtime --json pom.xml`]);
+			assert.deepEqual(jbangCwds, [projectFolder]);
 			assert.deepEqual(runtimeInfo, expectedRuntimeInfo as unknown as typeof runtimeInfo);
 		});
 	}
