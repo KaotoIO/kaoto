@@ -28,6 +28,20 @@ export function versionSatisfies(version: string, range: string): boolean | unde
 	return validate(normalized) ? satisfies(normalized, range) : undefined;
 }
 
+/**
+ * Whether the text is a plain version, such as 3.40.1 or 3.40.1.redhat-00004: it starts with a digit and has only
+ * letters, digits, ".", "-" and "_", so that it is safe in a file path or a shell command
+ */
+export function isPlainVersion(text: string): boolean {
+	return /^\d[\w.-]*$/.test(text);
+}
+
+/** Whether both versions have the same major and minor version, such as 4.22.1.redhat-00008 and 4.22.2 */
+export function hasSameMinorVersion(version: string, otherVersion: string): boolean {
+	const getMinorVersion = (value: string) => value.split('.').slice(0, 2).join('.');
+	return getMinorVersion(version) === getMinorVersion(otherVersion);
+}
+
 export function isRedHatBuild(version: string): boolean {
 	return version.includes('.redhat-');
 }

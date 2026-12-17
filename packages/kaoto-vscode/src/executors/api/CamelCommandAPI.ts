@@ -1,7 +1,7 @@
 import { execFile } from 'child_process'; // NOSONAR
 import { promisify } from 'util'; // NOSONAR
 import { dirname, relative } from 'path'; // NOSONAR
-import { workspace } from 'vscode';
+import { Uri, workspace } from 'vscode';
 import { CamelExecutorFactory } from '../CamelExecutorFactory';
 import { CamelCommandBuilder } from '../builders/CamelCommandBuilder';
 import {
@@ -14,6 +14,7 @@ import {
 	RuntimeType,
 } from '../types/ExecutorTypes';
 import { CamelSettingsHelper } from '../helpers/CamelSettingsHelper';
+import { ExecutorConfig } from '../types/ExecutorConfig';
 import { TestFolderResolver } from '../../services/TestFolderResolver';
 import { arePathsEqual } from '../../utils/Path';
 import { KAOTO_EXECUTOR_INFRA_ARGUMENTS_SETTING_ID } from '../../constants';
@@ -39,10 +40,10 @@ const sq = CamelCommandBuilder.strongQuote;
  * Plain strings are used for command keywords and simple flags.
  */
 export class CamelCommandAPI {
-	private static async resolveCommonSettings(settingsHelper: CamelSettingsHelper, userArgs: string[]): Promise<ResolvedSettings> {
+	private static async resolveCommonSettings(settingsHelper: CamelSettingsHelper, executor: ExecutorConfig, userArgs: string[]): Promise<ResolvedSettings> {
 		const [camelVersionArg, quarkusArgs, springBootArgs, reposArg] = await Promise.all([
 			settingsHelper.getCamelVersionArgument(userArgs),
-			settingsHelper.getQuarkusArguments(userArgs),
+			settingsHelper.getQuarkusArguments(executor, userArgs),
 			settingsHelper.getSpringBootArguments(userArgs),
 			settingsHelper.getRedHatMavenRepositoryArgument(userArgs),
 		]);
@@ -82,10 +83,16 @@ export class CamelCommandAPI {
 	}
 
 	/**
-	 * Quote resolved settings values that may contain URLs or special chars.
+	 * Quote resolved settings values that may contain URLs or special chars. The Quarkus arguments come from the catalogs,
+	 * which can be custom ones with any text in them.
 	 */
 	private static quoteCommonSettings(common: ResolvedSettings): CommandArg[] {
-		return CamelCommandBuilder.filterEmptyArgs([sq(common.camelVersionArg), ...common.quarkusArgs, ...common.springBootArgs, sq(common.reposArg)]);
+		return CamelCommandBuilder.filterEmptyArgs([
+			sq(common.camelVersionArg),
+			...common.quarkusArgs.map((arg) => sq(arg)),
+			...common.springBootArgs,
+			sq(common.reposArg),
+		]);
 	}
 
 	/**
@@ -99,7 +106,7 @@ export class CamelCommandAPI {
 		const userArgs = settingsHelper.getSupportedRunArguments(executor.getConfig(), configuredArgs);
 		const { argument: portArg, resolvedPort } = settingsHelper.getPortArgument(port, userArgs);
 		const runtimeArg = settingsHelper.getRunRuntimeArgument(executor.getConfig(), userArgs);
-		const common = await this.resolveCommonSettings(settingsHelper, userArgs);
+		const common = await this.resolveCommonSettings(settingsHelper, executor.getConfig(), userArgs);
 
 		await settingsHelper.showConflictWarnings(conflicts);
 
@@ -127,7 +134,7 @@ export class CamelCommandAPI {
 		const userArgs = settingsHelper.getSupportedRunArguments(executor.getConfig(), configuredArgs);
 		const { argument: portArg, resolvedPort } = settingsHelper.getPortArgument(port, userArgs);
 		const runtimeArg = settingsHelper.getRunRuntimeArgument(executor.getConfig(), userArgs);
-		const common = await this.resolveCommonSettings(settingsHelper, userArgs);
+		const common = await this.resolveCommonSettings(settingsHelper, executor.getConfig(), userArgs);
 
 		await settingsHelper.showConflictWarnings(conflicts);
 
@@ -167,7 +174,7 @@ export class CamelCommandAPI {
 
 		const { args: configuredArgs, conflicts } = await settingsHelper.getExportArguments(cwd);
 		const userArgs = settingsHelper.withSupportedCamelVersion(executor.getConfig(), configuredArgs);
-		const common = await this.resolveCommonSettings(settingsHelper, userArgs);
+		const common = await this.resolveCommonSettings(settingsHelper, executor.getConfig(), userArgs);
 
 		await settingsHelper.showConflictWarnings(conflicts);
 
@@ -213,7 +220,16 @@ export class CamelCommandAPI {
 	 * Update dependencies in pom.xml
 	 */
 	static async dependencyUpdate(pomPath: string, integrationFilePath: string, cwd?: string): Promise<CommandResult> {
-		return this.executeSimple('dependency', ['update', sq(pomPath), sq(integrationFilePath), '--lazy-bean', '--ignore-loading-error'], cwd);
+		const executor = await CamelExecutorFactory.createExecutor('dependency');
+		// the catalog of the folder, whose Camel CLI JBang runs
+		const quarkusArgs = await new CamelSettingsHelper().getQuarkusArguments(executor.getConfig(), [], Uri.file(cwd ?? dirname(pomPath)));
+		return await executor.execute(
+			'dependency',
+			['update', sq(pomPath), sq(integrationFilePath), '--lazy-bean', '--ignore-loading-error', ...quarkusArgs.map((arg) => sq(arg))],
+			{
+				cwd,
+			},
+		);
 	}
 
 	/**
@@ -257,7 +273,7 @@ export class CamelCommandAPI {
 		const { args: configuredArgs, conflicts } = await settingsHelper.getKubernetesRunArguments(cwd || '');
 		const userArgs = settingsHelper.withSupportedCamelVersion(executor.getConfig(), configuredArgs);
 		const runtimeArg = settingsHelper.getRuntimeArgument(userArgs);
-		const common = await this.resolveCommonSettings(settingsHelper, userArgs);
+		const common = await this.resolveCommonSettings(settingsHelper, executor.getConfig(), userArgs);
 
 		await settingsHelper.showConflictWarnings(conflicts);
 
