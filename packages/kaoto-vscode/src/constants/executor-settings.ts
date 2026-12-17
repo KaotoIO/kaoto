@@ -1,4 +1,9 @@
+import type { ExecutorType } from '../executors/types/ExecutorTypes';
+
 export const KAOTO_EXECUTOR_TYPE_SETTING_ID = 'kaoto.executor.type';
+
+/** The executor that Kaoto uses when the user did not set one; the same as the default of the setting in the package.json */
+export const DEFAULT_EXECUTOR_TYPE: ExecutorType = 'camel-launcher';
 
 export const KAOTO_EXECUTOR_RUN_ARGUMENTS_SETTING_ID = 'kaoto.executor.runArguments';
 
