@@ -14,7 +14,9 @@
  * limitations under the License.
  */
 import { assert } from 'chai';
-import { runFileWithStatusBar } from '../../utils/Process';
+import { KaotoOutputChannel } from '../../extension/KaotoOutputChannel';
+import { JBangService } from '../../services/JBangService';
+import { runFileWithStatusBar, runJBangCommandWithStatusBar, verifyJBangExists } from '../../utils/Process';
 
 suite('Process - runFileWithStatusBar', () => {
 	test('Should pass an argument to the program as it is, without a shell expanding it', async () => {
@@ -37,5 +39,48 @@ suite('Process - runFileWithStatusBar', () => {
 
 		assert.isFalse(output.success);
 		assert.include(output.stderr, 'ENOENT');
+	});
+});
+
+suite('Process - JBang', () => {
+	const restores: (() => void)[] = [];
+
+	function stub<T extends object, K extends keyof T>(target: T, key: K, value: unknown): void {
+		const original = target[key];
+		Object.defineProperty(target, key, { value, configurable: true, writable: true });
+		restores.push(() => Object.defineProperty(target, key, { value: original, configurable: true, writable: true }));
+	}
+
+	teardown(() => {
+		while (restores.length > 0) {
+			restores.pop()!();
+		}
+	});
+
+	test('Should run the JBang command through the JBang service', async () => {
+		const jbangArgs: string[] = [];
+		stub(JBangService, 'exec', async (args: string) => {
+			jbangArgs.push(args);
+			return { stdout: '0.145.0', stderr: '' };
+		});
+
+		const output = await runJBangCommandWithStatusBar('trust list', 'Testing...');
+
+		assert.deepEqual(jbangArgs, ['trust list']);
+		assert.deepEqual(output, { stdout: '0.145.0', stderr: '', success: true });
+	});
+
+	test('Should report JBang as missing, and log why, when jbang version fails', async () => {
+		const errors: string[] = [];
+		stub(KaotoOutputChannel, 'logError', (message: string) => errors.push(message));
+		stub(JBangService, 'exec', async () => {
+			throw new Error('Command failed: jbang version\nThe process cannot access the file because it is being used by another process.');
+		});
+
+		const exists = await verifyJBangExists();
+
+		assert.isFalse(exists);
+		assert.lengthOf(errors, 1);
+		assert.include(errors[0], 'being used by another process');
 	});
 });

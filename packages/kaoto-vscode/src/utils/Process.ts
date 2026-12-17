@@ -17,6 +17,8 @@
 import { window } from 'vscode';
 import { exec, execFile } from 'child_process'; // NOSONAR
 import { promisify } from 'util'; // NOSONAR
+import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
+import { JBangService } from '../services/JBangService';
 
 export interface CommandOutput {
 	stdout: string;
@@ -24,8 +26,15 @@ export interface CommandOutput {
 	success: boolean;
 }
 
+/**
+ * Runs `jbang version`. When it fails, logs why: the warning that follows only says that JBang is missing, while JBang
+ * can also be on the PATH and fail.
+ */
 export async function verifyJBangExists(): Promise<boolean> {
 	const output = await runJBangCommandWithStatusBar(`version`, `Checking JBang executable on PATH...`);
+	if (!output.success) {
+		KaotoOutputChannel.logError(`'jbang version' failed: ${output.stderr}`);
+	}
 	return output.success;
 }
 
@@ -46,8 +55,9 @@ export async function verifyJBangTrustedSources(urls: string[]): Promise<{ url: 
 	});
 }
 
+/** Runs jbang through the JBang service; the status bar message also shows while it waits for its start */
 export async function runJBangCommandWithStatusBar(args: string, msg: string): Promise<CommandOutput> {
-	return runCommandWithStatusBar(`jbang ${args}`, msg);
+	return runWithStatusBar(() => JBangService.exec(args), msg);
 }
 
 export async function runCommandWithStatusBar(command: string, msg: string): Promise<CommandOutput> {
