@@ -173,3 +173,27 @@ function expandVSCodeVariables(pathString: string, cwd: string, workspaceFolder:
 
 	return expanded;
 }
+
+/**
+ * Finds an executable in the folders of a PATH, in their order, as Linux and macOS do for a process started without a
+ * shell, such as with `execFile`.
+ *
+ * @param name the file name of the executable, without a folder
+ * @param searchPath the PATH to look in; an empty or relative folder counts from the current folder
+ * @returns the path of the first file of that name that may run, or undefined when there is none
+ */
+export function findExecutableOnPath(name: string, searchPath: string | undefined): string | undefined {
+	return searchPath
+		?.split(path.delimiter)
+		.map((folder) => path.resolve(folder, name))
+		.find(isExecutableFile);
+}
+
+function isExecutableFile(file: string): boolean {
+	try {
+		fs.accessSync(file, fs.constants.X_OK);
+		return fs.statSync(file).isFile();
+	} catch {
+		return false;
+	}
+}

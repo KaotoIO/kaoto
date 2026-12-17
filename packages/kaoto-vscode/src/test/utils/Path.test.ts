@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 import { expect } from 'chai';
+import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { expandPath, isInsideDirectory, resolvePaths, resolvePathsForFile } from '../../utils/Path';
+import { expandPath, findExecutableOnPath, isInsideDirectory, resolvePaths, resolvePathsForFile } from '../../utils/Path';
 
 suite('Path', () => {
 	suite('expandPath', () => {
@@ -130,6 +131,61 @@ suite('Path', () => {
 			expect(isInsideDirectory(DIRECTORY, path.join(path.sep, 'workspace', 'app-routes'))).to.be.false;
 			expect(isInsideDirectory(DIRECTORY, path.join(path.sep, 'workspace'))).to.be.false;
 			expect(isInsideDirectory(DIRECTORY, path.join(DIRECTORY, '..', 'other'))).to.be.false;
+		});
+	});
+
+	suite('findExecutableOnPath', () => {
+		let dir: string;
+
+		const emptyFolder = (): string => fs.mkdtempSync(path.join(dir, 'bin-'));
+
+		/** @returns a new folder with a file of the name, executable by default */
+		const folderWith = (name: string, mode = 0o755): string => {
+			const folder = emptyFolder();
+			fs.writeFileSync(path.join(folder, name), '#!/bin/sh\n', { mode });
+			return folder;
+		};
+
+		setup(function () {
+			if (process.platform === 'win32') {
+				this.skip(); // the lookup goes by the execute permission, which Windows does not have
+			}
+			dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kaoto-path-'));
+		});
+
+		teardown(() => {
+			if (dir) {
+				fs.rmSync(dir, { recursive: true, force: true });
+			}
+		});
+
+		test('finds the executable in the first folder of the PATH that has one', () => {
+			const first = folderWith('java');
+			const second = folderWith('java');
+
+			expect(findExecutableOnPath('java', [emptyFolder(), first, second].join(path.delimiter))).to.equal(path.join(first, 'java'));
+		});
+
+		test('passes over a file that may not run', () => {
+			const executable = folderWith('java');
+
+			expect(findExecutableOnPath('java', [folderWith('java', 0o644), executable].join(path.delimiter))).to.equal(path.join(executable, 'java'));
+		});
+
+		test('passes over a folder of the name', () => {
+			const folderWithFolder = emptyFolder();
+			fs.mkdirSync(path.join(folderWithFolder, 'java'));
+			const executable = folderWith('java');
+
+			expect(findExecutableOnPath('java', [folderWithFolder, executable].join(path.delimiter))).to.equal(path.join(executable, 'java'));
+		});
+
+		test('finds none when no folder of the PATH has the executable', () => {
+			expect(findExecutableOnPath('java', [emptyFolder(), path.join(dir, 'missing')].join(path.delimiter))).to.be.undefined;
+		});
+
+		test('finds none without a PATH', () => {
+			expect(findExecutableOnPath('java', undefined)).to.be.undefined;
 		});
 	});
 });
