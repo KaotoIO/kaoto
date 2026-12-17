@@ -13,6 +13,7 @@ import { CamelCommandAPI } from '../../../executors/api/CamelCommandAPI';
 import { InfrastructureRegistrar } from '../../../extension/registrars/InfrastructureRegistrar';
 import { InfrastructureItem, RunningInfrastructureService } from '../../../views/infrastructure/InfrastructureItem';
 import { InfrastructureProvider } from '../../../views/infrastructure/InfrastructureProvider';
+import { getShellExecutionOptionsToRunVsCodeNode } from '../../utils/ShellExecutionForVsCodeNode';
 
 type CommandHandler = (...args: unknown[]) => Promise<void>;
 
@@ -51,9 +52,11 @@ suite('InfrastructureRegistrar commands', () => {
 
 	/** A task execution that runs the Node.js of VS Code and ends with the exit code */
 	const nodeExecution = (exitCode: number) =>
-		new vscode.ShellExecution(process.execPath, ['-e', { value: `process.exit(${exitCode})`, quoting: vscode.ShellQuoting.Strong }], {
-			env: { ELECTRON_RUN_AS_NODE: '1' },
-		});
+		new vscode.ShellExecution(
+			process.execPath,
+			['-e', { value: `process.exit(${exitCode})`, quoting: vscode.ShellQuoting.Strong }],
+			getShellExecutionOptionsToRunVsCodeNode(),
+		);
 
 	const trackedCommands = () => telemetryEvents.map((event) => event.properties?.identifier);
 

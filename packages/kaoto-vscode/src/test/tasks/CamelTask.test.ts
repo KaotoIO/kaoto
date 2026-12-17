@@ -2,6 +2,7 @@ import { expect } from 'chai';
 import * as vscode from 'vscode';
 import { CamelTask, CamelTaskDefinition } from '../../tasks/CamelTask';
 import { KaotoOutputChannel } from '../../extension/KaotoOutputChannel';
+import { getShellExecutionOptionsToRunVsCodeNode } from '../utils/ShellExecutionForVsCodeNode';
 
 suite('CamelTask', () => {
 	const restores: (() => void)[] = [];
@@ -16,9 +17,11 @@ suite('CamelTask', () => {
 	/** A task that runs the Node.js of VS Code and ends with the exit code after the delay */
 	const nodeTask = (exitCode: number, delayMs = 0, revealTask = vscode.TaskRevealKind.Never) => {
 		counter++;
-		const execution = new vscode.ShellExecution(process.execPath, ['-e', `setTimeout(() => process.exit(${exitCode}), ${delayMs})`], {
-			env: { ELECTRON_RUN_AS_NODE: '1' },
-		});
+		const execution = new vscode.ShellExecution(
+			process.execPath,
+			['-e', `setTimeout(() => process.exit(${exitCode}), ${delayMs})`],
+			getShellExecutionOptionsToRunVsCodeNode(),
+		);
 		return new CamelTask(vscode.TaskScope.Workspace, `Camel task test ${Date.now()}-${counter}`, execution, true, revealTask);
 	};
 

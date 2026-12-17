@@ -4,6 +4,7 @@ import { CamelCommandAPI } from '../../../executors/api/CamelCommandAPI';
 import { CamelTask } from '../../../tasks/CamelTask';
 import { InfrastructureServiceManager } from '../../../views/infrastructure/InfrastructureServiceManager';
 import { RunningInfrastructureService } from '../../../views/infrastructure/InfrastructureItem';
+import { getShellExecutionOptionsToRunVsCodeNode } from '../../utils/ShellExecutionForVsCodeNode';
 
 const DOCKER_ERROR = 'Could not find a valid Docker environment';
 
@@ -47,9 +48,11 @@ suite('InfrastructureServiceManager service lifecycle', () => {
 
 	/** Runs a task named like the terminal of the service, which ends with the exit code */
 	const endServiceTask = async (terminalName: string, exitCode: number) => {
-		const execution = new vscode.ShellExecution(process.execPath, ['-e', { value: `process.exit(${exitCode})`, quoting: vscode.ShellQuoting.Strong }], {
-			env: { ELECTRON_RUN_AS_NODE: '1' },
-		});
+		const execution = new vscode.ShellExecution(
+			process.execPath,
+			['-e', { value: `process.exit(${exitCode})`, quoting: vscode.ShellQuoting.Strong }],
+			getShellExecutionOptionsToRunVsCodeNode(),
+		);
 		await vscode.tasks.executeTask(new CamelTask(vscode.TaskScope.Workspace, terminalName, execution, true, vscode.TaskRevealKind.Never));
 	};
 
