@@ -5,7 +5,7 @@ import { CatalogLibrary, CatalogLibraryEntry } from '@kaoto/camel-catalog/types'
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
 import { RedHatMavenNotificationService } from './RedHatMavenNotificationService';
 import { RuntimeType, ExecutorType } from '../executors/types/ExecutorTypes';
-import { hasSameMinorVersion, isRedHatBuild } from '../utils/Version';
+import { hasSameMinorVersion, isPlainVersion, isRedHatBuild } from '../utils/Version';
 import {
 	BUNDLED_CATALOG_PATH,
 	COMMAND_SELECT_CAMEL_CATALOG,
@@ -28,6 +28,33 @@ interface GroupedCatalogs {
  */
 interface CatalogQuickPickItem extends vscode.QuickPickItem {
 	catalog?: CatalogLibraryEntry;
+}
+
+/** The versions of a catalog entry that go into the Camel command lines; the catalogs leave out a version with null */
+const CATALOG_VERSION_FIELDS = [
+	'version',
+	'executorVersion',
+	'cliVersion',
+	'camelCatalogVersion',
+	'runtimeProviderVersion',
+	'frameworkVersion',
+] as const satisfies readonly (keyof CatalogLibraryEntry)[];
+
+/**
+ * The catalogs whose versions are plain versions. The Camel command lines run in a shell, and a catalog from
+ * `kaoto.catalog.url` can hold any text, such as 4.1.1'$(id)', which no quoting keeps from the shell.
+ */
+function withPlainVersions(catalogs: CatalogLibraryEntry[]): CatalogLibraryEntry[] {
+	return catalogs.filter((catalog) => {
+		const field = CATALOG_VERSION_FIELDS.find((name) => {
+			const value = catalog[name];
+			return value !== undefined && value !== null && !isPlainVersion(String(value));
+		});
+		if (field) {
+			KaotoOutputChannel.logWarning(`Leaving out the catalog "${catalog.name}": its ${field} "${catalog[field]}" is not a version`);
+		}
+		return !field;
+	});
 }
 
 /**
@@ -103,7 +130,7 @@ export class KaotoCatalogService {
 				}
 
 				const catalogIndex = (await response.json()) as CatalogLibrary;
-				this.catalogs = catalogIndex.definitions || [];
+				this.catalogs = withPlainVersions(catalogIndex.definitions || []);
 				KaotoOutputChannel.logInfo(`Loaded catalog index from custom URL: ${customCatalogUrl}`);
 				this.catalogsReloaded.fire();
 				return;
@@ -119,7 +146,7 @@ export class KaotoCatalogService {
 		try {
 			const indexContent = await fs.promises.readFile(this.catalogIndexPath, 'utf-8');
 			const catalogIndex: CatalogLibrary = JSON.parse(indexContent);
-			this.catalogs = catalogIndex.definitions || [];
+			this.catalogs = withPlainVersions(catalogIndex.definitions || []);
 		} catch (error) {
 			KaotoOutputChannel.logError(`Failed to load catalog index from ${this.catalogIndexPath}`, error);
 			throw error;

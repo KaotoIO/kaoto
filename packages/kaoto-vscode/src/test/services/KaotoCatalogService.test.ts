@@ -1,11 +1,14 @@
 import { expect } from 'chai';
+import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
-import { CatalogLibraryEntry } from '@kaoto/camel-catalog/types';
+import { CatalogLibrary, CatalogLibraryEntry } from '@kaoto/camel-catalog/types';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
 import { closeAllEditors, getExtensionContext, initializeKaotoCatalogService, preserveKaotoCatalogServiceInstance } from '../utils/TestSetup';
 import { SPRING_BOOT_CATALOGS } from '../utils/SpringBootCatalogs';
 import { RuntimeType } from '../../executors/types/ExecutorTypes';
-import { KAOTO_CATALOG_URL_SETTING_ID } from '../../constants';
+import { BUNDLED_CATALOG_PATH, KAOTO_CATALOG_URL_SETTING_ID } from '../../constants';
+import { KaotoOutputChannel } from '../../extension/KaotoOutputChannel';
 
 suite('KaotoCatalogService Test Suite', () => {
 	let catalogService: KaotoCatalogService;
@@ -115,6 +118,59 @@ suite('KaotoCatalogService Test Suite', () => {
 		await catalogService.initialize();
 
 		expect(catalogService.getCatalogs()).to.deep.equal(remoteCatalogs);
+	});
+
+	/**
+	 * The versions of a catalog go into the Camel command lines, which run in a shell: a custom catalog could run commands
+	 * with a version such as 4.1.1'$(id)'
+	 */
+	test('leaves out and warns about a catalog of kaoto.catalog.url whose versions are not versions', async () => {
+		const validCatalog: CatalogLibraryEntry = {
+			name: 'Camel Main 9.9.9',
+			version: '9.9.9',
+			runtime: 'Main',
+			fileName: 'camel-main/9.9.9/index.json',
+			executorVersion: '9.9.9',
+		};
+		const remoteCatalogs: CatalogLibraryEntry[] = [
+			validCatalog,
+			{ ...validCatalog, name: 'Camel Spring Boot 9.9.9', runtime: 'Spring Boot', frameworkVersion: "4.1.1'$(id)'" },
+			{ ...validCatalog, name: 'Camel Main 9.9.8', version: '9.9.8$(id)' },
+		];
+		const warnings: string[] = [];
+		const originalLogWarning = KaotoOutputChannel.logWarning;
+		Object.defineProperty(KaotoOutputChannel, 'logWarning', { value: (message: string) => warnings.push(message), configurable: true });
+		Object.defineProperty(vscode.workspace, 'getConfiguration', {
+			value: () =>
+				({
+					get: (key: string) => (key === KAOTO_CATALOG_URL_SETTING_ID ? 'https://example.com/catalog/index.json' : undefined),
+				}) as vscode.WorkspaceConfiguration,
+			configurable: true,
+		});
+		Object.defineProperty(globalThis, 'fetch', {
+			value: async () => ({ ok: true, json: async () => ({ definitions: remoteCatalogs, version: 1, name: 'remote-catalog' }) }) as Response,
+			configurable: true,
+		});
+
+		try {
+			catalogService = new KaotoCatalogService(context);
+			await catalogService.initialize();
+		} finally {
+			Object.defineProperty(KaotoOutputChannel, 'logWarning', { value: originalLogWarning, configurable: true });
+		}
+
+		expect(catalogService.getCatalogs()).to.deep.equal([validCatalog]);
+		expect(warnings).to.deep.equal([
+			`Leaving out the catalog "Camel Spring Boot 9.9.9": its frameworkVersion "4.1.1'$(id)'" is not a version`,
+			`Leaving out the catalog "Camel Main 9.9.8": its version "9.9.8$(id)" is not a version`,
+		]);
+	});
+
+	test('keeps every catalog that comes with Kaoto', async () => {
+		const indexPath = path.join(context.extensionPath, BUNDLED_CATALOG_PATH, 'index.json');
+		const bundledCatalogs = (JSON.parse(await fs.promises.readFile(indexPath, 'utf-8')) as CatalogLibrary).definitions;
+
+		expect(catalogService.getCatalogs()).to.deep.equal(bundledCatalogs);
 	});
 
 	test('should fallback to local catalogs when custom URL fetch fails', async () => {
