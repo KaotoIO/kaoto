@@ -152,9 +152,12 @@ export class CamelExecutorFactory {
 
 		const jarPath = await this.downloader.ensureLauncher(config.version);
 		const javaExecutable = (await findCamelLauncherJava()) ?? 'java';
-		KaotoOutputChannel.logInfo(`Using Camel Launcher ${config.version}: ${jarPath}, on ${javaExecutable}`);
+		const executor = new CamelLauncherExecutor(config, jarPath, javaExecutable);
+		const javaHomeForTasks = executor.findJavaHomeForTasks();
+		const javaHomeLogSuffix = javaHomeForTasks ? `, with JAVA_HOME ${javaHomeForTasks} for its tasks` : '';
+		KaotoOutputChannel.logInfo(`Using Camel Launcher ${config.version}: ${jarPath}, on ${javaExecutable}${javaHomeLogSuffix}`);
 
-		return new CamelLauncherExecutor(config, jarPath, javaExecutable);
+		return executor;
 	}
 
 	/**

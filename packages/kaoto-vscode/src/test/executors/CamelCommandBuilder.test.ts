@@ -83,4 +83,28 @@ suite('CamelCommandBuilder Tests', () => {
 
 		assert.equal(result.execution.options?.cwd, '/project/path');
 	});
+
+	test('Should give the shell execution the environment of its config', () => {
+		const builder = new CamelCommandBuilder({
+			executable: 'java',
+			prefixArgs: [],
+			env: { JAVA_HOME: '/opt/jdk 21' },
+		});
+
+		const result = builder.buildCommand('run', ['test.yaml'], { cwd: '/project/path' });
+
+		assert.deepEqual(result.execution.options?.env, { JAVA_HOME: '/opt/jdk 21' });
+		assert.equal(result.execution.options?.cwd, '/project/path');
+	});
+
+	test('Should keep the environment of VS Code when its config has none', () => {
+		const builder = new CamelCommandBuilder({
+			executable: 'jbang',
+			prefixArgs: [],
+		});
+
+		const result = builder.buildCommand('run', ['test.yaml']);
+
+		assert.isUndefined(result.execution.options?.env);
+	});
 });

@@ -244,6 +244,32 @@ suite('Executor Implementation Tests', () => {
 			assert.deepEqual(result.execution.command, { value: javaExecutable, quoting: ShellQuoting.Strong });
 		});
 
+		test('Should give its tasks the JDK folder of its Java as JAVA_HOME, for the Maven wrapper that the Camel CLI starts in them', async () => {
+			await initializeKaotoCatalogService();
+			const jdk = path.join(fs.realpathSync(testDir), 'jdk 21');
+			fs.mkdirSync(path.join(jdk, 'bin'), { recursive: true });
+			fs.writeFileSync(path.join(jdk, 'release'), 'JAVA_VERSION="21"\n');
+			fs.writeFileSync(path.join(jdk, 'bin', 'java'), '#!/bin/sh\n', { mode: 0o755 });
+			fs.writeFileSync(path.join(jdk, 'bin', 'javac'), '#!/bin/sh\n', { mode: 0o755 });
+			const executorOnJdk = new CamelLauncherExecutor({ type: 'camel-launcher', version: '4.23.0' }, testLauncherPath, path.join(jdk, 'bin', 'java'));
+			// isAvailable() has its own tests
+			executorOnJdk.isAvailable = async () => true;
+
+			const result = await executorOnJdk.execute('run', ['route.camel.yaml']);
+
+			// the task shells of Windows keep the PATH of VS Code
+			assert.deepEqual(result.execution.options?.env, process.platform === 'win32' ? undefined : { JAVA_HOME: jdk });
+		});
+
+		test('Should keep the environment of VS Code for the tasks of java of the PATH', async () => {
+			await initializeKaotoCatalogService();
+			executor.isAvailable = async () => true;
+
+			const result = await executor.execute('run', ['route.camel.yaml']);
+
+			assert.isUndefined(result.execution.options?.env);
+		});
+
 		suite('Runtime system properties', () => {
 			let catalogService: KaotoCatalogService;
 			let getSelectedIntegrationCatalog: KaotoCatalogService['getSelectedIntegrationCatalog'];

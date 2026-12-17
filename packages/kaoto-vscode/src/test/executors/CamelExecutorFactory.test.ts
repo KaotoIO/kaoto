@@ -142,6 +142,71 @@ suite('CamelExecutorFactory Tests', () => {
 		});
 	}
 
+	test('Should give the tasks of the Camel Launcher the JDK folder of its Java as JAVA_HOME when it is not the Java of JAVA_HOME', async () => {
+		await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
+		installMockDownloader();
+		const jdk = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kaoto-factory-jdk-')));
+		try {
+			fs.writeFileSync(path.join(jdk, 'release'), 'JAVA_VERSION="21"\n');
+			fs.mkdirSync(path.join(jdk, 'bin'));
+			const java = path.join(jdk, 'bin', 'java');
+			fs.writeFileSync(java, '#!/bin/sh\n', { mode: 0o755 });
+			fs.writeFileSync(path.join(jdk, 'bin', 'javac'), '#!/bin/sh\n', { mode: 0o755 });
+			stub(JavaVersionChecker, 'findJava', async () => ({ status: 'found', executable: java, version: 21 }));
+			// isAvailable() has its own tests
+			stub(CamelLauncherExecutor.prototype, 'isAvailable', async () => true);
+
+			const executor = await CamelExecutorFactory.createExecutor();
+			const result = await executor.execute('run', ['route.camel.yaml']);
+
+			// the task shells of Windows keep the PATH of VS Code
+			assert.deepEqual(result.execution.options?.env, process.platform === 'win32' ? undefined : { JAVA_HOME: jdk });
+		} finally {
+			fs.rmSync(jdk, { recursive: true, force: true });
+		}
+	});
+
+	test('Should give the tasks of a cached Camel Launcher the JDK that the link of its Java names when they start, after a JDK upgrade', async function () {
+		if (process.platform === 'win32') {
+			this.skip(); // its links need privileges on Windows, whose tasks get no JAVA_HOME anyway
+		}
+		await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);
+		installMockDownloader();
+		const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kaoto-factory-jdk-link-')));
+		try {
+			const writeJdk = (jdk: string) => {
+				fs.mkdirSync(path.join(jdk, 'bin'), { recursive: true });
+				fs.writeFileSync(path.join(jdk, 'release'), 'JAVA_VERSION="26.0.1"\n');
+				fs.writeFileSync(path.join(jdk, 'bin', 'java'), '#!/bin/sh\n', { mode: 0o755 });
+				fs.writeFileSync(path.join(jdk, 'bin', 'javac'), '#!/bin/sh\n', { mode: 0o755 });
+				return jdk;
+			};
+			const oldJdk = writeJdk(path.join(folder, 'Cellar', 'openjdk', '26.0.1'));
+			const newJdk = writeJdk(path.join(folder, 'Cellar', 'openjdk', '26.0.2'));
+			const link = path.join(folder, 'opt', 'openjdk');
+			fs.mkdirSync(path.dirname(link));
+			fs.symlinkSync(oldJdk, link);
+			stub(JavaVersionChecker, 'findJava', async () => ({ status: 'found', executable: path.join(link, 'bin', 'java'), version: 26 }));
+			// isAvailable() has its own tests
+			stub(CamelLauncherExecutor.prototype, 'isAvailable', async () => true);
+
+			const executor = await CamelExecutorFactory.createExecutor();
+			const before = await executor.execute('run', ['route.camel.yaml']);
+			// as `brew upgrade` does: the link names the new JDK, and the cleanup removes the old one
+			fs.rmSync(link);
+			fs.symlinkSync(newJdk, link);
+			fs.rmSync(oldJdk, { recursive: true });
+			const cachedExecutor = await CamelExecutorFactory.createExecutor();
+			const after = await cachedExecutor.execute('run', ['route.camel.yaml']);
+
+			assert.strictEqual(cachedExecutor, executor);
+			assert.deepEqual(before.execution.options?.env, { JAVA_HOME: oldJdk });
+			assert.deepEqual(after.execution.options?.env, { JAVA_HOME: newJdk });
+		} finally {
+			fs.rmSync(folder, { recursive: true, force: true });
+		}
+	});
+
 	test('Should use camel-launcher as default when no type specified', async () => {
 		await vscode.workspace.getConfiguration().update('kaoto.executor.type', undefined, vscode.ConfigurationTarget.Global);
 		installMockDownloader();

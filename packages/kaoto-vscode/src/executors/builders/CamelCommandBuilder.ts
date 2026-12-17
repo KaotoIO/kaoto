@@ -2,7 +2,7 @@
  * Unified command builder for all Camel executors
  */
 
-import { ShellExecution, ShellQuotedString, ShellQuoting } from 'vscode';
+import { ShellExecution, ShellExecutionOptions, ShellQuotedString, ShellQuoting } from 'vscode';
 import { CamelCommand, CommandArg, CommandArguments, CommandContext, CommandResult } from '../types/ExecutorTypes';
 
 /**
@@ -14,6 +14,9 @@ export interface CommandBuilderConfig {
 
 	/** Prefix arguments to add before the Camel command (e.g., JBang needs [strongQuote('-Dcamel.jbang.version=X'), 'camel@apache/camel']) */
 	prefixArgs?: CommandArg[];
+
+	/** Environment variables that the command gets on top of the environment of VS Code (e.g., the JAVA_HOME of the Java of the Camel Launcher) */
+	env?: Record<string, string>;
 }
 
 /**
@@ -56,7 +59,12 @@ export class CamelCommandBuilder {
 	 * ShellExecution accepts mixed (string | ShellQuotedString)[] natively.
 	 */
 	private buildExecution(executable: CommandArg, commandParts: CommandArg[], context?: CommandContext): ShellExecution {
-		return new ShellExecution(executable, commandParts, { cwd: context?.cwd });
+		const options: ShellExecutionOptions = { cwd: context?.cwd };
+		if (this.config.env) {
+			// VS Code merges it into its own environment
+			options.env = this.config.env;
+		}
+		return new ShellExecution(executable, commandParts, options);
 	}
 
 	/**

@@ -3,6 +3,7 @@ import { existsSync } from 'fs'; // NOSONAR
 import { Uri } from 'vscode';
 import { BaseExecutor } from './BaseExecutor';
 import { CamelCommandBuilder, CommandBuilderConfig } from './builders/CamelCommandBuilder';
+import { findCamelLauncherJavaHome } from './helpers/CamelLauncherJava';
 import { getRuntimeSystemProperties } from './helpers/RuntimeSystemProperties';
 import { CamelLauncherExecutorConfig } from './types/ExecutorConfig';
 import { CommandContext } from './types/ExecutorTypes';
@@ -32,12 +33,24 @@ export class CamelLauncherExecutor extends BaseExecutor {
 		const catalogService = KaotoCatalogService.getInstance();
 		const resourceUri = context?.cwd ? Uri.file(context.cwd) : undefined;
 		const catalog = await catalogService.getSelectedIntegrationCatalog(resourceUri);
+		const javaHome = this.findJavaHomeForTasks();
 
 		return {
 			// VS Code quotes a command only when it has a space: unquoted, Git Bash drops the backslashes of C:\jdk-21\bin\java.exe
 			executable: CamelCommandBuilder.strongQuote(this.javaExecutable),
 			prefixArgs: [...getRuntimeSystemProperties(catalogService, catalog), '-jar', CamelCommandBuilder.strongQuote(this.jarPath)],
+			env: javaHome ? { JAVA_HOME: javaHome } : undefined,
 		};
+	}
+
+	/**
+	 * Finds the JAVA_HOME to give a task that starts now, for the Java programs that the Camel CLI starts in it, such as the
+	 * Maven wrapper of a Spring Boot or Quarkus run; see findCamelLauncherJavaHome. It is found for each task: a JDK upgrade
+	 * can point the link of the java to the new JDK and remove the old one while the executor stays cached.
+	 * @returns the JDK folder of its java; undefined when its tasks keep the environment of VS Code
+	 */
+	findJavaHomeForTasks(): string | undefined {
+		return findCamelLauncherJavaHome(this.javaExecutable);
 	}
 
 	getJarPath(): string {
