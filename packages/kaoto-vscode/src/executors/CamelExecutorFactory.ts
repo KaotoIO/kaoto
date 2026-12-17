@@ -7,7 +7,13 @@ import { AnyExecutorConfig, CamelLauncherExecutorConfig } from './types/Executor
 import { CamelCommand, ExecutorType } from './types/ExecutorTypes';
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
 import { KaotoCatalogService } from '../services/KaotoCatalogService';
-import { DEFAULT_CAMEL_VERSION_FALLBACK, KAOTO_EXECUTOR_TYPE_SETTING_ID, MIN_CAMEL_VERSION_FOR_INFRA, MIN_CAMEL_VERSION_FOR_TEST } from '../constants';
+import {
+	DEFAULT_CAMEL_VERSION_FALLBACK,
+	DEFAULT_EXECUTOR_TYPE,
+	KAOTO_EXECUTOR_TYPE_SETTING_ID,
+	MIN_CAMEL_VERSION_FOR_INFRA,
+	MIN_CAMEL_VERSION_FOR_TEST,
+} from '../constants';
 import { getLauncherVersionAtLeast, versionSatisfies } from '../utils/Version';
 import { findCamelLauncherJava } from './helpers/CamelLauncherJava';
 
@@ -76,7 +82,7 @@ export class CamelExecutorFactory {
 	 */
 	private static async loadConfiguration(command?: CamelCommand): Promise<AnyExecutorConfig> {
 		const vscodeConfig = vscode.workspace.getConfiguration();
-		const executorType = vscodeConfig.get<ExecutorType>(KAOTO_EXECUTOR_TYPE_SETTING_ID, 'camel-launcher');
+		const executorType = vscodeConfig.get<ExecutorType>(KAOTO_EXECUTOR_TYPE_SETTING_ID, DEFAULT_EXECUTOR_TYPE);
 
 		// Get version from catalog service - use selected catalog, not default
 		const catalogService = KaotoCatalogService.getInstance();

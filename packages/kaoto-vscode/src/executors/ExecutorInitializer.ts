@@ -3,7 +3,7 @@ import { CamelExecutorFactory } from './CamelExecutorFactory';
 import { CamelLauncherDownloader } from '../services/CamelLauncherDownloader';
 import { KaotoCatalogService } from '../services/KaotoCatalogService';
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
-import { DEFAULT_CAMEL_VERSION_FALLBACK, KAOTO_EXECUTOR_TYPE_SETTING_ID } from '../constants';
+import { DEFAULT_CAMEL_VERSION_FALLBACK, DEFAULT_EXECUTOR_TYPE, KAOTO_EXECUTOR_TYPE_SETTING_ID } from '../constants';
 import { isKubernetesPluginRegisteredByLauncher } from '../utils/Version';
 
 export interface IExecutorHandler {
@@ -68,7 +68,7 @@ export async function ensureExecutorAvailable(
 		}
 
 		const config = vscode.workspace.getConfiguration();
-		const executorType = config.get<string>(KAOTO_EXECUTOR_TYPE_SETTING_ID, 'camel-launcher');
+		const executorType = config.get<string>(KAOTO_EXECUTOR_TYPE_SETTING_ID, DEFAULT_EXECUTOR_TYPE);
 
 		if (executorType === 'jbang') {
 			await setUpJBang(contextHandler, publishResult, isLatestInitialization);

@@ -9,6 +9,7 @@ import { hasSameMinorVersion, isRedHatBuild } from '../utils/Version';
 import {
 	BUNDLED_CATALOG_PATH,
 	COMMAND_SELECT_CAMEL_CATALOG,
+	DEFAULT_EXECUTOR_TYPE,
 	KAOTO_CATALOG_URL_SETTING_ID,
 	KAOTO_EXECUTOR_TYPE_SETTING_ID,
 	KAOTO_RUNTIME_CATALOG_NAME_SETTING_ID,
@@ -768,7 +769,7 @@ export class KaotoCatalogService {
 
 			// The notification only applies to JBang. Checked before the version is recorded as notified, so that a later
 			// switch to JBang still shows it.
-			const executorType = vscode.workspace.getConfiguration().get<ExecutorType>(KAOTO_EXECUTOR_TYPE_SETTING_ID, 'camel-launcher');
+			const executorType = vscode.workspace.getConfiguration().get<ExecutorType>(KAOTO_EXECUTOR_TYPE_SETTING_ID, DEFAULT_EXECUTOR_TYPE);
 			if (executorType !== 'jbang') {
 				return;
 			}
