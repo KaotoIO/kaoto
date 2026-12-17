@@ -940,8 +940,10 @@ suite('KaotoMetadataExportService', () => {
 			}
 
 			const destSchema = path.join(tempOutputDir, 'src', 'main', 'resources', sharedName, 'Billing.xsd');
+			// The service logs the destination as `Uri.fsPath`, which lowercases the drive letter on Windows.
+			const destSchemaAsLogged = vscode.Uri.file(destSchema).fsPath;
 			expect(
-				logged.filter((line) => line.includes(`to ${destSchema}.`)),
+				logged.filter((line) => line.includes(`to ${destSchemaAsLogged}.`)),
 				'the identical file must be copied once',
 			).to.have.lengthOf(1);
 			expect(fs.readFileSync(destSchema, 'utf-8')).to.equal('<schema>Billing</schema>');
