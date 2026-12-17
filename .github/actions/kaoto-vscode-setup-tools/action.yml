@@ -50,8 +50,8 @@ runs:
         EXPECTED_SHA256: ${{ inputs.jbang-sha256 }}
       run: node .github/scripts/install-jbang.mjs
 
-    # The extension starts JBang with execFile, which runs an .exe but not jbang.cmd. Like the Chocolatey package did,
-    # put a jbang.exe shim on the PATH, made offline by Chocolatey, which the Windows runners come with.
+    # On Windows this step puts JBang on the PATH: a jbang.exe shim, as Windows users who install JBang with Chocolatey
+    # get, made offline by Chocolatey, which the Windows runners come with.
     - name: Put a jbang.exe shim on the PATH (Windows)
       if: ${{ inputs.install-jbang == 'true' && runner.os == 'Windows' }}
       shell: pwsh
