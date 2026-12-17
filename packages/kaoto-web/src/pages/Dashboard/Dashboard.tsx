@@ -1,4 +1,4 @@
-import { PageHeader } from '@carbon/ibm-products';
+import { Heading } from '@carbon/react';
 
 import { Footer } from '../../components/Footer/Footer';
 import { PageLayout } from '../../layouts/PageLayout';
@@ -9,7 +9,7 @@ const Dashboard = () => {
   return (
     <PageLayout className="cs--dashboard">
       <PageLayout.Header>
-        <PageHeader title="Dashboard" />
+        <Heading>Dashboard</Heading>
       </PageLayout.Header>
 
       <Footer />

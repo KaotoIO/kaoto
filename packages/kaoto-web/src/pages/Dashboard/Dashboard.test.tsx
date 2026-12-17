@@ -14,7 +14,7 @@ const renderDashboard = () =>
 describe('Dashboard', () => {
   it('renders the Dashboard page heading', async () => {
     renderDashboard();
-    expect(await screen.findByText('Dashboard')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
   });
 
   it('renders the footer', async () => {
