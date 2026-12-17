@@ -123,6 +123,123 @@ describe('MappingActionService — copy-of placement', () => {
     expect(allowed).toContain(MappingActionKind.Choose);
   });
 
+  describe('value-of on a field that has children', () => {
+    it('is never drawn as a row of its own, so there is nothing to offer a menu on', () => {
+      const valueOf = MappingService.createValueOfSelector(orderItem);
+      valueOf.expression = '/ns0:Order/ShipTo';
+      orderItem.children.push(valueOf);
+      expect(orderItem.field.fields.length).toBeGreaterThan(0);
+
+      const rows = orderChildren();
+      expect(rows.length).toBeGreaterThan(0);
+      const orderRow = VisualizationService.generateStructuredDocumentChildren(docNode)[0];
+
+      expect(rows.filter((n) => 'mapping' in n && (n as TargetNodeData).mapping === valueOf)).toEqual([]);
+      expect(
+        VisualizationService.generateNodeDataChildren(orderRow).some((n) => 'mapping' in n && n.mapping === valueOf),
+      ).toBe(false);
+    });
+  });
+
+  describe('standalone copy-of row', () => {
+    const findStandaloneRow = (copyOf: CopyOfSelector) => {
+      const row = orderChildren().find((n) => n instanceof MappingNodeData && n.mapping === copyOf);
+      expect(row).toBeDefined();
+      expect(row).not.toBeInstanceOf(CopyOfFieldNodeData);
+      return row as MappingNodeData;
+    };
+
+    it.each(['/ns0:Order/ShipTo, /ns0:Order/Id', '/ns0:Order/*'])(
+      'offers the context menu, "Wrap with if" and "Wrap with choose" for the copy-of of %s',
+      (expression) => {
+        const copyOf = addCopyOf(expression);
+        const row = findStandaloneRow(copyOf);
+
+        expect([...MappingActionRegistryService.getAllowedActions(row)].sort()).toEqual(
+          [
+            MappingActionKind.ContextMenu,
+            MappingActionKind.Delete,
+            MappingActionKind.Comment,
+            MappingActionKind.If,
+            MappingActionKind.Choose,
+          ].sort(),
+        );
+      },
+    );
+
+    it('keeps the context menu hidden for a selector that is not a copy-of', () => {
+      const valueOf = MappingService.createValueOfSelector(orderItem);
+      orderItem.children.push(valueOf);
+
+      const row = new MappingNodeData(docNode, valueOf);
+
+      expect(MappingActionRegistryService.isActionAllowed(row, MappingActionKind.ContextMenu)).toBe(false);
+    });
+
+    it('wraps the copy-of with an if that keeps its position in the parent', () => {
+      const copyOf = addCopyOf('/ns0:Order/ShipTo, /ns0:Order/Id');
+
+      MappingActionService.applyIf(findStandaloneRow(copyOf));
+
+      const ifItem = orderItem.children[0] as IfItem;
+      expect(orderItem.children).toEqual([ifItem]);
+      expect(ifItem).toBeInstanceOf(IfItem);
+      expect(ifItem.children).toEqual([copyOf]);
+      expect(copyOf.parent).toBe(ifItem);
+    });
+
+    it('wraps the copy-of with a choose that gives when and otherwise their own copy', () => {
+      const copyOf = addCopyOf('/ns0:Order/ShipTo, /ns0:Order/Id');
+
+      MappingActionService.applyChooseWhenOtherwise(findStandaloneRow(copyOf));
+
+      const chooseItem = orderItem.children[0] as ChooseItem;
+      expect(orderItem.children).toEqual([chooseItem]);
+      expect(chooseItem).toBeInstanceOf(ChooseItem);
+      const whenItem = chooseItem.when[0];
+      expect(whenItem.children).toEqual([copyOf]);
+      const otherwiseCopy = chooseItem.otherwise?.children[0] as CopyOfSelector;
+      expect(otherwiseCopy).toBeInstanceOf(CopyOfSelector);
+      expect(otherwiseCopy).not.toBe(copyOf);
+      expect(otherwiseCopy.expression).toBe(copyOf.expression);
+    });
+
+    it('wraps a copy-of that already sits inside an if with a choose nested in that if', () => {
+      const ifItem = new IfItem(orderItem);
+      ifItem.expression = 'exists(/ns0:Order)';
+      orderItem.children.push(ifItem);
+      const copyOf = new CopyOfSelector(ifItem);
+      copyOf.expression = '/ns0:Order/ShipTo, /ns0:Order/Id';
+      ifItem.children.push(copyOf);
+
+      const ifRow = orderChildren().find((n) => n instanceof MappingNodeData && n.mapping === ifItem)!;
+      const row = VisualizationService.generateNodeDataChildren(ifRow).find(
+        (n) => n instanceof MappingNodeData && n.mapping === copyOf,
+      ) as MappingNodeData;
+      expect(MappingActionRegistryService.isActionAllowed(row, MappingActionKind.Choose)).toBe(true);
+
+      MappingActionService.applyChooseWhenOtherwise(row);
+
+      const chooseItem = ifItem.children[0] as ChooseItem;
+      expect(ifItem.children).toEqual([chooseItem]);
+      expect(chooseItem).toBeInstanceOf(ChooseItem);
+      expect(chooseItem.when[0].children).toEqual([copyOf]);
+      expect(orderItem.children).toEqual([ifItem]);
+    });
+
+    it('keeps an attribute-writing copy-of among the attributes once it is wrapped', () => {
+      const copyOf = addCopyOf('/ns0:Order/@*');
+      const idItem = new FieldItem(orderItem, orderItem.field.fields.find((f) => f.name === 'Id')!);
+      orderItem.children.push(idItem);
+
+      MappingActionService.applyIf(findStandaloneRow(copyOf));
+
+      const xslt = MappingSerializerService.serialize(tree, new Map());
+      expect(xslt.indexOf('select="/ns0:Order/@*"')).toBeGreaterThan(-1);
+      expect(xslt.indexOf('select="/ns0:Order/@*"')).toBeLessThan(xslt.indexOf('<Id'));
+    });
+  });
+
   it('wraps a guarded bare copy-of with choose using the same when/otherwise split as a guarded field', () => {
     const ifItem = new IfItem(orderItem);
     ifItem.expression = 'exists(/ns0:Order/ShipTo)';

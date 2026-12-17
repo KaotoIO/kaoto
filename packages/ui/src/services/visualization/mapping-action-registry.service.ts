@@ -1,5 +1,6 @@
 import {
   ChooseItem,
+  CopyOfSelector,
   FieldItem,
   ForEachGroupItem,
   ForEachItem,
@@ -59,9 +60,35 @@ export class MappingActionRegistryService {
     return false;
   }
 
-  /** A row that is a bare copy-of drawn on a field: it can be wrapped or removed but holds no children. */
+  /** A row that is a bare copy-of drawn on a field's row (see {@link isStandaloneCopyOf} for one with its own row): it can be wrapped or removed but holds no children. */
   private static isCopyOfRow(n: TargetNodeData): boolean {
     return n instanceof CopyOfFieldNodeData;
+  }
+
+  /**
+   * A copy-of that has a row of its own, e.g. one anchored on several fields, rather than one drawn on a field's
+   * row. Together with {@link isCopyOfRow} it covers every copy-of row: they are kept apart because
+   * {@link isCopyOfRow} is also how the other actions tell a field-drawn copy-of from any other row.
+   */
+  private static isStandaloneCopyOf(n: TargetNodeData): boolean {
+    return (
+      VisualizationUtilService.isMappingNode(n) &&
+      n.mapping instanceof CopyOfSelector &&
+      !(n instanceof CopyOfFieldNodeData)
+    );
+  }
+
+  /**
+   * Whether the row may be wrapped with an `if` or a `choose`. Field rows, copy-of rows and other non-selector
+   * mappings may. Value-of rows and `when`, `otherwise`, `if` and `choose` rows may not.
+   */
+  private static canWrapWithInstruction(n: TargetNodeData): boolean {
+    return (
+      !VisualizationUtilService.isMappingNode(n) ||
+      MappingActionRegistryService.isCopyOfRow(n) ||
+      MappingActionRegistryService.isStandaloneCopyOf(n) ||
+      !MappingActionRegistryService.mappingIsOneOf(ValueSelector, WhenItem, OtherwiseItem, IfItem, ChooseItem)(n)
+    );
   }
 
   private static mappingIsOneOf(...types: Array<abstract new (...args: never[]) => MappingItem>) {
@@ -121,6 +148,7 @@ export class MappingActionRegistryService {
         if (n instanceof AddMappingNodeData) return true;
         if (n instanceof TargetDocumentNodeData) return n.isPrimitive;
         if (VisualizationUtilService.isFieldNode(n)) return true;
+        if (MappingActionRegistryService.isStandaloneCopyOf(n)) return true;
         return (
           VisualizationUtilService.isMappingNode(n) &&
           !MappingActionRegistryService.mappingIsOneOf(ValueSelector, UnknownMappingItem)(n)
@@ -310,10 +338,7 @@ export class MappingActionRegistryService {
         MappingActionService.applyIf(n);
         onUpdate();
       },
-      isAllowed: (n) =>
-        !VisualizationUtilService.isMappingNode(n) ||
-        MappingActionRegistryService.isCopyOfRow(n) ||
-        !MappingActionRegistryService.mappingIsOneOf(ValueSelector, WhenItem, OtherwiseItem, IfItem, ChooseItem)(n),
+      isAllowed: (n) => MappingActionRegistryService.canWrapWithInstruction(n),
     },
     {
       key: MappingActionKind.Choose,
@@ -324,10 +349,7 @@ export class MappingActionRegistryService {
         MappingActionService.applyChooseWhenOtherwise(n);
         onUpdate();
       },
-      isAllowed: (n) =>
-        !VisualizationUtilService.isMappingNode(n) ||
-        MappingActionRegistryService.isCopyOfRow(n) ||
-        !MappingActionRegistryService.mappingIsOneOf(ValueSelector, WhenItem, OtherwiseItem, IfItem, ChooseItem)(n),
+      isAllowed: (n) => MappingActionRegistryService.canWrapWithInstruction(n),
     },
     {
       key: MappingActionKind.InnerForEach,
