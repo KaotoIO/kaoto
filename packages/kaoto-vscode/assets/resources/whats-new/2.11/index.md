@@ -50,7 +50,7 @@ The default Camel version used for CLI operations has been updated. If your inte
 
 When using Red Hat productized Camel versions (e.g. `4.8.0.redhat-00017`), you **MUST** configure the Red Hat recommended repositories in your Maven `settings.xml`. Without this configuration, the Red Hat catalog — which is a default option — will not function correctly.
 
-The extension will show a notification guiding you through this setup when a productized catalog is selected. Refer to the [Red Hat Maven Repository documentation](https://docs.redhat.com/es/documentation/red_hat_build_of_apache_camel/4.18/html/getting_started_with_red_hat_build_of_apache_camel_for_spring_boot/set-up-maven-locally#add-red-hat-repositories-to-maven) for details on configuring your `~/.m2/settings.xml`.
+The extension will show a notification guiding you through this setup when a productized catalog is selected. Refer to the [Red Hat Maven Repository documentation](https://docs.redhat.com/en/documentation/red_hat_build_of_apache_camel/4.18/html/getting_started_with_red_hat_build_of_apache_camel_for_spring_boot/set-up-maven-locally#add-red-hat-repositories-to-maven) for details on configuring your `~/.m2/settings.xml`.
 
 ---
 

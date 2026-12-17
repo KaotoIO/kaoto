@@ -6,7 +6,7 @@ import { isRedHatBuild } from '../utils/Version';
 const DONT_SHOW_AGAIN_KEY = 'kaoto.redhat.maven.notification.dontShowAgain';
 
 const RED_HAT_MAVEN_DOCS_URL =
-	'https://docs.redhat.com/es/documentation/red_hat_build_of_apache_camel/4.18/html/getting_started_with_red_hat_build_of_apache_camel_for_spring_boot/set-up-maven-locally#add-red-hat-repositories-to-maven';
+	'https://docs.redhat.com/en/documentation/red_hat_build_of_apache_camel/4.18/html/getting_started_with_red_hat_build_of_apache_camel_for_spring_boot/set-up-maven-locally#add-red-hat-repositories-to-maven';
 
 /**
  * Manages Red Hat Maven settings notifications.
