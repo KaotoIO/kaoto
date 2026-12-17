@@ -17,7 +17,7 @@ import { expect } from 'chai';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { findCamelLauncherJava } from '../../executors/helpers/CamelLauncherJava';
+import { findCamelLauncherJava, findCamelLauncherJavaHome } from '../../executors/helpers/CamelLauncherJava';
 import { JavaLookup, JavaVersionChecker } from '../../utils/JavaVersionChecker';
 
 suite('findCamelLauncherJava', () => {
@@ -73,5 +73,84 @@ suite('findCamelLauncherJava', () => {
 		lookUp({ status: 'found', executable: 'java', version: 21 });
 
 		expect(await findCamelLauncherJava(pathFolder, 'win32')).to.equal('java');
+	});
+});
+
+suite('findCamelLauncherJavaHome', () => {
+	let folder: string;
+	let jdk: string;
+	let jdkJava: string;
+
+	const write = (file: string, text: string, mode = 0o644) => {
+		fs.mkdirSync(path.dirname(file), { recursive: true });
+		fs.writeFileSync(file, text, { mode });
+	};
+
+	setup(function () {
+		if (process.platform === 'win32') {
+			this.skip(); // its links need privileges on Windows, whose tasks get no JAVA_HOME anyway
+		}
+		folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kaoto-launcher-java-home-')));
+		jdk = path.join(folder, 'Cellar', 'openjdk', '26.0.1', 'libexec', 'openjdk.jdk', 'Contents', 'Home');
+		jdkJava = path.join(jdk, 'bin', 'java');
+		write(path.join(jdk, 'release'), 'JAVA_VERSION="26.0.1"\n');
+		write(jdkJava, '#!/bin/sh\n', 0o755);
+		write(path.join(jdk, 'bin', 'javac'), '#!/bin/sh\n', 0o755);
+	});
+
+	teardown(() => {
+		if (folder) {
+			fs.rmSync(folder, { recursive: true, force: true });
+		}
+	});
+
+	test('gives the JDK folder of a link to its java, such as the java of Homebrew, so that the Maven wrapper of a Spring Boot or Quarkus run finds it on macOS', () => {
+		const homebrewJava = path.join(folder, 'opt', 'openjdk', 'bin', 'java');
+		fs.mkdirSync(path.dirname(homebrewJava), { recursive: true });
+		fs.symlinkSync(jdkJava, homebrewJava);
+
+		expect(findCamelLauncherJavaHome(homebrewJava, undefined, 'darwin')).to.equal(jdk);
+	});
+
+	test('gives the JDK folder of the Java of the PATH when the Java of JAVA_HOME was too old', () => {
+		expect(findCamelLauncherJavaHome(jdkJava, '/opt/jdk 11', 'linux')).to.equal(jdk);
+	});
+
+	test('gives nothing for a java in no JDK folder, such as the shim of a version manager, whose Java can change with the folder of a task', () => {
+		const shim = path.join(folder, '.asdf', 'shims', 'java');
+		write(shim, `#!/bin/sh\necho "    java.home = ${jdk}" >&2\n`, 0o755);
+
+		expect(findCamelLauncherJavaHome(shim, undefined, 'darwin')).to.be.undefined;
+	});
+
+	test('gives nothing for a java in a JRE folder, which has a release file but no javac: Maven cannot compile on it, and without JAVA_HOME the Maven wrapper takes the JDK of javac', () => {
+		const jre = path.join(folder, 'jvm', 'temurin-21-jre');
+		write(path.join(jre, 'release'), 'JAVA_VERSION="21.0.9"\n');
+		write(path.join(jre, 'bin', 'java'), '#!/bin/sh\n', 0o755);
+
+		expect(findCamelLauncherJavaHome(path.join(jre, 'bin', 'java'), undefined, 'linux')).to.be.undefined;
+	});
+
+	test('gives nothing for the stub of /usr/bin on macOS, whose tasks find the JDK that it runs', () => {
+		write(path.join(folder, 'usr', 'bin', 'java'), '#!/bin/sh\n', 0o755);
+		write(path.join(folder, 'usr', 'bin', 'javac'), '#!/bin/sh\n', 0o755); // a stub as well
+
+		expect(findCamelLauncherJavaHome(path.join(folder, 'usr', 'bin', 'java'), undefined, 'darwin')).to.be.undefined;
+	});
+
+	test('gives nothing for a java that is gone', () => {
+		expect(findCamelLauncherJavaHome(path.join(folder, 'gone', 'bin', 'java'), undefined, 'darwin')).to.be.undefined;
+	});
+
+	test('gives nothing for the Java of JAVA_HOME, which the tasks already have', () => {
+		expect(findCamelLauncherJavaHome(jdkJava, jdk, 'linux')).to.be.undefined;
+	});
+
+	test('gives nothing for java, which runs the launcher when there is no Java 17 or later', () => {
+		expect(findCamelLauncherJavaHome('java', undefined, 'darwin')).to.be.undefined;
+	});
+
+	test('gives nothing on Windows, whose task shells keep the PATH of VS Code', () => {
+		expect(findCamelLauncherJavaHome(String.raw`C:\jdk-21\bin\java.exe`, undefined, 'win32')).to.be.undefined;
 	});
 });
