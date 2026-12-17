@@ -5,7 +5,7 @@ import { CatalogLibrary, CatalogLibraryEntry } from '@kaoto/camel-catalog/types'
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
 import { RedHatMavenNotificationService } from './RedHatMavenNotificationService';
 import { RuntimeType, ExecutorType } from '../executors/types/ExecutorTypes';
-import { isRedHatBuild } from '../utils/Version';
+import { hasSameMinorVersion, isRedHatBuild } from '../utils/Version';
 import {
 	BUNDLED_CATALOG_PATH,
 	COMMAND_SELECT_CAMEL_CATALOG,
@@ -350,6 +350,19 @@ export class KaotoCatalogService {
 			return undefined;
 		}
 		return catalogs.toSorted((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }))[0];
+	}
+
+	/**
+	 * The Quarkus Platform to pass to a Camel CLI of the given version: the one of the Quarkus catalog of the same Camel
+	 * minor version, else of the newest Quarkus catalog, of the same build as the Camel CLI (Red Hat or community).
+	 */
+	public getQuarkusPlatformVersionForCamel(camelVersion: string): string | undefined {
+		const isRedHat = isRedHatBuild(camelVersion);
+		const quarkusCatalogs = this.catalogs.filter(
+			(c) => this.getRuntimeForCLI(c) === RuntimeType.QUARKUS && c.frameworkVersion && isRedHatBuild(c.version) === isRedHat,
+		);
+		const sameCamelCatalogs = quarkusCatalogs.filter((c) => c.camelCatalogVersion && hasSameMinorVersion(c.camelCatalogVersion, camelVersion));
+		return KaotoCatalogService.getLatestByVersion(sameCamelCatalogs.length > 0 ? sameCamelCatalogs : quarkusCatalogs)?.frameworkVersion;
 	}
 
 	/**

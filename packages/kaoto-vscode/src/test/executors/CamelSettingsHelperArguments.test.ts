@@ -105,14 +105,14 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 			const quarkus = catalog('Quarkus', '3.33.3');
 			select(quarkus, executor('jbang'));
 
-			expect(await helper.getQuarkusArguments()).to.deep.equal([`--quarkus-version=${quarkus.frameworkVersion}`]);
+			expect(await helper.getQuarkusArguments(jbang)).to.deep.equal([`--quarkus-version=${quarkus.frameworkVersion}`]);
 		});
 
 		test('also pass the Red Hat Quarkus group id for a Red Hat Quarkus catalog', async () => {
 			const quarkus = catalog('Quarkus', '3.33.0.redhat-00011');
 			select(quarkus, executor('jbang'));
 
-			expect(await helper.getQuarkusArguments()).to.deep.equal([
+			expect(await helper.getQuarkusArguments(jbang)).to.deep.equal([
 				`--quarkus-version=${quarkus.frameworkVersion}`,
 				'--quarkus-group-id=com.redhat.quarkus.platform',
 			]);
@@ -121,13 +121,135 @@ suite('CamelSettingsHelper arguments from the catalog and the settings', () => {
 		test('leave out what the user already passes', async () => {
 			select(catalog('Quarkus', '3.33.0.redhat-00011'), executor('jbang'));
 
-			expect(await helper.getQuarkusArguments(['--quarkus-version=3.0.0', '--quarkus-group-id=io.quarkus'])).to.deep.equal([]);
+			expect(await helper.getQuarkusArguments(jbang, ['--quarkus-version=3.0.0', '--quarkus-group-id=io.quarkus'])).to.deep.equal([]);
 		});
 
-		test('are empty for a catalog of another runtime', async () => {
-			select(catalog('Main', '4.18.4'), executor('jbang'));
+		/**
+		 * The Camel CLI from 4.21 to 4.23 asks the Quarkus extension registry for a Quarkus Platform in every command,
+		 * whatever the runtime, unless --quarkus-version is set (CAMEL-26673, fixed in 4.24): without the registry the
+		 * command fails. The version comes from the Quarkus catalog of the same Camel version, else from the newest one.
+		 */
+		suite('for another runtime, when the Camel CLI asks the Quarkus registry', () => {
+			test('pass the Quarkus platform of the Quarkus catalog of the same Camel version to the Camel Launcher', async () => {
+				select(catalog('Main', '4.22.2'), executor('camel-launcher'));
 
-			expect(await helper.getQuarkusArguments()).to.deep.equal([]);
+				expect(await helper.getQuarkusArguments(launcher('4.22.2'))).to.deep.equal(['--quarkus-version=3.40.1']);
+			});
+
+			test('pass the Red Hat Quarkus platform and group id to a Red Hat Camel Launcher', async () => {
+				select(catalog('Main', '4.22.1.redhat-00014'), executor('camel-launcher'));
+
+				expect(await helper.getQuarkusArguments(launcher('4.22.1.redhat-00021'))).to.deep.equal([
+					'--quarkus-version=3.40.1.redhat-00004',
+					'--quarkus-group-id=com.redhat.quarkus.platform',
+				]);
+			});
+
+			test('pass the newest Quarkus platform when no Quarkus catalog has the Camel version', async () => {
+				select(catalog('Main', '4.23.0'), executor('camel-launcher'));
+
+				expect(await helper.getQuarkusArguments(launcher('4.23.0'))).to.deep.equal(['--quarkus-version=3.40.1']);
+			});
+
+			test('pass it for a Spring Boot catalog too', async () => {
+				select(catalog('Spring Boot', '4.22.2'), executor('camel-launcher'));
+
+				expect(await helper.getQuarkusArguments(launcher('4.22.2'))).to.deep.equal(['--quarkus-version=3.40.1']);
+			});
+
+			test('pass it on JBang, whose Camel CLI asks before it hands a Camel Main run over to the catalog version', async () => {
+				select(catalog('Main', '4.18.4'), executor('jbang'));
+
+				expect(await helper.getQuarkusArguments(jbang)).to.deep.equal(['--quarkus-version=3.40.1']);
+			});
+
+			test('leave out what the user already passes', async () => {
+				select(catalog('Main', '4.22.2'), executor('camel-launcher'));
+
+				expect(await helper.getQuarkusArguments(launcher('4.22.2'), ['--quarkus-version=3.0.0'])).to.deep.equal([]);
+			});
+
+			test('pass no Red Hat group id with a community --quarkus-version of the user, as in the workaround of #5303', async () => {
+				select(catalog('Main', '4.22.1.redhat-00014'), executor('camel-launcher'));
+
+				expect(await helper.getQuarkusArguments(launcher('4.22.1.redhat-00021'), ['--quarkus-version=3.40.1'])).to.deep.equal([]);
+			});
+
+			for (const version of ['4.18.4', '4.24.0']) {
+				test(`are empty for a Camel Launcher ${version}, which does not ask`, async () => {
+					select(catalog('Main', '4.18.4'), executor('camel-launcher'));
+
+					expect(await helper.getQuarkusArguments(launcher(version))).to.deep.equal([]);
+				});
+			}
+
+			test('are empty on JBang when its Camel CLI does not ask', async () => {
+				select(catalog('Spring Boot', '4.18.5'), executor('jbang'));
+
+				expect(await helper.getQuarkusArguments(jbang)).to.deep.equal([]);
+			});
+
+			test('go by the catalog of the folder of camel dependency update, whose Camel CLI JBang runs', async () => {
+				select(catalog('Spring Boot', '4.18.5'), executor('jbang'));
+				const folderCatalog = catalog('Main', '4.22.2');
+				const workspaceCatalog = catalog('Spring Boot', '4.18.5');
+				stub(catalogService, 'getSelectedIntegrationCatalog', async (resourceUri?: vscode.Uri) =>
+					resourceUri?.fsPath === folder ? folderCatalog : workspaceCatalog,
+				);
+				const commands = recordCommands(() => jbang);
+
+				await CamelCommandAPI.dependencyUpdate(path.join(folder, 'pom.xml'), path.join(folder, 'hello.camel.yaml'), folder);
+
+				expect(commands[0].args).to.include('--quarkus-version=3.40.1');
+			});
+
+			test('are empty and warn when the Quarkus platform of a custom catalog is not a version', async () => {
+				const warnings: string[] = [];
+				stub(KaotoOutputChannel, 'logWarning', (message: string) => warnings.push(message));
+				select(catalog('Main', '4.22.2'), executor('camel-launcher'));
+				stub(catalogService, 'getQuarkusPlatformVersionForCamel', () => "3.40.1'$(id)'");
+
+				expect(await helper.getQuarkusArguments(launcher('4.22.2'))).to.deep.equal([]);
+				expect(warnings).to.deep.equal([`Passing no Quarkus Platform: "3.40.1'$(id)'" of the catalog is not a version`]);
+			});
+
+			test('are empty when the selected custom Quarkus catalog has a platform that is not a version', async () => {
+				stub(KaotoOutputChannel, 'logWarning', () => {});
+				select({ ...catalog('Quarkus', '3.33.3'), frameworkVersion: "3.33.4'$(id)'" }, executor('jbang'));
+
+				expect(await helper.getQuarkusArguments(jbang)).to.deep.equal([]);
+			});
+
+			test('reach the shell as strongly quoted arguments', async () => {
+				select(catalog('Main', '4.22.2'), executor('camel-launcher'));
+				const rawArgs: CommandArguments[] = [];
+				stub(CamelExecutorFactory, 'createExecutor', async () => ({
+					getConfig: () => launcher('4.22.2'),
+					execute: async (_command: string, args: CommandArguments) => {
+						rawArgs.push(args);
+						return { execution: new vscode.ShellExecution('camel') };
+					},
+				}));
+
+				await runFile();
+				await CamelCommandAPI.dependencyUpdate(path.join(folder, 'pom.xml'), path.join(folder, 'hello.camel.yaml'), folder);
+
+				const quarkusArgs = rawArgs.map((args) => args.find((arg) => (typeof arg === 'string' ? arg : arg.value).startsWith('--quarkus-version')));
+				expect(quarkusArgs).to.deep.equal([
+					{ value: '--quarkus-version=3.40.1', quoting: vscode.ShellQuoting.Strong },
+					{ value: '--quarkus-version=3.40.1', quoting: vscode.ShellQuoting.Strong },
+				]);
+			});
+
+			test('are passed to camel dependency update', async () => {
+				select(catalog('Main', '4.22.2'), executor('camel-launcher'));
+				const commands = recordCommands(() => launcher('4.22.2'));
+
+				await CamelCommandAPI.dependencyUpdate(path.join(folder, 'pom.xml'), path.join(folder, 'hello.camel.yaml'), folder);
+
+				expect(commands.map(({ command }) => command)).to.deep.equal(['dependency']);
+				expect(commands[0].args).to.include('--quarkus-version=3.40.1');
+			});
 		});
 	});
 

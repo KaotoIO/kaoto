@@ -17,7 +17,7 @@ import {
 	DEFAULT_CAMEL_VERSION_FALLBACK,
 } from '../../constants';
 import { resolvePaths } from '../../utils/Path';
-import { isRedHatBuild, versionSatisfies } from '../../utils/Version';
+import { isPlainVersion, isRedHatBuild, versionSatisfies } from '../../utils/Version';
 
 export interface ProcessedArguments {
 	args: string[];
@@ -66,6 +66,18 @@ const CAMEL_VERSIONS_WITH_BROKEN_DEV_ON_WINDOWS = '>=4.21';
  */
 function isDevBrokenOnWindows(cliVersion: string): boolean | undefined {
 	return versionSatisfies(cliVersion, CAMEL_VERSIONS_WITH_BROKEN_DEV_ON_WINDOWS);
+}
+
+/**
+ * The Camel CLIs that ask the Quarkus extension registry for a Quarkus Platform in every run, export, Kubernetes export
+ * or run and dependency update, whatever the runtime, unless `--quarkus-version` is set, and fail without the registry
+ * (CAMEL-23560). Since 4.24 they ask only for Quarkus (CAMEL-26673).
+ */
+const CAMEL_VERSIONS_ASKING_THE_QUARKUS_REGISTRY = '>=4.21 <4.24';
+
+/** Whether the Camel CLI of the given version asks the Quarkus registry for every runtime */
+function asksTheQuarkusRegistry(cliVersion: string): boolean {
+	return versionSatisfies(cliVersion, CAMEL_VERSIONS_ASKING_THE_QUARKUS_REGISTRY) === true;
 }
 
 /**
@@ -185,23 +197,41 @@ export class CamelSettingsHelper {
 	}
 
 	/**
-	 * Get Quarkus-related CLI arguments for JBang.
-	 * Due to Camel JBang CLI bugs, these need to be provided as CLI arguments in addition to system properties.
+	 * The Quarkus Platform arguments. A Quarkus catalog passes its own platform: due to Camel JBang CLI bugs, it needs them
+	 * as CLI arguments in addition to the system properties. Another runtime passes one when a Camel CLI of the command
+	 * asks the Quarkus registry, so that the command works without access to the registry.
 	 */
-	async getQuarkusArguments(userArgs: string[] = []): Promise<string[]> {
-		const ctx = await this.ensureCatalogContext();
+	async getQuarkusArguments(executor: ExecutorConfig, userArgs: string[] = [], resourceUri?: Uri): Promise<string[]> {
+		const ctx = await this.ensureCatalogContext(resourceUri);
 
-		if (ctx.runtime !== RuntimeType.QUARKUS || !ctx.camelVersion) {
+		if (ctx.runtime === RuntimeType.QUARKUS) {
+			return ctx.camelVersion ? this.getQuarkusPlatformArguments(ctx.frameworkVersion, userArgs) : [];
+		}
+
+		const askingCliVersion = this.getRunCliVersions(executor, userArgs).find(asksTheQuarkusRegistry);
+		const quarkusVersion = askingCliVersion && KaotoCatalogService.getInstance().getQuarkusPlatformVersionForCamel(askingCliVersion);
+		return quarkusVersion ? this.getQuarkusPlatformArguments(quarkusVersion, userArgs) : [];
+	}
+
+	/**
+	 * The Quarkus Platform version, unless the user passes one, and the Red Hat group id when the version that the command
+	 * gets is a Red Hat build: a Red Hat group with a community version names a platform that does not exist.
+	 */
+	private getQuarkusPlatformArguments(quarkusVersion: string, userArgs: string[]): string[] {
+		// a custom catalog can hold any text, and quoting does not keep all of it from the shell
+		if (!isPlainVersion(quarkusVersion)) {
+			KaotoOutputChannel.logWarning(`Passing no Quarkus Platform: "${quarkusVersion}" of the catalog is not a version`);
 			return [];
 		}
 
 		const args: string[] = [];
 
 		if (!ArgumentConflictDetector.hasArgument(userArgs, 'quarkus-version')) {
-			args.push(`--quarkus-version=${ctx.frameworkVersion}`);
+			args.push(`--quarkus-version=${quarkusVersion}`);
 		}
 
-		if (isRedHatBuild(ctx.camelVersion) && !ArgumentConflictDetector.hasArgument(userArgs, 'quarkus-group-id')) {
+		const passedQuarkusVersion = ArgumentConflictDetector.getArgumentValue(userArgs, 'quarkus-version') ?? quarkusVersion;
+		if (isRedHatBuild(passedQuarkusVersion) && !ArgumentConflictDetector.hasArgument(userArgs, 'quarkus-group-id')) {
 			args.push('--quarkus-group-id=com.redhat.quarkus.platform');
 		}
 
@@ -332,7 +362,8 @@ export class CamelSettingsHelper {
 	}
 
 	/**
-	 * The versions of the Camel CLIs that read the arguments of `camel run`: the Camel Launcher that runs the command,
+	 * The versions of the Camel CLIs that read the arguments of `camel run`, and of the other commands that pass the
+	 * `--camel-version` of the catalog: the Camel Launcher that runs the command,
 	 * which comes from the catalog of the workspace and not from the one of the file or folder of the run, or the Camel
 	 * CLI of JBang and, for a Camel Main catalog, the one of the `--camel-version` that it hands the run over to. Camel
 	 * Quarkus and Camel Spring Boot runs are not handed over.
