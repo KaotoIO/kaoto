@@ -156,6 +156,8 @@ The Infrastructure view no longer needs the `kaoto.infrastructure.enabled` setti
 
 > **Default executor:** the default of `kaoto.executor.type` changed from `jbang` to `camel-launcher`. If you set this setting yourself, your value stays as it is. The Camel Launcher runs the Camel version of the selected runtime catalog, so Kaoto leaves `--camel-version` out of your arguments and logs it in the Kaoto output. To keep the previous behavior, set `kaoto.executor.type` to `jbang`.
 
+> **Network access of the Camel commands:** Kaoto downloads the Camel Launcher from Maven Central (`repo1.maven.org`), or from `maven.repository.redhat.com` for the Red Hat catalogs, and the Camel commands download the dependencies of your integrations from the same hosts. The Camel CLI of Camel 4.21 to 4.23 also asks the Quarkus extension registry (`registry.quarkus.io`, or `registry.quarkus.redhat.com` for the Red Hat catalogs) for a Quarkus Platform in every run, export, deploy and Maven dependency update, also for Camel Main and Spring Boot, and fails without access to it. Kaoto now passes a Quarkus Platform version to these commands, so they work without the registry.
+
 > **`.yml` files:** Kaoto now opens Camel routes, Kamelets and Pipes only from `.yaml` files, because Camel does not load `.yml` route files. Rename `*.camel.yml`, `*.kamelet.yml` and `*.pipe.yml` files to `.yaml`.
 
 > **Camel Language Server:** it is on by default, needs Java 17 or newer, and downloads its JAR from Maven Central the first time. On a machine without access to Maven Central, set `kaoto.lsp.serverJarPath` to a JAR you provide, or turn the server off with `kaoto.lsp.enabled`.
