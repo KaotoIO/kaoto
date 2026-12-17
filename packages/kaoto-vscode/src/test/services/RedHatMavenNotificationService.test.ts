@@ -73,13 +73,15 @@ suite('RedHatMavenNotificationService', () => {
 		});
 	}
 
-	test('opens the Red Hat Maven documentation when asked to', async () => {
+	test('opens the English Red Hat Maven documentation when asked to', async () => {
 		answer = 'View Documentation';
 
 		await service.showRedHatMavenNotification(RED_HAT_VERSION, 'jbang');
 
 		expect(openedUris).to.have.lengthOf(1);
 		expect(openedUris[0].authority).to.equal('docs.redhat.com');
+		expect(openedUris[0].path).to.match(/^\/en\/documentation\//);
+		expect(openedUris[0].fragment).to.equal('add-red-hat-repositories-to-maven');
 	});
 
 	test('stops asking once the user chose not to be asked again', async () => {
