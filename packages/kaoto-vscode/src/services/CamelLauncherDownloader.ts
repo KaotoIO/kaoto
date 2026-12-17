@@ -11,7 +11,10 @@ import { isRedHatBuild } from '../utils/Version';
  * Error thrown when Camel Launcher version is not found (404)
  */
 export class LauncherNotFoundError extends Error {
-	constructor(version: string, url: string) {
+	constructor(
+		readonly version: string,
+		url: string,
+	) {
 		super(
 			`Camel Launcher ${version} is not available. This version may not exist in the repository. ` +
 				`To run Camel with the selected runtime catalog, install JBang and set "${KAOTO_EXECUTOR_TYPE_SETTING_ID}" to "jbang". ` +

@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { KAOTO_EXECUTOR_TYPE_SETTING_ID } from '../../constants';
 import { ensureExecutorAvailable, IExecutorHandler } from '../../executors/ExecutorInitializer';
 import { KaotoOutputChannel } from '../../extension/KaotoOutputChannel';
-import { CamelLauncherDownloader } from '../../services/CamelLauncherDownloader';
+import { CamelLauncherDownloader, LauncherNotFoundError } from '../../services/CamelLauncherDownloader';
 import { KaotoCatalogService } from '../../services/KaotoCatalogService';
 import { getTestWorkspaceFolder, preserveKaotoCatalogServiceInstance } from '../utils/TestSetup';
 
@@ -36,6 +36,9 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 	let statusBarMessages: string[];
 	let warnings: string[];
 	let warningAnswer: string | undefined;
+	let executorTypeScopes: { globalValue?: string; workspaceValue?: string };
+	let settingUpdates: [string, unknown, vscode.ConfigurationTarget | undefined][];
+	let settingUpdated: Deferred<void>;
 	let infoLogs: string[];
 	let launcherRequested: Deferred<void>;
 	let launcherDownload: Deferred<string>;
@@ -78,6 +81,9 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 		infoLogs = [];
 		launcherRequested = createDeferred<void>();
 		launcherDownload = createDeferred<string>();
+		executorTypeScopes = {};
+		settingUpdates = [];
+		settingUpdated = createDeferred<void>();
 
 		restores.push(preserveKaotoCatalogServiceInstance());
 		(KaotoCatalogService as unknown as { instance: unknown }).instance = {
@@ -90,7 +96,15 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 		stub(vscode.workspace, 'getConfiguration', (section?: string, scope?: vscode.ConfigurationScope) => {
 			const config = getConfiguration(section, scope);
 			return section === undefined
-				? { get: (key: string, fallback: unknown) => (key === KAOTO_EXECUTOR_TYPE_SETTING_ID ? executorType : config.get(key, fallback)) }
+				? {
+						get: (key: string, fallback: unknown) => (key === KAOTO_EXECUTOR_TYPE_SETTING_ID ? executorType : config.get(key, fallback)),
+						inspect: (key: string) =>
+							key === KAOTO_EXECUTOR_TYPE_SETTING_ID ? { key, defaultValue: 'camel-launcher', ...executorTypeScopes } : config.inspect(key),
+						update: async (key: string, value: unknown, target?: vscode.ConfigurationTarget) => {
+							settingUpdates.push([key, value, target]);
+							settingUpdated.resolve();
+						},
+					}
 				: config;
 		});
 		stub(CamelLauncherDownloader.prototype, 'ensureLauncher', () => {
@@ -166,6 +180,67 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 		assert.lengthOf(warnings, 1);
 	});
 
+	suite('Catalog without a Camel Launcher', () => {
+		const noLauncherWarning = 'Camel Launcher 4.10.0 is not available. Switch to JBang to run Camel with the selected catalog.';
+
+		async function failWithoutLauncher(): Promise<void> {
+			const { initialization } = await startInitializationUntilDownload();
+			launcherDownload.reject(new LauncherNotFoundError('4.10.0', 'https://repo.example/camel-launcher-4.10.0.jar'));
+			await initialization;
+		}
+
+		test('Should offer to switch to JBang and change nothing when the warning is closed', async () => {
+			await failWithoutLauncher();
+
+			assert.deepEqual(publishedAvailability, [false, false]);
+			assert.deepEqual(warnings, [noLauncherWarning]);
+			assert.isEmpty(settingUpdates);
+		});
+
+		for (const { scopes, target, where } of [
+			{ scopes: {}, target: vscode.ConfigurationTarget.Global, where: 'the user settings when no scope sets it' },
+			{ scopes: { globalValue: 'camel-launcher' }, target: vscode.ConfigurationTarget.Global, where: 'the user settings that set it' },
+			{
+				scopes: { globalValue: 'camel-launcher', workspaceValue: 'camel-launcher' },
+				target: vscode.ConfigurationTarget.Workspace,
+				where: 'the workspace settings that set it',
+			},
+		]) {
+			test(`Should set the executor type to jbang in ${where} on Switch to JBang`, async () => {
+				executorTypeScopes = scopes;
+				warningAnswer = 'Switch to JBang';
+
+				await failWithoutLauncher();
+				await settingUpdated.promise;
+
+				assert.deepEqual(settingUpdates, [[KAOTO_EXECUTOR_TYPE_SETTING_ID, 'jbang', target]]);
+			});
+		}
+
+		test('Should show an error when the setting cannot be changed', async () => {
+			const errors: string[] = [];
+			const errorShown = createDeferred<void>();
+			stub(vscode.window, 'showErrorMessage', async (message: string) => {
+				errors.push(message);
+				errorShown.resolve();
+				return undefined;
+			});
+			const getConfiguration = vscode.workspace.getConfiguration;
+			stub(vscode.workspace, 'getConfiguration', (section?: string, scope?: vscode.ConfigurationScope) => ({
+				...getConfiguration(section, scope),
+				update: async () => {
+					throw new Error('Unable to write into user settings');
+				},
+			}));
+			warningAnswer = 'Switch to JBang';
+
+			await failWithoutLauncher();
+			await errorShown.promise;
+
+			assert.deepEqual(errors, ['Could not switch to JBang: Unable to write into user settings']);
+		});
+	});
+
 	test('Should ignore a Camel Launcher that gets ready after a newer JBang initialization', async () => {
 		const { initialization } = await startInitializationUntilDownload();
 		executorType = 'jbang';
@@ -181,24 +256,22 @@ suite('ExecutorInitializer - ensureExecutorAvailable', () => {
 		assert.isTrue(infoLogs.some((message) => ignoredResultLog.test(message)));
 	});
 
-	for (const errorName of ['Error', 'LauncherNotFoundError']) {
+	for (const { errorName, createError } of [
+		{ errorName: 'Error', createError: () => new Error('download failed') },
+		{ errorName: 'LauncherNotFoundError', createError: () => new LauncherNotFoundError('4.10.0', 'https://repo.example/camel-launcher-4.10.0.jar') },
+	]) {
 		test(`Should ignore a Camel Launcher that fails with ${errorName} after a newer JBang initialization`, async () => {
 			const { initialization } = await startInitializationUntilDownload();
 			executorType = 'jbang';
 			await ensureExecutorAvailable(context, createExecutorHandler({ checkJbangOnPath: async () => true }));
 			const availabilityOfNewer = [...publishedAvailability];
 
-			const error = new Error('download failed');
-			error.name = errorName;
-			launcherDownload.reject(error);
+			launcherDownload.reject(createError());
 			await initialization;
 
 			assert.isTrue(availabilityOfNewer.at(-1));
 			assert.deepEqual(publishedAvailability, availabilityOfNewer);
-			assert.isFalse(
-				warnings.some((message) => message.includes('download failed')),
-				`warnings: ${warnings.join(', ')}`,
-			);
+			assert.isEmpty(warnings);
 			assert.isTrue(infoLogs.some((message) => ignoredResultLog.test(message)));
 		});
 	}
