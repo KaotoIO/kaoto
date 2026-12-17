@@ -204,9 +204,10 @@ suite('CamelExecutorFactory Tests', () => {
 		['4.14.2.redhat-00006', MIN_CAMEL_VERSION_FOR_TEST],
 		['4.16.0', MIN_CAMEL_VERSION_FOR_TEST],
 		['4.17.0', '4.17.0'],
-		['4.18.4.redhat-00008', '4.18.4.redhat-00008'],
-		['4.22.1.redhat-00021', '4.22.1.redhat-00021'],
+		['4.18.4.redhat-00008', MIN_CAMEL_VERSION_FOR_TEST],
+		['4.22.1.redhat-00021', MIN_CAMEL_VERSION_FOR_TEST],
 		['4.22.2', '4.22.2'],
+		['4.24.0.redhat-00001', MIN_CAMEL_VERSION_FOR_TEST],
 	]) {
 		test(`Should use Camel Launcher ${infraVersion} for infra commands of a ${catalogVersion} catalog`, async () => {
 			await vscode.workspace.getConfiguration().update('kaoto.executor.type', 'camel-launcher', vscode.ConfigurationTarget.Global);

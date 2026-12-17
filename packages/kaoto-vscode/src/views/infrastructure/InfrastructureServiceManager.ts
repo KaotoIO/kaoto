@@ -211,7 +211,7 @@ export class InfrastructureServiceManager implements Disposable {
 
 				// Check if task failed with non-zero exit code
 				if (event.exitCode !== undefined && event.exitCode !== 0) {
-					void this.handleTaskFailure(serviceName, event.exitCode);
+					void this.handleTaskFailure(serviceName, taskName, event.exitCode);
 				} else {
 					void this.reconcileServiceAfterTaskEnd(serviceName);
 				}
@@ -252,7 +252,7 @@ export class InfrastructureServiceManager implements Disposable {
 		}
 	}
 
-	private async handleTaskFailure(name: string, exitCode: number): Promise<void> {
+	private async handleTaskFailure(name: string, terminalName: string, exitCode: number): Promise<void> {
 		KaotoOutputChannel.logWarning(`[InfrastructureServiceManager] Task for service "${name}" failed with exit code ${exitCode}`);
 
 		let notified = false;
@@ -272,7 +272,8 @@ export class InfrastructureServiceManager implements Disposable {
 		}
 
 		if (!notified) {
-			window.showErrorMessage(`Failed to start ${name} (exit code ${exitCode}). See the Kaoto output channel for details.`);
+			// The cause is only in the terminal of the task: VS Code gives no task output to the extension
+			window.showErrorMessage(`Failed to start ${name} (exit code ${exitCode}). See the terminal "${terminalName}" for details.`);
 		}
 
 		// Remove the service from running services
