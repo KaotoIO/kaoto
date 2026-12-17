@@ -29,6 +29,8 @@ const CLEANUP_DELAY_MS = 5 * 60 * 1000;
 const LAUNCHER_DIRECTORY_PREFIX = 'camel-launcher-';
 /** File in a launcher folder whose modification time tells when a window last used that launcher */
 const LAST_USED_MARK = 'last-used';
+/** A launcher version such as 4.24.0-SNAPSHOT or 4.22.1.redhat-00021, with nothing that leads out of the storage folder */
+const VALID_LAUNCHER_VERSION = /^\d[\w.-]*$/;
 /** The errors of a removal while another window removes the same launcher */
 const REMOVED_BY_ANOTHER_WINDOW_CODES = new Set(['ENOENT', 'EPERM']);
 
@@ -66,6 +68,10 @@ export class CamelLauncherDownloader {
 	 * @returns Path to the camel launcher JAR file
 	 */
 	async ensureLauncher(version: string): Promise<string> {
+		// the version comes from the selected catalog and becomes part of a folder name, a file name and the download URL
+		if (!VALID_LAUNCHER_VERSION.test(version)) {
+			throw new Error(`Camel Launcher version "${version}" is not valid: it must start with a digit and contain only letters, digits, ".", "-" and "_"`);
+		}
 		const launcherDir = this.getLauncherDirectory(version);
 		const jarPath = path.join(launcherDir, `camel-launcher-${version}.jar`);
 		// before the download, so that the cleanup of another window keeps a launcher that is being downloaded

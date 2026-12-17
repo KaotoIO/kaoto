@@ -226,6 +226,42 @@ suite('CamelLauncherDownloader Tests', () => {
 		assert.deepEqual(requestedUrls, [`https://maven.repository.redhat.com/ga/org/apache/camel/camel-launcher/${version}/camel-launcher-${version}.jar`]);
 	});
 
+	test('Should download a snapshot version', async () => {
+		const version = '4.24.0-SNAPSHOT';
+		const download: FileDownload = async (_url, targetPath) => {
+			await fs.promises.writeFile(targetPath, 'downloaded jar content');
+		};
+
+		const result = await new CamelLauncherDownloader(undefined, testStoragePath, download).ensureLauncher(version);
+
+		assert.equal(result, path.join(testStoragePath, `camel-launcher-${version}`, `camel-launcher-${version}.jar`));
+	});
+
+	for (const version of ['4/../../outside', String.raw`4\..\..\outside`, '..', '']) {
+		test(`Should reject the version "${version}" without creating or downloading anything`, async () => {
+			const storageDir = path.join(testStoragePath, 'storage');
+			const requestedUrls: string[] = [];
+			const download: FileDownload = async (url) => {
+				requestedUrls.push(url);
+			};
+			const nestedDownloader = new CamelLauncherDownloader(undefined, storageDir, download);
+
+			try {
+				await nestedDownloader.ensureLauncher(version);
+				assert.fail('Expected an error for the version');
+			} catch (error) {
+				assert.equal(
+					(error as Error).message,
+					`Camel Launcher version "${version}" is not valid: it must start with a digit and contain only letters, digits, ".", "-" and "_"`,
+				);
+			}
+
+			assert.deepEqual(fs.readdirSync(testStoragePath), ['storage']);
+			assert.isEmpty(fs.readdirSync(storageDir));
+			assert.isEmpty(requestedUrls);
+		});
+	}
+
 	test('Should keep no partial JAR when the download fails', async () => {
 		const version = '4.18.0';
 		const failingDownload: FileDownload = async (_url, targetPath) => {
