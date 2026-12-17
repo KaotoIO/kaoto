@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { CamelExecutorFactory } from './CamelExecutorFactory';
-import { CamelLauncherDownloader } from '../services/CamelLauncherDownloader';
+import { CamelLauncherDownloader, LauncherNotFoundError } from '../services/CamelLauncherDownloader';
 import { KaotoCatalogService } from '../services/KaotoCatalogService';
 import { KaotoOutputChannel } from '../extension/KaotoOutputChannel';
 import { DEFAULT_CAMEL_VERSION_FALLBACK, DEFAULT_EXECUTOR_TYPE, KAOTO_EXECUTOR_TYPE_SETTING_ID } from '../constants';
@@ -76,12 +76,11 @@ export async function ensureExecutorAvailable(
 			await setUpCamelLauncher(context, contextHandler, publishResult, isLatestInitialization);
 		}
 	} catch (error) {
-		const isLauncherNotFound = error instanceof Error && error.name === 'LauncherNotFoundError';
 		const errorMessage = error instanceof Error ? error.message : String(error);
 
-		if (isLauncherNotFound) {
+		if (error instanceof LauncherNotFoundError) {
 			KaotoOutputChannel.logWarning(errorMessage);
-			await publishResult(false, () => vscode.window.showWarningMessage(errorMessage));
+			await publishResult(false, () => offerJBangSwitch(error.version));
 		} else {
 			KaotoOutputChannel.logError('Failed to setup executor', error);
 			await publishResult(false, () => offerRetry(errorMessage, () => ensureExecutorAvailable(context, contextHandler, true)));
@@ -98,6 +97,34 @@ async function offerRetry(errorMessage: string, setUpAgain: () => Promise<void>)
 	if (selection === 'Retry') {
 		await setUpAgain();
 	}
+}
+
+/**
+ * Warns that the selected catalog has no Camel Launcher, and sets the executor type to JBang on Switch to JBang. The
+ * settings change sets the executor up again, and warns when JBang is not installed.
+ */
+async function offerJBangSwitch(launcherVersion: string): Promise<void> {
+	const selection = await vscode.window.showWarningMessage(
+		`Camel Launcher ${launcherVersion} is not available. Switch to JBang to run Camel with the selected catalog.`,
+		'Switch to JBang',
+	);
+	if (selection !== 'Switch to JBang') {
+		return;
+	}
+	const config = vscode.workspace.getConfiguration();
+	try {
+		await config.update(KAOTO_EXECUTOR_TYPE_SETTING_ID, 'jbang', getExecutorTypeTarget(config));
+	} catch (error) {
+		KaotoOutputChannel.logError('Failed to switch the executor type to JBang', error);
+		vscode.window.showErrorMessage(`Could not switch to JBang: ${error instanceof Error ? error.message : String(error)}`);
+	}
+}
+
+/** @returns the workspace settings when they set the executor type, as they override the user settings; else the user settings */
+function getExecutorTypeTarget(config: vscode.WorkspaceConfiguration): vscode.ConfigurationTarget {
+	return config.inspect(KAOTO_EXECUTOR_TYPE_SETTING_ID)?.workspaceValue === undefined
+		? vscode.ConfigurationTarget.Global
+		: vscode.ConfigurationTarget.Workspace;
 }
 
 /**
