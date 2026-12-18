@@ -75,7 +75,7 @@ jobs:
           path: packages/ui/dist
 
       - name: 🔨 Cypress run
-        uses: cypress-io/github-action@0ed14f5d30c4ad6e5e8ffb6f57dbb69150137a3f # v7.4.10
+        uses: cypress-io/github-action@0e7f4b3b230a150d0d6fc4ab044a593e2c497601 # v7.4.11
         with:
           browser: firefox
           # The two setup steps above installed the dependencies and the Cypress binary.
@@ -137,7 +137,7 @@ jobs:
           path: packages/ui/dist
 
       - name: 🔨 Cypress run
-        uses: cypress-io/github-action@0ed14f5d30c4ad6e5e8ffb6f57dbb69150137a3f # v7.4.10
+        uses: cypress-io/github-action@0e7f4b3b230a150d0d6fc4ab044a593e2c497601 # v7.4.11
         with:
           browser: chrome
           # The two setup steps above installed the dependencies and the Cypress binary.
@@ -199,7 +199,7 @@ jobs:
           path: packages/ui/dist
 
       - name: 🔨 Cypress run
-        uses: cypress-io/github-action@0ed14f5d30c4ad6e5e8ffb6f57dbb69150137a3f # v7.4.10
+        uses: cypress-io/github-action@0e7f4b3b230a150d0d6fc4ab044a593e2c497601 # v7.4.11
         with:
           browser: edge
           # The two setup steps above installed the dependencies and the Cypress binary.
