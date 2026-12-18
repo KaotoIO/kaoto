@@ -17,6 +17,7 @@
 import { DynamicCatalogRegistry } from '../../../dynamic-catalog';
 import { CatalogKind } from '../../../models';
 import { setNamespaces } from '../utils/xml-utils';
+import { createXmlElement } from './create-xml-element';
 
 type Expression = { expression: string; [key: string]: unknown };
 
@@ -51,7 +52,7 @@ export class ExpressionXmlSerializer {
       );
     } else {
       //for cases like correlationExpression etc...
-      expression = doc.createElement(key);
+      expression = createXmlElement(doc, key);
       expression.append(
         await ExpressionXmlSerializer.createExpressionElement(expressionType, expressionDefinition, doc, routeParent),
       );
@@ -66,7 +67,7 @@ export class ExpressionXmlSerializer {
     doc: Document,
     routeParent?: Element,
   ): Promise<Element> {
-    const expressionElement = doc.createElement(expressionType);
+    const expressionElement = createXmlElement(doc, expressionType);
     const expressionDefinition = await DynamicCatalogRegistry.get().getEntity(CatalogKind.Processor, expressionType);
     const properties = expressionDefinition?.properties;
 

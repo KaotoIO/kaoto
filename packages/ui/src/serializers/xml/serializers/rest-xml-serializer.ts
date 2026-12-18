@@ -19,6 +19,7 @@ import { Rest } from '@kaoto/camel-catalog/types';
 import { DynamicCatalogRegistry } from '../../../dynamic-catalog';
 import { CatalogKind } from '../../../models';
 import { REST_DSL_VERBS, REST_ELEMENT_NAME } from '../../../models/special-processors.constants';
+import { createXmlElement } from './create-xml-element';
 import { StepXmlSerializer } from './step-xml-serializer';
 
 export class RestXmlSerializer {
@@ -71,7 +72,7 @@ export class RestXmlSerializer {
 
     let securityDefinitionsElement = element.getElementsByTagName('securityDefinitions')[0];
     if (!securityDefinitionsElement) {
-      securityDefinitionsElement = doc.createElement('securityDefinitions');
+      securityDefinitionsElement = createXmlElement(doc, 'securityDefinitions');
     }
 
     for (const [key, value] of Object.entries(rest.securityDefinitions)) {

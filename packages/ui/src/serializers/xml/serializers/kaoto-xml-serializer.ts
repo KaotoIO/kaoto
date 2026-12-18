@@ -23,6 +23,8 @@ import { EntityDefinition } from './entitiy-definition';
 import { RestXmlSerializer } from './rest-xml-serializer';
 import { ElementType, StepXmlSerializer } from './step-xml-serializer';
 
+const CAMEL_SPRING_NAMESPACE = 'http://camel.apache.org/schema/spring';
+
 export class KaotoXmlSerializer {
   static async serializeRoute(route: RouteDefinition, doc: Document): Promise<Element> {
     const routeElement = await StepXmlSerializer.serialize(
@@ -41,17 +43,21 @@ export class KaotoXmlSerializer {
     entityDefinitions: EntityDefinition[],
     rootElementDefinitions?: { name: string; value: string }[],
   ): Promise<Document> {
-    const parser = new DOMParser();
-    const doc: XMLDocument = parser.parseFromString('<camel></camel>', 'text/xml');
+    // The root carries its default namespace from the start rather than gaining an `xmlns`
+    // attribute afterwards, so that `createXmlElement` can put every element below it in the same
+    // namespace. A root that merely holds an attribute spelled `xmlns` leaves its children in no
+    // namespace, and WebKit then writes `xmlns=""` on each of them.
+    const defaultNamespace = rootElementDefinitions?.length
+      ? rootElementDefinitions.find(({ name }) => name === 'xmlns')?.value
+      : CAMEL_SPRING_NAMESPACE;
+    const doc: XMLDocument = document.implementation.createDocument(defaultNamespace ?? null, 'camel');
     const rootElement = doc.documentElement;
 
-    if (rootElementDefinitions && rootElementDefinitions.length > 0) {
-      rootElementDefinitions.forEach((rootElementDef) => {
+    rootElementDefinitions
+      ?.filter(({ name }) => name !== 'xmlns')
+      .forEach((rootElementDef) => {
         rootElement.setAttribute(rootElementDef.name, rootElementDef.value);
       });
-    } else {
-      rootElement.setAttribute('xmlns', 'http://camel.apache.org/schema/spring');
-    }
 
     const sortedEntities = EntityOrderingService.sortEntitiesForSerialization(entityDefinitions);
 

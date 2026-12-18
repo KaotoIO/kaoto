@@ -130,6 +130,58 @@ describe('ToXMLConverter', () => {
     expect(xmlSerializer.serializeToString(result)).toEqual(normalizeXml(xmlSerializer.serializeToString(doc)));
   });
 
+  describe('Namespace of the serialized elements', () => {
+    const CAMEL_SPRING_NAMESPACE = 'http://camel.apache.org/schema/spring';
+
+    const serializeSingleRoute = async (rootElementDefinitions?: { name: string; value: string }[]) => {
+      const entities = [
+        {
+          type: EntityType.Route,
+          entityDef: {
+            route: { id: 'a-route', from: { uri: 'direct:start', steps: [{ to: { uri: 'direct:end' } }] } },
+          },
+        },
+      ] as EntityDefinition[];
+
+      return xmlSerializer.serializeToString(await KaotoXmlSerializer.serialize(entities, rootElementDefinitions));
+    };
+
+    /**
+     * Every element has to sit in the root's namespace rather than in none, or a serializer that
+     * follows the specification — WebKit's does — cancels the root's declaration on each child with
+     * `xmlns=""`, and Camel stops recognising the elements. Chromium hides this by leaving the
+     * children alone.
+     */
+    it('puts every element in the namespace the root declares', async () => {
+      const xmlString = await serializeSingleRoute();
+
+      expect(xmlString).not.toContain('xmlns=""');
+
+      const reparsed = domParser.parseFromString(xmlString, 'application/xml');
+      const elements = [reparsed.documentElement, ...Array.from(reparsed.documentElement.querySelectorAll('*'))];
+      elements.forEach((element) => {
+        expect(`${element.tagName} in ${element.namespaceURI}`).toBe(`${element.tagName} in ${CAMEL_SPRING_NAMESPACE}`);
+      });
+    });
+
+    it('declares the namespace the root element definitions ask for', async () => {
+      const xmlString = await serializeSingleRoute([
+        { name: 'xmlns', value: 'http://camel.apache.org/schema/blueprint' },
+        { name: 'id', value: 'the-root' },
+      ]);
+
+      expect(xmlString).toContain('xmlns="http://camel.apache.org/schema/blueprint"');
+      expect(xmlString).toContain('id="the-root"');
+      expect(xmlString).not.toContain('xmlns=""');
+    });
+
+    it('leaves the elements in no namespace when the root declares none', async () => {
+      const xmlString = await serializeSingleRoute([{ name: 'id', value: 'the-root' }]);
+
+      expect(xmlString).not.toContain('xmlns');
+    });
+  });
+
   describe('Entity ordering in XML serialization', () => {
     it('should serialize entities in XML schema order', async () => {
       const mixedEntities = [

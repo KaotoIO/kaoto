@@ -18,11 +18,12 @@ import { BeanFactory } from '@kaoto/camel-catalog/types';
 
 import { DynamicCatalogRegistry } from '../../../dynamic-catalog';
 import { CatalogKind } from '../../../models';
+import { createXmlElement } from './create-xml-element';
 import { AttributeValue, ElementType, StepXmlSerializer } from './step-xml-serializer';
 
 export class BeansXmlSerializer {
   static async serialize(beanElement: BeanFactory, doc: Document): Promise<Element | undefined> {
-    const bean = doc.createElement('bean');
+    const bean = createXmlElement(doc, 'bean');
     const beanFactoryDefinition = await DynamicCatalogRegistry.get().getEntity(CatalogKind.Processor, 'beanFactory');
     const properties = beanFactoryDefinition?.properties;
     if (!properties) return undefined;
@@ -40,9 +41,9 @@ export class BeansXmlSerializer {
   }
 
   static serializeConstructors(constructors: unknown, doc: Document): Element {
-    const constructorsElement = doc.createElement('constructors');
+    const constructorsElement = createXmlElement(doc, 'constructors');
     for (const [key, value] of Object.entries(constructors as { [key: string]: string })) {
-      const constructorElement = doc.createElement('constructor');
+      const constructorElement = createXmlElement(doc, 'constructor');
       constructorElement.setAttribute('index', key);
       // with undefined I went with the empty string instead of omit the element to keep the index
       constructorElement.setAttribute('value', value ?? '');
@@ -53,7 +54,7 @@ export class BeansXmlSerializer {
   }
 
   static serializeProperties(properties: unknown, doc: Document) {
-    const propertiesElement = doc.createElement('properties');
+    const propertiesElement = createXmlElement(doc, 'properties');
 
     for (const [propKey, propValue] of Object.entries(properties as { [key: string]: unknown })) {
       if (propValue === undefined || propValue === null) continue;
@@ -73,7 +74,7 @@ export class BeansXmlSerializer {
   }
 
   private static appendPropertyElement(doc: Document, propertiesElement: Element, key: string, value: string) {
-    const propertyElement = doc.createElement('property');
+    const propertyElement = createXmlElement(doc, 'property');
     propertyElement.setAttribute('key', key);
     propertyElement.setAttribute('value', value);
     propertiesElement.appendChild(propertyElement);
