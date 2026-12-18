@@ -1,4 +1,4 @@
-import { render, renderHook, screen, waitFor } from '@testing-library/react';
+import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { act, useContext, useEffect } from 'react';
 import type { Mock } from 'vitest';
 
@@ -15,12 +15,14 @@ import {
   IField,
 } from '../models/datamapper/document';
 import { FieldItem, ForEachItem, MappingTree, ValueOfSelector, ValueSelector } from '../models/datamapper/mapping';
+import { FieldOverrideVariant } from '../models/datamapper/types';
 import { CanvasView } from '../models/datamapper/view';
 import { TargetDocumentNodeData } from '../models/datamapper/visualization';
 import { DocumentService } from '../services/document/document.service';
 import { JsonSchemaField } from '../services/document/json-schema/json-schema-document.model';
 import { MappingService } from '../services/mapping/mapping.service';
 import { MappingSerializerService } from '../services/mapping/mapping-serializer.service';
+import { computeSchemaFingerprint } from '../services/schema-fingerprint';
 import { MappingLinksService } from '../services/visualization/mapping-links.service';
 import { TreeUIService } from '../services/visualization/tree-ui.service';
 import {
@@ -28,6 +30,8 @@ import {
   getAccountNameRequiredJsonSchema,
   getCartJsonSchema,
   getChoiceWithAbstractXsd,
+  getCircularIncludeAXsd,
+  getCircularIncludeBXsd,
   getFieldSubstitutionXsd,
   getShipOrderJsonSchema,
   getShipOrderJsonXslt,
@@ -354,6 +358,449 @@ describe('DataMapperProvider', () => {
     expect(mockOnUpdateDocument).toHaveBeenCalledWith(docDef);
   });
 
+  /**
+   * The far end of the override-restoration chain. Everything upstream can be correct and the
+   * user still learns nothing if the report never reaches an alert — and an alert that clears
+   * itself after a few seconds, or that cannot be acted on, is no report of configuration that
+   * has to be dealt with by hand.
+   */
+  describe('persisted overrides the documents could not restore', () => {
+    const schema = `<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="urn:t" targetNamespace="urn:t" elementFormDefault="qualified">
+  <xs:element name="Root">
+    <xs:complexType><xs:sequence><xs:element name="kept" type="xs:string"/></xs:sequence></xs:complexType>
+  </xs:element>
+</xs:schema>`;
+
+    const KEPT_PATH = '/ns0:Root/ns0:kept';
+    const GONE_PATH = '/ns0:Root/ns0:gone';
+
+    /** `name` is the document id: a parameter's definition is named after the parameter, as on load. */
+    const definitionWithOverrides = (documentType: DocumentType, paths: string[], name = BODY_DOCUMENT_ID) => {
+      const definition = new DocumentDefinition(documentType, DocumentDefinitionType.XML_SCHEMA, name, {
+        'root.xsd': schema,
+      });
+      definition.fieldTypeOverrides = paths.map((schemaPath) => ({
+        schemaPath,
+        type: 'xs:int',
+        originalType: 'xs:string',
+        variant: FieldOverrideVariant.FORCE,
+      }));
+      return definition;
+    };
+
+    /** A source body with one override that restores and one that addresses a field the schema does not have. */
+    const brokenOverrideModel = () => {
+      const model = new DocumentInitializationModel();
+      model.sourceBody = definitionWithOverrides(DocumentType.SOURCE_BODY, [KEPT_PATH, GONE_PATH]);
+      model.namespaceMap = { ns0: 'urn:t' };
+      return model;
+    };
+
+    const renderWithModel = (model: DocumentInitializationModel, onUpdateDocument?: Mock) => {
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <DataMapperProvider documentInitializationModel={model} onUpdateDocument={onUpdateDocument}>
+          {children}
+        </DataMapperProvider>
+      );
+      return renderHook(() => useDataMapper(), { wrapper });
+    };
+
+    const SOURCE_ALERT_TITLE = /1 saved setting could not be restored in Source body/;
+
+    it('shows one alert per document, naming the document', async () => {
+      // Source and target built from one schema fail on the same path: the document is the only
+      // thing that tells the user where the setting was.
+      const model = brokenOverrideModel();
+      model.sourceParameters = {
+        orderId: definitionWithOverrides(DocumentType.PARAM, [GONE_PATH], 'orderId'),
+      };
+      model.targetBody = definitionWithOverrides(DocumentType.TARGET_BODY, [GONE_PATH, `${GONE_PATH}-too`]);
+
+      renderWithModel(model);
+
+      expect(await screen.findByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
+      expect(screen.getByText(/1 saved setting could not be restored in Parameter "orderId"/)).toBeInTheDocument();
+      expect(screen.getByText(/2 saved settings could not be restored in Target body/)).toBeInTheDocument();
+    });
+
+    it('lists each setting with what it is and why it was not restored', async () => {
+      renderWithModel(brokenOverrideModel());
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: /alert details/i })).click();
+      });
+
+      expect(
+        screen.getByText(`Override Field on "${GONE_PATH}": the schema no longer contains this field`),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(new RegExp(KEPT_PATH))).not.toBeInTheDocument();
+    });
+
+    it('keeps the alert on screen well past the default toast timeout', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        render(
+          <DataMapperProvider documentInitializationModel={brokenOverrideModel()}>
+            <div />
+          </DataMapperProvider>,
+        );
+        expect(await screen.findByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
+
+        await act(async () => {
+          vi.advanceTimersByTime(60_000);
+        });
+
+        expect(screen.getByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('raises no alert when every override restores', () => {
+      const model = brokenOverrideModel();
+      model.sourceBody.fieldTypeOverrides = model.sourceBody.fieldTypeOverrides!.slice(0, 1);
+
+      renderWithModel(model);
+
+      expect(screen.queryByText(/could not be restored/)).not.toBeInTheDocument();
+    });
+
+    it('raises no alert on open for schema warnings, which belong to attaching the schema', () => {
+      // A circular xs:include is reported by the schema analysis. Before the report had a field of
+      // its own, everything in `warnings` became an alert on every open, though nothing was lost.
+      const circular = (documentType: DocumentType) =>
+        new DocumentDefinition(documentType, DocumentDefinitionType.XML_SCHEMA, BODY_DOCUMENT_ID, {
+          'CircularIncludeA.xsd': getCircularIncludeAXsd(),
+          'CircularIncludeB.xsd': getCircularIncludeBXsd(),
+        });
+      const model = new DocumentInitializationModel(
+        {},
+        circular(DocumentType.SOURCE_BODY),
+        circular(DocumentType.TARGET_BODY),
+      );
+
+      const { result } = renderWithModel(model);
+
+      expect(result.current.alerts).toEqual([]);
+      expect(document.querySelector('.pf-v6-c-alert')).toBeNull();
+    });
+
+    it('discards the unrestored settings, persists the definition without them, and closes the alert', async () => {
+      const onUpdateDocument = vi.fn();
+      renderWithModel(brokenOverrideModel(), onUpdateDocument);
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: 'Discard this setting' })).click();
+      });
+
+      expect(onUpdateDocument).toHaveBeenCalledTimes(1);
+      const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
+      expect(persisted.documentType).toBe(DocumentType.SOURCE_BODY);
+      expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([KEPT_PATH]);
+      expect(screen.queryByText(SOURCE_ALERT_TITLE)).not.toBeInTheDocument();
+    });
+
+    it('closes the alert without touching the saved settings', async () => {
+      const onUpdateDocument = vi.fn();
+      const { result } = renderWithModel(brokenOverrideModel(), onUpdateDocument);
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: /close warning alert/i })).click();
+      });
+
+      expect(screen.queryByText(SOURCE_ALERT_TITLE)).not.toBeInTheDocument();
+      expect(onUpdateDocument).not.toHaveBeenCalled();
+      expect(result.current.sourceBodyDocument.definition.fieldTypeOverrides).toHaveLength(2);
+    });
+
+    it('stops listing a setting once it is no longer saved', async () => {
+      // Attaching a schema replaces the definition, overrides included: nothing is left to report.
+      const { result } = renderWithModel(brokenOverrideModel());
+      expect(await screen.findByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
+
+      const sourceBody = result.current.sourceBodyDocument;
+      sourceBody.definition.fieldTypeOverrides = [];
+      act(() => {
+        result.current.updateDocument(sourceBody, sourceBody.definition, sourceBody.getReferenceId({}));
+      });
+
+      expect(screen.queryByText(SOURCE_ALERT_TITLE)).not.toBeInTheDocument();
+    });
+
+    describe('on a parameter', () => {
+      const PARAM_ALERT_TITLE = /1 saved setting could not be restored in Parameter "orderId"/;
+
+      const parameterModel = () => {
+        const model = new DocumentInitializationModel();
+        model.sourceParameters = {
+          orderId: definitionWithOverrides(DocumentType.PARAM, [KEPT_PATH, GONE_PATH], 'orderId'),
+        };
+        model.namespaceMap = { ns0: 'urn:t' };
+        return model;
+      };
+
+      it('discards the parameter settings', async () => {
+        const onUpdateDocument = vi.fn();
+        renderWithModel(parameterModel(), onUpdateDocument);
+
+        await act(async () => {
+          (await screen.findByRole('button', { name: 'Discard this setting' })).click();
+        });
+
+        const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
+        expect(persisted.documentType).toBe(DocumentType.PARAM);
+        expect(persisted.name).toBe('orderId');
+        expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([KEPT_PATH]);
+        expect(screen.queryByText(PARAM_ALERT_TITLE)).not.toBeInTheDocument();
+      });
+
+      it('closes the alert when the parameter is deleted', async () => {
+        const { result } = renderWithModel(parameterModel());
+        expect(await screen.findByText(PARAM_ALERT_TITLE)).toBeInTheDocument();
+
+        act(() => {
+          result.current.deleteSourceParameter('orderId');
+        });
+
+        expect(screen.queryByText(/could not be restored/)).not.toBeInTheDocument();
+      });
+
+      it('follows a renamed parameter, and discards its settings under the new name', async () => {
+        const onUpdateDocument = vi.fn();
+        const model = parameterModel();
+        model.sourceBody = definitionWithOverrides(DocumentType.SOURCE_BODY, [GONE_PATH]);
+        const { result } = renderWithModel(model, onUpdateDocument);
+        expect(await screen.findByText(PARAM_ALERT_TITLE)).toBeInTheDocument();
+
+        act(() => {
+          result.current.renameSourceParameter('orderId', 'customerId');
+        });
+
+        expect(screen.getByText(/1 saved setting could not be restored in Parameter "customerId"/)).toBeInTheDocument();
+        expect(screen.queryByText(PARAM_ALERT_TITLE)).not.toBeInTheDocument();
+        expect(screen.getByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
+
+        const paramAlert = screen.getByTestId(`unrestored-overrides-alert-${DocumentType.PARAM}-customerId`);
+        await act(async () => {
+          within(paramAlert).getByRole('button', { name: 'Discard this setting' }).click();
+        });
+
+        expect(onUpdateDocument).toHaveBeenCalledTimes(1);
+        const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
+        expect(persisted.documentType).toBe(DocumentType.PARAM);
+        // Saved under the new name: under the old one, the renamed parameter would come back.
+        expect(persisted.name).toBe('customerId');
+        expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([KEPT_PATH]);
+        expect(screen.queryByText(/in Parameter/)).not.toBeInTheDocument();
+        expect(screen.getByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
+      });
+
+      it('only closes the alert when the parameter is gone by the time Discard is pressed', async () => {
+        const onUpdateDocument = vi.fn();
+        const { result } = renderWithModel(parameterModel(), onUpdateDocument);
+        expect(await screen.findByText(PARAM_ALERT_TITLE)).toBeInTheDocument();
+
+        act(() => {
+          result.current.sourceParameterMap.delete('orderId');
+          result.current.refreshSourceParameters();
+        });
+        await act(async () => {
+          screen.getByRole('button', { name: 'Discard this setting' }).click();
+        });
+
+        expect(onUpdateDocument).not.toHaveBeenCalled();
+        expect(screen.queryByText(PARAM_ALERT_TITLE)).not.toBeInTheDocument();
+      });
+    });
+
+    it('discards the target body settings', async () => {
+      const onUpdateDocument = vi.fn();
+      const model = new DocumentInitializationModel();
+      model.targetBody = definitionWithOverrides(DocumentType.TARGET_BODY, [KEPT_PATH, GONE_PATH]);
+      model.namespaceMap = { ns0: 'urn:t' };
+      renderWithModel(model, onUpdateDocument);
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: 'Discard this setting' })).click();
+      });
+
+      const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
+      expect(persisted.documentType).toBe(DocumentType.TARGET_BODY);
+      expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([KEPT_PATH]);
+      expect(screen.queryByText(/could not be restored/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('persisted overrides the documents restored at a new location', () => {
+    const choicesXsd = (choices: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="urn:t" targetNamespace="urn:t" elementFormDefault="qualified">
+  <xs:element name="Root">
+    <xs:complexType><xs:sequence>${choices}</xs:sequence></xs:complexType>
+  </xs:element>
+</xs:schema>`;
+    const EMAIL_CHOICE = '<xs:choice><xs:element name="email" type="xs:string"/></xs:choice>';
+    const INSERTED_CHOICE = '<xs:choice><xs:element name="fax" type="xs:string"/></xs:choice>';
+
+    const SAVED_PATH = '/ns0:Root/{choice:0}/ns0:email';
+    const NEW_PATH = '/ns0:Root/{choice:1}/ns0:email';
+    const GONE_PATH = '/ns0:Root/{choice:0}/ns0:gone';
+    const RELOCATED_TITLE = /1 saved setting was restored at a new location in Source body/;
+    const UNRESTORED_TITLE = /1 saved setting could not be restored in Source body/;
+
+    /**
+     * A source body saved against one compositor and reopened after another was inserted before it:
+     * one override is found at its new path, the other addresses a field that is gone.
+     */
+    const shiftedModel = () => {
+      const definition = new DocumentDefinition(
+        DocumentType.SOURCE_BODY,
+        DocumentDefinitionType.XML_SCHEMA,
+        BODY_DOCUMENT_ID,
+        { 'root.xsd': choicesXsd(INSERTED_CHOICE + EMAIL_CHOICE) },
+      );
+      definition.schemaFingerprint = computeSchemaFingerprint({ 'root.xsd': choicesXsd(EMAIL_CHOICE) });
+      definition.fieldTypeOverrides = [SAVED_PATH, GONE_PATH].map((schemaPath) => ({
+        schemaPath,
+        type: 'xs:int',
+        originalType: 'xs:string',
+        variant: FieldOverrideVariant.FORCE,
+      }));
+      const model = new DocumentInitializationModel();
+      model.sourceBody = definition;
+      model.namespaceMap = { ns0: 'urn:t' };
+      return model;
+    };
+
+    const renderShifted = (onUpdateDocument?: Mock) => {
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <DataMapperProvider documentInitializationModel={shiftedModel()} onUpdateDocument={onUpdateDocument}>
+          {children}
+        </DataMapperProvider>
+      );
+      return renderHook(() => useDataMapper(), { wrapper });
+    };
+
+    it('shows the moved setting apart from the unrestored one, with where it moved', async () => {
+      renderShifted();
+
+      const relocatedAlert = await screen.findByTestId(
+        `relocated-overrides-alert-${DocumentType.SOURCE_BODY}-${BODY_DOCUMENT_ID}`,
+      );
+      expect(within(relocatedAlert).getByText(RELOCATED_TITLE)).toBeInTheDocument();
+      expect(screen.getByText(UNRESTORED_TITLE)).toBeInTheDocument();
+
+      await act(async () => {
+        within(relocatedAlert)
+          .getByRole('button', { name: /alert details/i })
+          .click();
+      });
+      expect(
+        within(relocatedAlert).getByText(`Override Field moved from "${SAVED_PATH}" to "${NEW_PATH}"`),
+      ).toBeInTheDocument();
+    });
+
+    it('saves the new location on Keep, and leaves the unrestored setting listed', async () => {
+      const onUpdateDocument = vi.fn();
+      renderShifted(onUpdateDocument);
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: 'Keep the new location' })).click();
+      });
+
+      expect(onUpdateDocument).toHaveBeenCalledTimes(1);
+      const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
+      expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([NEW_PATH, GONE_PATH]);
+      expect(screen.queryByText(RELOCATED_TITLE)).not.toBeInTheDocument();
+      expect(screen.getByText(UNRESTORED_TITLE)).toBeInTheDocument();
+    });
+
+    it('closes the moved-setting alert alone, without saving', async () => {
+      const onUpdateDocument = vi.fn();
+      renderShifted(onUpdateDocument);
+
+      const relocatedAlert = await screen.findByTestId(
+        `relocated-overrides-alert-${DocumentType.SOURCE_BODY}-${BODY_DOCUMENT_ID}`,
+      );
+      await act(async () => {
+        within(relocatedAlert)
+          .getByRole('button', { name: /close info alert/i })
+          .click();
+      });
+
+      expect(onUpdateDocument).not.toHaveBeenCalled();
+      expect(screen.queryByText(RELOCATED_TITLE)).not.toBeInTheDocument();
+      expect(screen.getByText(UNRESTORED_TITLE)).toBeInTheDocument();
+    });
+
+    it('closes the unrestored-setting alert alone, leaving the moved one to confirm', async () => {
+      renderShifted();
+
+      const unrestoredAlert = await screen.findByTestId(
+        `unrestored-overrides-alert-${DocumentType.SOURCE_BODY}-${BODY_DOCUMENT_ID}`,
+      );
+      await act(async () => {
+        within(unrestoredAlert)
+          .getByRole('button', { name: /close warning alert/i })
+          .click();
+      });
+
+      expect(screen.queryByText(UNRESTORED_TITLE)).not.toBeInTheDocument();
+      expect(screen.getByText(RELOCATED_TITLE)).toBeInTheDocument();
+    });
+
+    it('takes the moved setting off once any change saves the document', async () => {
+      // Discarding the unrestored setting saves the definition, new path included.
+      const onUpdateDocument = vi.fn();
+      renderShifted(onUpdateDocument);
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: 'Discard this setting' })).click();
+      });
+
+      const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
+      expect(persisted.fieldTypeOverrides!.map((override) => override.schemaPath)).toEqual([NEW_PATH]);
+      expect(screen.queryByText(RELOCATED_TITLE)).not.toBeInTheDocument();
+      expect(screen.queryByText(UNRESTORED_TITLE)).not.toBeInTheDocument();
+    });
+
+    it('only closes the moved-setting alert when the parameter is gone by the time Keep is pressed', async () => {
+      const definition = shiftedModel().sourceBody;
+      const param = new DocumentDefinition(
+        DocumentType.PARAM,
+        DocumentDefinitionType.XML_SCHEMA,
+        'orderId',
+        definition.definitionFiles,
+      );
+      param.schemaFingerprint = definition.schemaFingerprint;
+      param.fieldTypeOverrides = definition.fieldTypeOverrides!.slice(0, 1);
+      const model = new DocumentInitializationModel();
+      model.sourceParameters = { orderId: param };
+      model.namespaceMap = { ns0: 'urn:t' };
+      const onUpdateDocument = vi.fn();
+      const wrapper = ({ children }: { children: React.ReactNode }) => (
+        <DataMapperProvider documentInitializationModel={model} onUpdateDocument={onUpdateDocument}>
+          {children}
+        </DataMapperProvider>
+      );
+      const { result } = renderHook(() => useDataMapper(), { wrapper });
+      expect(await screen.findByText(/restored at a new location in Parameter "orderId"/)).toBeInTheDocument();
+
+      act(() => {
+        result.current.sourceParameterMap.delete('orderId');
+        result.current.refreshSourceParameters();
+      });
+      await act(async () => {
+        screen.getByRole('button', { name: 'Keep the new location' }).click();
+      });
+
+      expect(onUpdateDocument).not.toHaveBeenCalled();
+      expect(screen.queryByText(/restored at a new location/)).not.toBeInTheDocument();
+    });
+  });
+
   it('sendAlert() should add alert to alerts array', async () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <DataMapperProvider>{children}</DataMapperProvider>
@@ -436,6 +883,7 @@ describe('DataMapperProvider', () => {
       documentType: DocumentType.PARAM,
       documentId: 'testParam',
       definitionType: DocumentDefinitionType.Primitive,
+      definition: docDef,
       path: { documentId: 'testParam' },
       fields: [] as IField[],
     } as IDocument;
@@ -470,6 +918,7 @@ describe('DataMapperProvider', () => {
       documentType: DocumentType.PARAM,
       documentId: 'testParam',
       definitionType: DocumentDefinitionType.Primitive,
+      definition: docDef,
       path: { documentId: 'testParam' },
       fields: [] as IField[],
     } as IDocument;
