@@ -9,7 +9,14 @@ import {
 } from '../../models/datamapper/document';
 import { DocumentTree } from '../../models/datamapper/document-tree';
 import { DocumentTreeNode } from '../../models/datamapper/document-tree-node';
-import { FieldItem, IfItem, MappingParentType, MappingTree, VariableItem } from '../../models/datamapper/mapping';
+import {
+  CopyOfSelector,
+  FieldItem,
+  IfItem,
+  MappingParentType,
+  MappingTree,
+  VariableItem,
+} from '../../models/datamapper/mapping';
 import {
   DocumentNodeData,
   FieldItemNodeData,
@@ -698,6 +705,243 @@ describe('TreeUIService', () => {
       expect(expansionAfter[movedMshPath + field01Path.slice(mshRow.path.length)]).toBe(false);
       expect(expansionAfter[movedMshPath + field15Path.slice(mshRow.path.length)]).toBe(true);
       expect(keysUnder(expansionAfter, mshRow.path)).toHaveLength(0);
+    });
+
+    it('should keep a collapsed container field collapsed when it gets mapped and when the mapping is deleted', () => {
+      const { sourceField: mshSource, fieldItem: mshItem } = mapSegment('MSH');
+      const tree1 = createTargetTree();
+      const documentId = tree1.documentNodeId;
+      const fieldPath = findChild(findRow(tree1, mshItem), 'field_06').path;
+      const isFieldExpanded = (path: string) => useDocumentTreeStore.getState().isExpanded(documentId, path);
+
+      TreeUIService.toggleNode(documentId, fieldPath);
+      expect(isFieldExpanded(fieldPath)).toBe(false);
+
+      const mapped = MappingService.applyContainerMapping(
+        findField(mshSource, 'field_06'),
+        findField(mshItem.field, 'field_06'),
+        MappingService.createFieldItem(mshItem, findField(mshItem.field, 'field_06')),
+      );
+      const tree2 = createTargetTree();
+      const mappedRow = findRow(tree2, mapped);
+      expect(isFieldExpanded(mappedRow.path)).toBe(false);
+
+      MappingService.deleteMappingItem(mapped);
+      const tree3 = createTargetTree();
+      expect(isFieldExpanded(findChild(findRow(tree3, mshItem), 'field_06').path)).toBe(false);
+    });
+
+    it('should keep a collapsed row collapsed when its empty field item is replaced by a copy-of', () => {
+      const { sourceField: mshSource, fieldItem: mshItem } = mapSegment('MSH');
+      const emptyItem = MappingService.createFieldItem(mshItem, findField(mshItem.field, 'field_06'));
+      const tree1 = createTargetTree();
+      const documentId = tree1.documentNodeId;
+      const oldPath = findRow(tree1, emptyItem).path;
+      const isExpanded = (path: string) => useDocumentTreeStore.getState().isExpanded(documentId, path);
+
+      TreeUIService.toggleNode(documentId, oldPath);
+      expect(isExpanded(oldPath)).toBe(false);
+
+      const copyOf = MappingService.applyContainerMapping(
+        findField(mshSource, 'field_06'),
+        findField(mshItem.field, 'field_06'),
+        emptyItem,
+      );
+      expect(copyOf).toBeInstanceOf(CopyOfSelector);
+      const tree2 = createTargetTree();
+      const newPath = findRow(tree2, copyOf).path;
+
+      expect(newPath).not.toBe(oldPath);
+      expect(isExpanded(newPath)).toBe(false);
+    });
+
+    it('should keep a collapsed row collapsed when its copy-of is replaced by a field item', () => {
+      const { sourceField: mshSource, fieldItem: mshItem } = mapSegment('MSH');
+      const copyOf = MappingService.applyContainerMapping(
+        findField(mshSource, 'field_06'),
+        findField(mshItem.field, 'field_06'),
+        MappingService.createFieldItem(mshItem, findField(mshItem.field, 'field_06')),
+      );
+      expect(copyOf).toBeInstanceOf(CopyOfSelector);
+      const tree1 = createTargetTree();
+      const documentId = tree1.documentNodeId;
+      const oldPath = findRow(tree1, copyOf).path;
+      const isExpanded = (path: string) => useDocumentTreeStore.getState().isExpanded(documentId, path);
+
+      TreeUIService.toggleNode(documentId, oldPath);
+      expect(isExpanded(oldPath)).toBe(false);
+
+      mshItem.children = mshItem.children.filter((child) => child !== copyOf);
+      const replacement = MappingService.createFieldItem(mshItem, findField(mshItem.field, 'field_06'));
+      const tree2 = createTargetTree();
+      const newPath = findRow(tree2, replacement).path;
+
+      expect(newPath).not.toBe(oldPath);
+      expect(isExpanded(newPath)).toBe(false);
+    });
+
+    it('should keep an expanded row expanded when its empty field item is replaced by a copy-of', () => {
+      const { sourceField: mshSource, fieldItem: mshItem } = mapSegment('MSH');
+      const emptyItem = MappingService.createFieldItem(mshItem, findField(mshItem.field, 'field_10'));
+      const tree1 = createTargetTree();
+      const documentId = tree1.documentNodeId;
+      const oldPath = findRow(tree1, emptyItem).path;
+      const isExpanded = (path: string) => useDocumentTreeStore.getState().isExpanded(documentId, path);
+      TreeUIService.toggleNode(documentId, oldPath);
+      expect(isExpanded(oldPath)).toBe(true);
+
+      const copyOf = MappingService.applyContainerMapping(
+        findField(mshSource, 'field_10'),
+        findField(mshItem.field, 'field_10'),
+        emptyItem,
+      );
+      expect(copyOf).toBeInstanceOf(CopyOfSelector);
+      const newPath = findRow(createTargetTree(), copyOf).path;
+
+      expect(newPath).not.toBe(oldPath);
+      expect(isExpanded(newPath)).toBe(true);
+    });
+
+    it('should keep an expanded row expanded when its copy-of is replaced by a field item', () => {
+      const { sourceField: mshSource, fieldItem: mshItem } = mapSegment('MSH');
+      const copyOf = MappingService.applyContainerMapping(
+        findField(mshSource, 'field_10'),
+        findField(mshItem.field, 'field_10'),
+        MappingService.createFieldItem(mshItem, findField(mshItem.field, 'field_10')),
+      );
+      expect(copyOf).toBeInstanceOf(CopyOfSelector);
+      const tree1 = createTargetTree();
+      const documentId = tree1.documentNodeId;
+      const oldPath = findRow(tree1, copyOf).path;
+      const isExpanded = (path: string) => useDocumentTreeStore.getState().isExpanded(documentId, path);
+      TreeUIService.toggleNode(documentId, oldPath);
+      expect(isExpanded(oldPath)).toBe(true);
+
+      mshItem.children = mshItem.children.filter((child) => child !== copyOf);
+      const replacement = MappingService.createFieldItem(mshItem, findField(mshItem.field, 'field_10'));
+      const newPath = findRow(createTargetTree(), replacement).path;
+
+      expect(newPath).not.toBe(oldPath);
+      expect(isExpanded(newPath)).toBe(true);
+    });
+
+    it('should keep a collapsed descendant of a copy-of row collapsed when a field item holding a child mapping replaces the copy-of', () => {
+      const { sourceField: hl7Source } = { sourceField: findField(adtSourceDoc, 'HL7') };
+      const copyOf = MappingService.applyContainerMapping(
+        findField(hl7Source, 'MSH'),
+        findField(hl7Item.field, 'MSH'),
+        MappingService.createFieldItem(hl7Item, findField(hl7Item.field, 'MSH')),
+      );
+      expect(copyOf).toBeInstanceOf(CopyOfSelector);
+      const tree1 = createTargetTree();
+      const documentId = tree1.documentNodeId;
+      const copyOfRow = findRow(tree1, copyOf);
+      const descendantPath = findChild(copyOfRow, 'field_05').path;
+      const isExpanded = (path: string) => useDocumentTreeStore.getState().isExpanded(documentId, path);
+
+      TreeUIService.toggleNode(documentId, descendantPath);
+      expect(isExpanded(descendantPath)).toBe(false);
+
+      hl7Item.children = hl7Item.children.filter((child) => child !== copyOf);
+      const replacement = MappingService.createFieldItem(hl7Item, findField(hl7Item.field, 'MSH'));
+      const childItem = MappingService.createFieldItem(replacement, findField(replacement.field, 'field_05'));
+      const tree2 = createTargetTree();
+      const childPath = findRow(tree2, childItem).path;
+
+      expect(childPath).not.toBe(descendantPath);
+      expect(isExpanded(childPath)).toBe(false);
+    });
+
+    it('should keep a collapsed container collapsed when it is wrapped in an if and then mapped by a container drop', () => {
+      const { sourceField: mshSource, fieldItem: mshItem } = mapSegment('MSH');
+      const emptyItem = MappingService.createFieldItem(mshItem, findField(mshItem.field, 'field_06'));
+      MappingService.wrapWithIf(emptyItem);
+      const tree1 = createTargetTree();
+      const documentId = tree1.documentNodeId;
+      const wrappedPath = findRow(tree1, emptyItem).path;
+      const isExpanded = (path: string) => useDocumentTreeStore.getState().isExpanded(documentId, path);
+
+      TreeUIService.toggleNode(documentId, wrappedPath);
+      expect(isExpanded(wrappedPath)).toBe(false);
+
+      const mapped = MappingService.applyContainerMapping(
+        findField(mshSource, 'field_06'),
+        findField(mshItem.field, 'field_06'),
+        emptyItem,
+      );
+      const mappedPath = findRow(createTargetTree(), mapped).path;
+
+      expect(isExpanded(mappedPath)).toBe(false);
+    });
+
+    it('should keep a collapsed field collapsed when a second source appended to its copy-of moves the copy-of off the field row', () => {
+      const { sourceField: mshSource, fieldItem: mshItem } = mapSegment('MSH');
+      const copyOf = MappingService.applyContainerMapping(
+        findField(mshSource, 'field_05'),
+        findField(mshItem.field, 'field_05'),
+        MappingService.createFieldItem(mshItem, findField(mshItem.field, 'field_05')),
+      );
+      expect(copyOf).toBeInstanceOf(CopyOfSelector);
+      const tree1 = createTargetTree();
+      const documentId = tree1.documentNodeId;
+      const copyOfPath = findRow(tree1, copyOf).path;
+      const isExpanded = (path: string) => useDocumentTreeStore.getState().isExpanded(documentId, path);
+
+      TreeUIService.toggleNode(documentId, copyOfPath);
+      expect(isExpanded(copyOfPath)).toBe(false);
+
+      MappingService.mapToCondition(copyOf, findField(mshSource, 'field_06'));
+      expect((copyOf as CopyOfSelector).expression).toContain(',');
+      const tree2 = createTargetTree();
+      const fieldRow = findChild(findRow(tree2, mshItem), 'field_05');
+
+      expect(isExpanded(fieldRow.path)).toBe(false);
+    });
+
+    it('should keep a collapsed field collapsed when its copy-of is edited to select another field', () => {
+      const { sourceField: mshSource, fieldItem: mshItem } = mapSegment('MSH');
+      const copyOf = MappingService.applyContainerMapping(
+        findField(mshSource, 'field_05'),
+        findField(mshItem.field, 'field_05'),
+        MappingService.createFieldItem(mshItem, findField(mshItem.field, 'field_05')),
+      ) as CopyOfSelector;
+      const tree1 = createTargetTree();
+      const documentId = tree1.documentNodeId;
+      const copyOfPath = findRow(tree1, copyOf).path;
+      const isExpanded = (path: string) => useDocumentTreeStore.getState().isExpanded(documentId, path);
+
+      TreeUIService.toggleNode(documentId, copyOfPath);
+      MappingService.updateExpression(copyOf, copyOf.expression.replace('field_05', 'field_06'));
+      const tree2 = createTargetTree();
+
+      expect(isExpanded(findChild(findRow(tree2, mshItem), 'field_05').path)).toBe(false);
+    });
+
+    it('should keep each collapsed sibling collapsed and each expanded sibling expanded when they get mapped as containers', () => {
+      const { sourceField: mshSource, fieldItem: mshItem } = mapSegment('MSH');
+      const tree1 = createTargetTree();
+      const documentId = tree1.documentNodeId;
+      const mshRow = findRow(tree1, mshItem);
+      const collapsedPath = findChild(mshRow, 'field_06').path;
+      const expandedPath = findChild(mshRow, 'field_05').path;
+      const isFieldExpanded = (path: string) => useDocumentTreeStore.getState().isExpanded(documentId, path);
+
+      TreeUIService.toggleNode(documentId, collapsedPath);
+      expect(isFieldExpanded(collapsedPath)).toBe(false);
+      expect(isFieldExpanded(expandedPath)).toBe(true);
+
+      const mapContainer = (name: string) =>
+        MappingService.applyContainerMapping(
+          findField(mshSource, name),
+          findField(mshItem.field, name),
+          MappingService.createFieldItem(mshItem, findField(mshItem.field, name)),
+        );
+      const collapsedMapping = mapContainer('field_06');
+      const expandedMapping = mapContainer('field_05');
+      const tree2 = createTargetTree();
+
+      expect(isFieldExpanded(findRow(tree2, collapsedMapping).path)).toBe(false);
+      expect(isFieldExpanded(findRow(tree2, expandedMapping).path)).toBe(true);
     });
 
     it('should keep the if row of a demoted guard collapsed when the user collapsed it before', () => {

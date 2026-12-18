@@ -2,6 +2,7 @@ import { IField, IParentType } from '../../models/datamapper/document';
 import { DocumentTree } from '../../models/datamapper/document-tree';
 import { DocumentTreeNode } from '../../models/datamapper/document-tree-node';
 import {
+  CopyOfSelector,
   FieldItem,
   InstructionItem,
   MappingItem,
@@ -12,10 +13,25 @@ import { NodePath } from '../../models/datamapper/nodepath';
 import { DocumentNodeData, TargetDocumentNodeData, TargetRenderIndex } from '../../models/datamapper/visualization';
 import { TreeExpansionState, useDocumentTreeStore } from '../../store/document-tree.store';
 import { processTreeNode } from '../../utils';
+import { CopyOfPlacementService } from '../mapping/copy-of-placement.service';
 import { TreeParsingService } from './tree-parsing.service';
 
-/** Whether a FieldItem a target tree rebuild diffs was created or removed since the previous build. */
-type FieldItemTransition = 'create' | 'remove';
+/** A mapping item drawn as a field row: a FieldItem, or a copy-of drawn on the row of the field it is 1-to-1 with. */
+type FieldRowItem = FieldItem | CopyOfSelector;
+
+/** Whether a field row a target tree rebuild diffs was created or removed since the previous build. */
+type FieldRowTransition = 'create' | 'remove';
+
+/**
+ * A field row as of a snapshot: its visual path and the field it is drawn on. The field is recorded because a
+ * copy-of's field is derived from its expression, which can be edited before the next snapshot is compared.
+ */
+interface FieldRow {
+  path: string;
+  field: IField;
+}
+
+type FieldRowSnapshot = Map<FieldRowItem, FieldRow>;
 
 /**
  * Manages tree UI state: creation, expansion toggling, and node invalidation.
@@ -28,28 +44,29 @@ type FieldItemTransition = 'create' | 'remove';
  * **How expansion is preserved across mapping create/remove transitions:**
  *
  * When a mapping is created on a target field the node transitions from
- * `TargetFieldNodeData` (path segment = `field.id`) to `FieldItemNodeData`
- * (path segment = `mapping.id`), so every descendant's path string changes and
+ * `TargetFieldNodeData` (path segment = `field.id`) to `FieldItemNodeData`, or to
+ * `CopyOfFieldNodeData` for a copy-of drawn on the field's row (path segment = `mapping.id`
+ * either way), so every descendant's path string changes and
  * all expansion entries would be orphaned.
  *
  * `createTree` resolves this with two cooperating steps:
  *
  * 1. **Path migration (Step 1):** For target document rebuilds, `buildPathMap` diffs the
- *    previous {@link FieldItem} snapshot against the new {@link MappingTree} and computes a
- *    full-path substitution map: old visual path → new visual path for every `FieldItem` that
+ *    previous field row snapshot against the new {@link MappingTree} and computes a
+ *    full-path substitution map: old visual path → new visual path for every `FieldRowItem` that
  *    exists in one tree but not the other (create: absent in old → present in new; remove:
- *    present in old → absent in new). `FieldItem` objects are stable across rebuilds —
+ *    present in old → absent in new). `FieldRowItem` objects are stable across rebuilds —
  *    `refreshMappingTree` re-parents the same instances — so identity comparison gives exact
- *    pairs. The mapped (new) path is derived by `collectFieldItems` (the mapping id, or the
+ *    pairs (an item drawn on another field in the two snapshots counts as removed and created). The mapped (new) path is derived by `collectFieldRows` (the mapping id, or the
  *    member's `field.id` for a substituted non-collection member); the unmapped (old) path comes
- *    from `computeUnmappedPath`: the row path of the nearest field item above it plus the field's
+ *    from `computeUnmappedPath`: the row path of the nearest field row above it plus the field's
  *    own segment, since instruction rows never show unmapped fields. The map is applied via
  *    `applyPathMigration` using prefix replacement, so entire subtrees are migrated in one pass
  *    regardless of depth.
  *    Source and parameter panels have no MappingTree and are skipped entirely (path map
  *    will be empty).
  *
- *    A `FieldItem` present in both snapshots whose visual path changed has moved: a guard around
+ *    A `FieldRowItem` present in both snapshots whose visual path changed has moved: a guard around
  *    it was shown or hidden, or it was wrapped in an instruction. Its old path maps to its new one,
  *    and an ancestor row inserted above it under an expanded parent, such as the `if` a demoted
  *    guard shows as, is seeded expanded unless the store already has an entry for it, so the moved
@@ -75,22 +92,25 @@ type FieldItemTransition = 'create' | 'remove';
 export class TreeUIService {
   private static readonly trees: Map<string, DocumentTree> = new Map();
   /**
-   * Snapshot of `FieldItem` instances present in the MappingTree at the time `createTree`
-   * was last called for a given document node ID.
+   * Snapshot of `FieldRowItem` instances present in the MappingTree at the time `createTree`
+   * was last called for a given document node ID, each with its visual path and the field its row is
+   * drawn on.
    *
    * The MappingTree is mutated in place between renders (items are added/removed before
    * `refreshMappingTree` creates a new tree shell). A direct diff of old vs new MappingTree
    * objects would therefore always see the same items on both sides. By snapshotting the
-   * FieldItem set at tree-creation time we can compare against the next call's MappingTree
-   * and correctly detect which items were added, removed or moved since the previous render.
+   * field row set at tree-creation time we can compare against the next call's MappingTree
+   * and correctly detect which items were added, removed or moved since the previous render. The
+   * field is recorded because a copy-of's field is derived from its expression, which can be edited
+   * before the next diff.
    */
-  private static readonly fieldItemSnapshots: Map<string, Map<FieldItem, string>> = new Map();
+  private static readonly fieldRowSnapshots: Map<string, FieldRowSnapshot> = new Map();
 
   /**
    * Create and register a tree for a document node.
    *
    * When a tree already exists for the same document node ID (i.e., a rebuild):
-   * 1. For target documents, `buildPathMap` diffs the previous FieldItem snapshot against the
+   * 1. For target documents, `buildPathMap` diffs the previous field row snapshot against the
    *    new MappingTree to produce a full-path substitution map for create, remove and move
    *    transitions, then `applyPathMigration` rewrites the current expansion state in-memory and
    *    `seedMovedAncestors` expands the rows a move inserted above a moved row.
@@ -102,8 +122,8 @@ export class TreeUIService {
   static createTree(documentNodeData: DocumentNodeData): DocumentTree {
     const id = documentNodeData.id;
 
-    // Step 0: capture the old FieldItem snapshot (may be undefined on first build)
-    const oldSnapshot = this.fieldItemSnapshots.get(id);
+    // Step 0: capture the old field row snapshot (may be undefined on first build)
+    const oldSnapshot = this.fieldRowSnapshots.get(id);
     // Read expansionState fresh from the store — do NOT cache store.expansionState via an
     // earlier getState() snapshot: Zustand's set() replaces the expansionState object reference,
     // so a snapshot taken before a prior setTreeExpansion call will have a stale reference.
@@ -118,23 +138,23 @@ export class TreeUIService {
     // setTreeExpansion below is the single write, so React never sees a half-migrated state.
     //
     // Only target documents carry a MappingTree; source/parameter panels are skipped.
-    // oldSnapshot captures the FieldItems as of the PREVIOUS createTree call, before any
+    // oldSnapshot captures the field rows as of the PREVIOUS createTree call, before any
     // subsequent mutations to the MappingTree object.
     let pathMap: Map<string, string>;
     let movedPaths: [string, string][] = [];
     if (documentNodeData instanceof TargetDocumentNodeData && oldSnapshot) {
-      const newSnapshot = TreeUIService.collectFieldItems(documentNodeData.mappingTree, documentNodeData.renderIndex);
+      const newSnapshot = TreeUIService.collectFieldRows(documentNodeData.mappingTree, documentNodeData.renderIndex);
       movedPaths = TreeUIService.collectMovedPaths(oldSnapshot, newSnapshot);
       pathMap = TreeUIService.buildPathMap(oldSnapshot, newSnapshot, movedPaths);
       // Store the new snapshot for the next diff.
-      this.fieldItemSnapshots.set(id, newSnapshot);
+      this.fieldRowSnapshots.set(id, newSnapshot);
     } else {
       pathMap = new Map();
       // First build for this ID — take an initial snapshot for the next diff.
       if (documentNodeData instanceof TargetDocumentNodeData) {
-        this.fieldItemSnapshots.set(
+        this.fieldRowSnapshots.set(
           id,
-          TreeUIService.collectFieldItems(documentNodeData.mappingTree, documentNodeData.renderIndex),
+          TreeUIService.collectFieldRows(documentNodeData.mappingTree, documentNodeData.renderIndex),
         );
       }
     }
@@ -162,12 +182,12 @@ export class TreeUIService {
   }
 
   /**
-   * Forgets every tree created so far, with the FieldItem snapshots their next builds would diff against: a
+   * Forgets every tree created so far, with the field row snapshots their next builds would diff against: a
    * forgotten tree has no expansion to carry over.
    */
   static clear(): void {
     this.trees.clear();
-    this.fieldItemSnapshots.clear();
+    this.fieldRowSnapshots.clear();
   }
 
   /**
@@ -283,10 +303,12 @@ export class TreeUIService {
   }
 
   /**
-   * Collect all {@link FieldItem} instances reachable from `tree.children`, mapped to their
-   * visual document tree path strings.
+   * Collect every {@link FieldItem}, and every copy-of drawn on a field row
+   * ({@link CopyOfPlacementService.getInlineField}), reachable from `tree.children`, mapped to their
+   * visual document tree path strings, together with the field each is drawn on.
    *
-   * The visual tree path for a `FieldItemNodeData` node is `NodePath.childOf(parentPath, item.id)`
+   * The visual tree path for a `FieldItemNodeData` or `CopyOfFieldNodeData` node is
+   * `NodePath.childOf(parentPath, item.id)`
    * applied recursively, identical to how `MappingNodeData` constructs its `path` field — with one
    * exception. A substituted member of a non-collection wrapper is rendered by
    * `doGenerateNodeDataFromWrapperField` from the member field itself, so its node is a
@@ -303,11 +325,11 @@ export class TreeUIService {
    * not surface.
    *
    * This snapshot is stored at tree-creation time so that a subsequent diff can correctly
-   * identify which FieldItems were added or removed since the previous render — even if the
+   * identify which field rows were added or removed since the previous render — even if the
    * MappingTree object was mutated in place between renders.
    */
-  private static collectFieldItems(tree: MappingTree, renderIndex: TargetRenderIndex): Map<FieldItem, string> {
-    const result = new Map<FieldItem, string>();
+  private static collectFieldRows(tree: MappingTree, renderIndex: TargetRenderIndex): FieldRowSnapshot {
+    const result: FieldRowSnapshot = new Map();
     const visit = (item: MappingItem, parentPath: NodePath): void => {
       if (renderIndex.isAbsorbed(item)) {
         for (const child of item.children) {
@@ -320,8 +342,9 @@ export class TreeUIService {
           ? item.field.id
           : item.id;
       const path = NodePath.childOf(parentPath, segment);
-      if (item instanceof FieldItem) {
-        result.set(item, path.toString());
+      if (item instanceof FieldItem || item instanceof CopyOfSelector) {
+        const field = TreeUIService.getRowField(item);
+        if (field) result.set(item, { path: path.toString(), field });
       }
       for (const child of item.children) {
         visit(child, path);
@@ -334,20 +357,22 @@ export class TreeUIService {
   }
 
   /**
-   * Diff two FieldItem snapshots and return a full-path substitution map: old visual path → new
-   * visual path for every {@link FieldItem} that was created or removed (it appears in one snapshot
+   * Diff two field row snapshots and return a full-path substitution map: old visual path → new
+   * visual path for every {@link FieldRowItem} that was created or removed (it appears in one snapshot
    * but not the other) or moved (it appears in both at a different visual path, see
-   * `collectMovedPaths`).
+   * `collectMovedPaths`). An item in both snapshots drawn on a different field, such as a copy-of whose
+   * expression was edited to select another field, is a remove of its old row plus a create of its new
+   * one; the old row's field is the one recorded in the old snapshot.
    *
-   * **Why object identity works:** `refreshMappingTree` re-parents the *same* `FieldItem`
-   * instances into the new tree rather than recreating them, so a `FieldItem` present in
+   * **Why object identity works:** `refreshMappingTree` re-parents the *same* `FieldRowItem`
+   * instances into the new tree rather than recreating them, so a `FieldRowItem` present in
    * the old snapshot but absent from the new snapshot (or vice versa) unambiguously
    * identifies a create or remove transition, and one present in both gives the exact pair of a
    * move, with nothing to reconstruct. A moved item whose new path the pair of a moved ancestor
    * already produces is left out, so moving a container doesn't add a pair for every descendant.
    *
    * Visual paths (not mapping-tree paths) are used because expansion state keys are keyed on
-   * visual paths: the new (mapped) path comes from the `collectFieldItems` snapshot; the old
+   * visual paths: the new (mapped) path comes from the `collectFieldRows` snapshot; the old
    * (unmapped) path comes from `computeUnmappedPath`.
    *
    * **Known gap:** if-wrapping of a selected wrapper member changes the visual path of an
@@ -356,20 +381,36 @@ export class TreeUIService {
    * a known limitation for a future improvement.
    */
   private static buildPathMap(
-    oldItems: Map<FieldItem, string>,
-    newItems: Map<FieldItem, string>,
+    oldItems: FieldRowSnapshot,
+    newItems: FieldRowSnapshot,
     movedPaths: [string, string][],
   ): Map<string, string> {
     const pathMap = new Map<string, string>();
 
-    // Create transition: FieldItem absent in old, present in new. Before the FieldItem existed the
+    // Create transition: field row absent in old, present in new. Before the field row existed the
     // field was a TargetFieldNodeData; computeUnmappedPath gives that old path, and the item's
     // snapshot path is the new (mapped) path.
     TreeUIService.collectUnambiguousTransitions(newItems, oldItems, 'create', pathMap);
 
-    // Remove transition: FieldItem present in old, absent in new. The item's snapshot path is the
+    // Remove transition: field row present in old, absent in new. The item's snapshot path is the
     // old (mapped) path, and computeUnmappedPath gives the reverted TargetFieldNodeData path.
     TreeUIService.collectUnambiguousTransitions(oldItems, newItems, 'remove', pathMap);
+
+    // An item replaced on the same row (a copy-of materialized into a FieldItem, or an empty FieldItem
+    // replaced by a copy-of) is a remove and a create through the same unmapped path: chain them so the
+    // row keeps its state instead of leaving it on a path no row has. A path a row still has is no
+    // intermediate (a copy-of that stays on its path but moved to another field), so it is not chained.
+    const newRowPaths = new Set([...newItems.values()].map((row) => row.path));
+    const chainedRows: [string, string, string][] = [];
+    for (const [oldPath, unmappedPath] of pathMap) {
+      if (newRowPaths.has(unmappedPath)) continue;
+      const chained = pathMap.get(unmappedPath);
+      if (chained !== undefined && chained !== oldPath) chainedRows.push([oldPath, unmappedPath, chained]);
+    }
+    for (const [oldPath, unmappedPath, chained] of chainedRows) {
+      TreeUIService.composeDescendantPairs(pathMap, oldPath, unmappedPath, chained);
+      pathMap.set(oldPath, chained);
+    }
 
     for (const [oldPath, newPath] of movedPaths) {
       if (pathMap.has(oldPath) || TreeUIService.isMovedWithAncestor(oldPath, newPath, pathMap)) continue;
@@ -380,17 +421,40 @@ export class TreeUIService {
   }
 
   /**
-   * The `[oldPath, newPath]` pairs of every {@link FieldItem} present in both snapshots whose visual
+   * Composes the pairs of the rows under a replaced row with the replaced row's own chained pair. The row
+   * went from `oldPath` through the unmapped `unmappedPath` to `chained`, and the pairs of its descendants
+   * are recorded against the unmapped path: one created under the replacing item starts at `unmappedPath`
+   * and ends under `chained`, and one removed with the replaced item starts under `oldPath` and ends at
+   * `unmappedPath`. Without them, a saved state under the row would only follow the row's prefix and miss
+   * the mapping ids in the segments of the descendants.
+   */
+  private static composeDescendantPairs(
+    pathMap: Map<string, string>,
+    oldPath: string,
+    unmappedPath: string,
+    chained: string,
+  ): void {
+    const composed: [string, string][] = [];
+    for (const [from, to] of pathMap) {
+      if (from.startsWith(`${unmappedPath}/`)) {
+        composed.push([`${oldPath}${from.slice(unmappedPath.length)}`, to]);
+      } else if (from.startsWith(`${oldPath}/`) && to.startsWith(`${unmappedPath}/`)) {
+        composed.push([from, `${chained}${to.slice(unmappedPath.length)}`]);
+      }
+    }
+    for (const [from, to] of composed) pathMap.set(from, to);
+  }
+
+  /**
+   * The `[oldPath, newPath]` pairs of every {@link FieldRowItem} present in both snapshots whose visual
    * path changed, e.g. because a guard around it was shown or hidden or it was wrapped.
    */
-  private static collectMovedPaths(
-    oldItems: Map<FieldItem, string>,
-    newItems: Map<FieldItem, string>,
-  ): [string, string][] {
+  private static collectMovedPaths(oldItems: FieldRowSnapshot, newItems: FieldRowSnapshot): [string, string][] {
     const moved: [string, string][] = [];
-    for (const [item, newPath] of newItems) {
-      const oldPath = oldItems.get(item);
-      if (oldPath !== undefined && oldPath !== newPath) moved.push([oldPath, newPath]);
+    for (const [item, newRow] of newItems) {
+      const oldRow = oldItems.get(item);
+      if (!oldRow || !TreeUIService.isSameRow(oldRow, newRow)) continue;
+      if (oldRow.path !== newRow.path) moved.push([oldRow.path, newRow.path]);
     }
     return moved;
   }
@@ -463,37 +527,56 @@ export class TreeUIService {
   }
 
   /**
-   * For every FieldItem in `source` that is absent from `other`, derive its (oldPath, newPath)
+   * For every field row in `source` that is absent from `other`, derive its (oldPath, newPath)
    * pair and record it in `pathMap` — but only when the reconstructed counterpart path is claimed
    * by exactly one item (the multi-sibling guard: a collection mapped/removed multiple times
    * yields an ambiguous path that must be skipped). On a `create` the snapshot path is the new
    * side and the counterpart the old one; on a `remove` it is the other way round.
    */
   private static collectUnambiguousTransitions(
-    source: Map<FieldItem, string>,
-    other: Map<FieldItem, string>,
-    transition: FieldItemTransition,
+    source: FieldRowSnapshot,
+    other: FieldRowSnapshot,
+    transition: FieldRowTransition,
     pathMap: Map<string, string>,
   ): void {
     // The "counterpart" path (the reconstructed side) is what can collide across siblings; count
     // its occurrences first, then only emit pairs whose counterpart is unique.
-    const counterparts = new Map<FieldItem, string>();
+    const counterparts = new Map<FieldRowItem, string>();
     const counterpartCounts = new Map<string, number>();
-    for (const [item] of source) {
-      if (other.has(item)) continue;
-      const counterpart = TreeUIService.computeUnmappedPath(item, other, transition);
+    for (const [item, row] of source) {
+      if (TreeUIService.isSameRowIn(item, row, other)) continue;
+      const counterpart = TreeUIService.computeUnmappedPath(item, row.field, other, transition);
       if (counterpart === undefined) continue;
       counterparts.set(item, counterpart);
       counterpartCounts.set(counterpart, (counterpartCounts.get(counterpart) ?? 0) + 1);
     }
-    for (const [item, snapshotPath] of source) {
+    for (const [item, row] of source) {
       const counterpart = counterparts.get(item);
       if (counterpart === undefined) continue;
-      const [oldPath, newPath] = transition === 'create' ? [counterpart, snapshotPath] : [snapshotPath, counterpart];
+      const [oldPath, newPath] = transition === 'create' ? [counterpart, row.path] : [row.path, counterpart];
       if (oldPath !== newPath && counterpartCounts.get(counterpart) === 1) {
         pathMap.set(oldPath, newPath);
       }
     }
+  }
+
+  /** Whether two snapshot entries of one item are the same row, i.e. the item is still drawn on the same field. */
+  private static isSameRow(a: FieldRow, b: FieldRow): boolean {
+    return a.field === b.field;
+  }
+
+  /**
+   * Whether `item` is in `snapshot` on the field of `row`. An item present there on another field, such as a
+   * copy-of whose expression now selects another field, is a remove of its old row and a create of its new one.
+   */
+  private static isSameRowIn(item: FieldRowItem, row: FieldRow, snapshot: FieldRowSnapshot): boolean {
+    const other = snapshot.get(item);
+    return other !== undefined && TreeUIService.isSameRow(row, other);
+  }
+
+  /** The field whose row `item` is drawn on: the field of a FieldItem, or the field a copy-of is 1-to-1 with. */
+  private static getRowField(item: FieldRowItem): IField | undefined {
+    return item instanceof FieldItem ? item.field : CopyOfPlacementService.getInlineField(item);
   }
 
   /**
@@ -512,7 +595,7 @@ export class TreeUIService {
    * one path per instance.
    *
    * This is the condition under which the visual path of the member and of the wrapper diverge
-   * from the mapping tree: `collectFieldItems` substitutes the member's `field.id` for the mapping
+   * from the mapping tree: `collectFieldRows` substitutes the member's `field.id` for the mapping
    * id, and `computeUnmappedPath` substitutes the wrapper's id for the row a created member
    * FieldItem replaces. Collection wrappers (`maxOccurs !== 1`) render each member at its own
    * per-instance path, so neither substitution applies there.
@@ -530,39 +613,44 @@ export class TreeUIService {
    * its path, which is the member's `field.id` either way, so the wrapper's id only adds a pair no
    * row has. A removed member FieldItem leaves the member's row in place, since the document holds
    * the selection, and clearing the selection clears the wrapper too.
-   * @param item - the field item that was created or removed
+   * @param item - the field row that was created or removed
+   * @param field - the field `item` is drawn on in the snapshot it is in, which a removed copy-of's edited
+   * expression no longer tells
    * @param otherItems - the snapshot in which `item` doesn't exist, mapped to visual paths
    * @param transition - whether `item` was created or removed
    */
   private static computeUnmappedPath(
-    item: FieldItem,
-    otherItems: Map<FieldItem, string>,
-    transition: FieldItemTransition,
+    item: FieldRowItem,
+    field: IField,
+    otherItems: FieldRowSnapshot,
+    transition: FieldRowTransition,
   ): string | undefined {
-    const fieldParent = item.field.parent;
+    const fieldParent = field.parent;
+    // Only a FieldItem is rendered in its wrapper's slot (see collectFieldRows). A copy-of takes the segment of
+    // its field's unmapped row, which is the field's own id.
     const segment =
-      transition === 'create' && TreeUIService.isNonCollectionSelectedWrapper(fieldParent)
+      item instanceof FieldItem && transition === 'create' && TreeUIService.isNonCollectionSelectedWrapper(fieldParent)
         ? fieldParent.id
-        : item.field.id;
+        : field.id;
     return TreeUIService.computeUnmappedFieldPath(item, otherItems, segment);
   }
 
   /**
    * The path of the row `item`'s field has while it has no mapping, in the tree of `otherItems`, ending
-   * in `segment`. That row sits under the row of the nearest field item above `item`, passing through
+   * in `segment`. That row sits under the row of the nearest field row above `item`, passing through
    * instructions such as an `if` or a `for-each`, whose rows never show unmapped fields, so its path is
    * that row's path plus the segment; rebuilding it from the schema would miss the mapping ids in the
-   * segments of mapped ancestors. When that field item was created or removed together with `item`, the
+   * segments of mapped ancestors. When that field row was created or removed together with `item`, the
    * path of its own unmapped row is used, the row the unmapped children were drawn under, and a field
    * directly under the document root sits under the document's row. Inside anything else, such as a
    * content-form variable, the field's unmapped row exists independently of `item`, so there is none.
-   * @param item - the field item that was created or removed
+   * @param item - the field row that was created or removed
    * @param otherItems - the snapshot in which `item` doesn't exist, mapped to visual paths
    * @param segment - the last segment of the path
    */
   private static computeUnmappedFieldPath(
-    item: FieldItem,
-    otherItems: Map<FieldItem, string>,
+    item: FieldRowItem,
+    otherItems: FieldRowSnapshot,
     segment: string,
   ): string | undefined {
     let parent: MappingParentType = item.parent;
@@ -572,7 +660,7 @@ export class TreeUIService {
     if (parent instanceof MappingTree) return NodePath.childOf(parent.nodePath, segment).toString();
     if (!(parent instanceof FieldItem)) return undefined;
     const anchorPath =
-      otherItems.get(parent) ?? TreeUIService.computeUnmappedFieldPath(parent, otherItems, parent.field.id);
+      otherItems.get(parent)?.path ?? TreeUIService.computeUnmappedFieldPath(parent, otherItems, parent.field.id);
     return anchorPath === undefined ? undefined : `${anchorPath}/${segment}`;
   }
 
