@@ -1,56 +1,43 @@
 # kaoto-e2e
 
-Black-box end-to-end integration tests for the Kaoto Companion. Tests in this module spawn a real
-companion process and interact with it exclusively through its public HTTP and WebSocket APIs — no
-internal classes are imported.
+Black-box tests of the Kompanion: they start the runner jar the way the VS Code extension does
+and use only its HTTP and WebSocket API. No Kompanion class is imported. All tests are failsafe
+ITs; `mvn test` runs none of them.
 
-## What is tested
+## Tests
 
-- Companion startup handshake — reads `KAOTO_KOMPANION_PORT=<port>` from stdout and verifies
-  `/v1/info` returns a valid response.
-- `/v1/executions` (POST) — verifies the MVP endpoint accepts a workload spec and returns `202 Accepted`.
-- `/v1/worker/connect` (WebSocket) — verifies the companion accepts a raw WebSocket connection
-  scoped to an execution ID.
+| Test                                                                       | Needs              | Covers                                                                                 |
+| -------------------------------------------------------------------------- | ------------------ | -------------------------------------------------------------------------------------- |
+| [`KompanionE2EIT`](src/test/java/io/kaoto/e2e/KompanionE2EIT.java)         | nothing            | Startup (port line, `/v1/info`), `POST /v1/executions`, a raw WebSocket connect        |
+| [`ConnectorE2EIT`](src/test/java/io/kaoto/e2e/ConnectorE2EIT.java)         | `-Pcamel-snapshot` | A Camel Main app on the connector's WebSocket transport (`connector-it.camel.version`) |
+| [`FileTransportE2EIT`](src/test/java/io/kaoto/e2e/FileTransportE2EIT.java) | `-Pfile-transport` | A Camel Main app on the connector's file transport (`file-it.camel.version`)           |
 
-- camel-cli-connector file transport (`-Pfile-transport`): `FileTransportE2EIT` drives a Camel Main
-  app of `kaoto-e2e-fixtures/file-main` on the released Camel of `-Dfile-it.camel.version`
-  (default 4.22.1) only through the Kompanion's API. App and Kompanion use a camel home of their own.
-- camel-cli-connector WebSocket transport (`-Pcamel-snapshot`): `ConnectorE2EIT`.
+The two connector tests are skipped without their profile: the profile builds the fixture app in
+`../kaoto-e2e-fixtures` and passes its directory as a system property. App and Kompanion of the
+file transport test use a camel home of their own, so apps on the machine do not interfere.
 
-## Key classes
+## Support classes
 
-| Class                                                                          | Purpose                                                                         |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| [`CompanionE2EIT`](src/test/java/io/kaoto/e2e/CompanionE2EIT.java)             | JUnit 5 test class — all black-box scenarios                                    |
-| [`CompanionProcess`](src/test/java/io/kaoto/e2e/support/CompanionProcess.java) | Launches the companion runner jar, waits for the port line, exposes `baseUrl()` |
-| [`WorkloadFixtures`](src/test/java/io/kaoto/e2e/support/WorkloadFixtures.java) | Builds JSON payloads and locates fixture files used in tests                    |
-
-## Fixture files
-
-- [`hello-timer.camel.yaml`](src/test/resources/fixtures/hello-timer.camel.yaml) — minimal
-  Camel YAML route used as a workload spec in the execution acceptance test.
-
-## Prerequisites
-
-The companion runner jar must be built before running these tests:
-
-```bash
-mvn clean package -pl kaoto-companion -am
-```
+| Class                                                                          | Purpose                                                                    |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| [`KompanionProcess`](src/test/java/io/kaoto/e2e/support/KompanionProcess.java) | Starts the runner jar, waits for `KAOTO_KOMPANION_PORT`, gives `baseUrl()` |
+| [`FixtureApp`](src/test/java/io/kaoto/e2e/support/FixtureApp.java)             | Starts a fixture Camel app in its own JVM, output in a log file            |
+| [`SseClient`](src/test/java/io/kaoto/e2e/support/SseClient.java)               | Records the events of an SSE stream                                        |
+| [`WorkloadFixtures`](src/test/java/io/kaoto/e2e/support/WorkloadFixtures.java) | Payloads and fixture files for `POST /v1/executions`                       |
 
 ## Run
 
-```bash
-# Runs only the integration tests (unit tests are skipped — there are none)
-mvn verify -pl kaoto-e2e -am
-```
+The runner jar must exist first (`kaoto.kompanion.jar` points the tests to it):
 
 ```bash
-# file transport, per Camel release (clean: the fixture's target/lib keeps the jars of the previous version)
-mvn clean verify -Pfile-transport -Dfile-it.camel.version=4.18.4 -pl kaoto-e2e-fixtures/file-main,kaoto-e2e
-mvn clean verify -Pfile-transport -Dfile-it.camel.version=4.22.1 -pl kaoto-e2e-fixtures/file-main,kaoto-e2e
+./mvnw clean package -pl kaoto-kompanion -am -DskipTests
+./mvnw verify -pl kaoto-e2e
 ```
 
-The `kaoto.companion.jar` system property points to
-`kaoto-companion/target/kaoto-companion-<version>-runner.jar` and is set automatically by the
-Failsafe plugin configuration in [`pom.xml`](pom.xml).
+With the connector tests, from `packages/kompanion`:
+
+```bash
+./mvnw verify -Pcamel-snapshot,file-transport
+# the file transport on another Camel release; clean, the fixture's target/lib keeps the old jars
+./mvnw clean verify -Pfile-transport -Dfile-it.camel.version=4.18.4 -pl kaoto-kompanion,kaoto-e2e-fixtures/file-main,kaoto-e2e
+```

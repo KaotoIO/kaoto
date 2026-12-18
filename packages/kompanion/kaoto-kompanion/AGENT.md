@@ -1,102 +1,65 @@
-# kaoto-companion
+# kaoto-kompanion
 
-A Quarkus HTTP server that acts as the control plane between an IDE (e.g. a VS Code extension) and
-one or more running Camel applications. The IDE spawns the companion on demand, connects worker
-processes via WebSocket, and drives them through a REST API.
+The Kompanion itself. Kaoto starts the runner jar, reads `KAOTO_KOMPANION_PORT=<port>` from its
+stdout and uses the REST + SSE API on `127.0.0.1:<port>`. Camel apps reach it through the
+camel-cli-connector: over the WebSocket endpoint `/v1/worker/connect`, or through the connector's
+files in `~/.camel`, which `FileWorkerDiscovery` watches. The [README](../README.md) describes the
+API and every configuration property.
 
-## Responsibilities
+## Packages
 
-- Accepts WebSocket connections from `kaoto-camel-bridge` workers (`/v1/worker/connect`).
-- Exposes a synchronous command API (`POST /v1/executions/{id}/commands`) that forwards commands
-  to the connected worker and waits for an acknowledgement (up to 10 s by default).
-- Streams events from the worker back to the IDE as Server-Sent Events (`GET /v1/executions/{id}/events`).
-- Exposes `/v1/info` for health / version checks.
-- Prints `KAOTO_KOMPANION_PORT=<port>` to stdout once ready so the host process can discover the
-  port when started with `quarkus.http.port=0`.
+| Package  | Purpose                                                                                               |
+| -------- | ----------------------------------------------------------------------------------------------------- |
+| `api`    | REST resources: `CommandResource`, `EventResource` (SSE, subscriptions), `ExecutionResource`          |
+| `engine` | `ExecutionEngine` and `EngineDispatcher` behind `POST /v1/executions`; Camel and Citrus are stubs     |
+| `model`  | API model: `KompanionCommand`, `KompanionEvent`, `CommandResult`, `ExecutionInfo`, `ExecutionContext` |
+| `worker` | Everything between the API and the Camel apps: transports, registry, event log                        |
 
-## Package layout
+## How a command and its events flow
 
-| Package  | Purpose                                                                                            |
-| -------- | -------------------------------------------------------------------------------------------------- |
-| `api`    | JAX-RS resources (`CommandResource`, `EventResource`, `ExecutionResource`) and response DTOs       |
-| `engine` | `ExecutionEngine` abstraction + `EngineDispatcher`; stub implementations for Camel and Citrus      |
-| `model`  | Shared data model: `CompanionCommand`, `CompanionEvent`, `CommandResult`, `ExecutionContext`, etc. |
-| `worker` | WebSocket handler (`WorkerWebSocketHandler`), per-execution event bus, worker registry             |
+1. `CommandResource` looks up the app in `WorkerRegistry`, checks with `ConnectorActions` that its
+   Camel version can run the command, and encodes it with `ConnectorProtocolCodec` as a connector
+   action frame.
+2. The registry sends the frame on the app's channel: the WebSocket connection
+   (`WorkerWebSocketHandler`) or the app's `FileWorker`, which writes it as an action file.
+3. The app's frames (`hello`, `result`, `snapshot`) come back the same way and go to
+   `ConnectorFrameHandler`. A `result` completes the pending command; every frame is published to
+   the execution's `ExecutionEventBus`, which the SSE clients read.
 
 ## Key classes
 
-- [`WorkerWebSocketHandler`](src/main/java/io/kaoto/companion/worker/WorkerWebSocketHandler.java) —
-  Quarkus `@WebSocket` endpoint; routes inbound messages to the event bus and dispatches outbound
-  commands.
-- [`WorkerRegistry`](src/main/java/io/kaoto/companion/worker/WorkerRegistry.java) — tracks live
-  worker sessions keyed by execution ID.
-- [`ExecutionEventBus`](src/main/java/io/kaoto/companion/worker/ExecutionEventBus.java) — fan-out
-  event bus that delivers worker events to SSE subscribers.
-- [`ConnectorFrameHandler`](src/main/java/io/kaoto/kompanion/worker/ConnectorFrameHandler.java) —
-  handles the `hello` / `result` / `snapshot` frames of camel-cli-connector, from either transport.
-- [`ConnectorActions`](src/main/java/io/kaoto/kompanion/worker/ConnectorActions.java) — the
-  connector actions of each Camel version, which ones write an output, single or multi action slot.
+- [`WorkerRegistry`](src/main/java/io/kaoto/kompanion/worker/WorkerRegistry.java): the connected
+  apps by execution id, their protocol and Camel version, and the pending and polled command results.
+- [`WorkerWebSocketHandler`](src/main/java/io/kaoto/kompanion/worker/WorkerWebSocketHandler.java):
+  the `@WebSocket` endpoint for apps on the WebSocket transport; checks the token and the `Origin`.
+- [`FileWorkerDiscovery`](src/main/java/io/kaoto/kompanion/worker/FileWorkerDiscovery.java): finds
+  the apps of the file transport by their lock file `~/.camel/<pid>` and registers them as `pid-<pid>`.
+- [`FileWorker`](src/main/java/io/kaoto/kompanion/worker/FileWorker.java): turns the files of one
+  app into connector frames (snapshot files are re-read until they parse, trace and receive are
+  tailed) and runs actions as files. Works out the result where the connector writes none.
+- [`ConnectorFrameHandler`](src/main/java/io/kaoto/kompanion/worker/ConnectorFrameHandler.java):
+  handles the connector frames of either transport.
+- [`ConnectorProtocolCodec`](src/main/java/io/kaoto/kompanion/worker/ConnectorProtocolCodec.java):
+  commands to connector actions, connector frames to `camel.worker.ready` and
+  `camel.telemetry.snapshot`.
+- [`ConnectorActions`](src/main/java/io/kaoto/kompanion/worker/ConnectorActions.java): the
+  connector actions of each Camel version, and whether the app has one or several action slots.
   Taken from the connector sources: update it when a Camel release adds actions.
-- [`ExecutionEventBus`](src/main/java/io/kaoto/kompanion/worker/ExecutionEventBus.java) — the
-  event log of every execution: events in a bounded ring, latest value of every state, each SSE
-  client reading at its own pace, filtered by kind and route when it asks.
-- [`SnapshotSlicer`](src/main/java/io/kaoto/kompanion/worker/SnapshotSlicer.java) — cuts the
-  connector snapshots per route for the filtered clients.
-- [`ConnectorDemand`](src/main/java/io/kaoto/kompanion/worker/ConnectorDemand.java) — turns trace
-  and debug on while filtered clients ask for them (`ensure`), and removes the breakpoints of the
+- [`ExecutionEventBus`](src/main/java/io/kaoto/kompanion/worker/ExecutionEventBus.java): the event
+  log of each execution: events in a bounded ring, the latest value of every state, each SSE client
+  reading at its own pace.
+- [`SnapshotSlicer`](src/main/java/io/kaoto/kompanion/worker/SnapshotSlicer.java): cuts connector
+  snapshots per route for the filtered clients.
+- [`ConnectorDemand`](src/main/java/io/kaoto/kompanion/worker/ConnectorDemand.java): keeps trace
+  and debug on while filtered clients ask for them (`ensure`), and removes the breakpoints of
   clients that are gone.
-- [`FileWorkerDiscovery`](src/main/java/io/kaoto/kompanion/worker/FileWorkerDiscovery.java) —
-  finds the apps on the connector's file transport by their lock file `~/.camel/{pid}` and
-  registers them as `pid-<pid>` (`WorkerProtocol.FILE`).
-- [`FileWorker`](src/main/java/io/kaoto/kompanion/worker/FileWorker.java) — turns the files of one
-  app into connector frames (snapshot files rewritten in place are re-read until they parse; trace
-  and receive are tailed) and runs actions as files (written then renamed, done once the connector
-  deleted them).
-- [`CommandResource`](src/main/java/io/kaoto/companion/api/CommandResource.java) — REST endpoint
-  for posting and polling commands.
 
-## Build
+## Build and test
 
 ```bash
-# JVM mode (fast iteration)
-mvn clean package -pl kaoto-companion -am
-
-# Start in dev mode
-mvn quarkus:dev -pl kaoto-companion -Dquarkus.http.port=8000
+./mvnw clean package -pl kaoto-kompanion -am             # runner jar
+./mvnw quarkus:dev -pl kaoto-kompanion -Dquarkus.http.port=8000
+./mvnw test -pl kaoto-kompanion                          # unit and @QuarkusTest tests
 ```
 
-## Test
-
-```bash
-# Unit + Quarkus integration tests
-mvn test -pl kaoto-companion
-
-# Native build and native integration tests
-mvn verify -pl kaoto-companion -Pnative
-```
-
-## Runtime configuration
-
-| Property            | Default      | Description                   |
-| ------------------- | ------------ | ----------------------------- |
-| `quarkus.http.port` | `0` (random) | Port the companion listens on |
-| `quarkus.http.host` | `localhost`  | Bind address                  |
-| `kaoto.kompanion.command.ack-timeout` | `10s` | Long-poll timeout of `POST .../commands` before answering 202 |
-| `kaoto.kompanion.worker.protocol-timeout` | `5s` | Wait for the worker's first frame (protocol detection) before answering 503 |
-| `kaoto.kompanion.worker-token` | — | Bearer token workers must send at the handshake (401 otherwise); a non-loopback `Origin` is rejected with 403 |
-| `kaoto.kompanion.events.buffer` / `events.buffer-bytes` | `4096` / `32 MB` | Events kept per execution for the SSE clients (results, trace, ...); each client reads at its own pace, gets only the latest value of a state (status, debug, ...), a `kompanion.gap` event when it fell behind the kept events, and resumes with `Last-Event-ID` |
-| `kaoto.kompanion.events.slice-ignore-fields` | — | Fields left out when telling whether a slice of a connector snapshot changed (e.g. `uptime`), for the SSE clients that filter |
-| `kaoto.kompanion.demand.release-delay` | `0s` | How long a feature turned on for SSE clients (`ensure=trace,debug`) stays on after the last one is gone |
-| `kaoto.kompanion.command.result-ttl` | `10m` | How long the result of a command answered `202` can be polled once it arrived (a command answered `200` is not kept) |
-| `kaoto.kompanion.command.pending-timeout` | `10m` | A command the worker does not answer for this long fails |
-| `kaoto.kompanion.command.max-results` | `10000` | Commands kept for polling per execution; the oldest results go first |
-| `kaoto.kompanion.file-transport.enabled` | `true` | Discover the Camel apps on the camel-cli-connector file transport (`<camel-home>/.camel`) |
-| `kaoto.kompanion.file-transport.camel-home` | `user.home` | Directory holding the `.camel` directory of camel-cli-connector |
-| `kaoto.kompanion.file-transport.scan-interval` / `poll-interval` | `1s` / `100ms` | How often the directory is scanned for apps / the files of each app are read |
-| `kaoto.kompanion.file-transport.stale-after` | `30s` | An app whose status file is not updated for this long is dropped |
-| `kaoto.kompanion.file-transport.action-timeout` | `60s` | An action file the connector has not run by then is taken back and the command fails |
-| `kaoto.kompanion.file-transport.exit-timeout` | `30s` | Warn when the process still runs this long after its Camel app stopped |
-| `quarkus.websockets-next.server.max-message-size` | `16777216` | Largest worker frame (the connector sends the status snapshot whole) |
-
-Pass `-Dquarkus.http.port=8000` (or `QUARKUS_HTTP_PORT=8000`) to fix the port for local
-development.
+`FakeConnector` in the tests writes the files of the file transport the way the connector does.

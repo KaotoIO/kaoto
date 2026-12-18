@@ -1,460 +1,268 @@
-# Kaoto Companion
+# Kaoto Kompanion
 
-A lightweight Quarkus HTTP backend that a host process (e.g. a VS Code extension) starts on demand,
-connects to a running Camel application via the Kaoto Bridge, and exposes an API to control routes
-and inject exchanges.
-
-## Architecture overview
+The Kompanion is a small Quarkus server that Kaoto (for example the VS Code extension) starts next
+to the Camel applications a developer runs. It finds those applications and offers one HTTP API to
+control their routes, send them messages and follow what happens in them.
 
 ```
-VS Code extension / curl
-        │  HTTP (REST + SSE)
+ Kaoto (VS Code extension, curl, ...)
+        │  HTTP: REST commands, SSE events
         ▼
- Kaoto Companion  (this repo, Quarkus)
-        │  WebSocket
+ Kaoto Kompanion  (kaoto-kompanion/)
+        │  camel-cli-connector: WebSocket, or files in ~/.camel
         ▼
- Camel Application  (your app + kaoto-camel-bridge-dist.jar)
+ Camel application  (Camel Main, Spring Boot or Quarkus)
 ```
 
-- The **companion** is the HTTP server the IDE talks to.
-- The **bridge** is a small jar you add to your Camel application. It dials the companion over WebSocket and forwards commands to the running `CamelContext`.
-- The companion is stateless with respect to Camel — it passes commands through and streams events back verbatim.
+The Camel application needs no Kaoto code. The Kompanion talks to the **camel-cli-connector**, the
+same component the `camel` CLI uses (`camel get`, `camel trace`, ...). `camel run` adds it by
+itself; a Maven project adds one dependency:
 
----
+| Runtime     | Dependency                                                |
+| ----------- | --------------------------------------------------------- |
+| Camel Main  | `org.apache.camel:camel-cli-connector`                    |
+| Spring Boot | `org.apache.camel.springboot:camel-cli-connector-starter` |
+| Quarkus     | `org.apache.camel.quarkus:camel-quarkus-cli-connector`    |
+
+The connector reaches the Kompanion in one of two ways:
+
+| Transport | Camel versions | Setup                                                                                                       |
+| --------- | -------------- | ----------------------------------------------------------------------------------------------------------- |
+| Files     | every version  | None. The connector writes its state to `~/.camel/<pid>-*.json`; the Kompanion finds the app as `pid-<pid>` |
+| WebSocket | 4.23 and newer | The app dials the Kompanion: see [Connect over WebSocket](#connect-over-websocket)                          |
+
+Both carry the same frames, so the API below works the same on either. The file transport is
+slower (the connector polls its files every second) and only reaches apps of the same user on the
+same machine.
 
 ## Quick start
 
-### 1 — Build everything
+Build the Kompanion and start it on a fixed port:
 
 ```bash
-mvn clean install
+./mvnw clean package -pl kaoto-kompanion -am -DskipTests
+java -Dquarkus.http.port=8000 -jar kaoto-kompanion/target/kaoto-kompanion-1.0.0-SNAPSHOT-runner.jar
 ```
 
-This builds the companion, the bridge, and the demo applications.
-
-### 2 — Start the companion
+Run any Camel route with the Camel CLI, in another terminal:
 
 ```bash
-mvn quarkus:dev -pl kaoto-companion -Dquarkus.http.port=8000
+camel run hello.camel.yaml
 ```
 
-The companion is now listening at `http://localhost:8000`. Confirm it is up:
+Within a second or two the Kompanion lists it:
 
 ```bash
-curl -s http://localhost:8000/v1/info | jq
+curl -s http://localhost:8000/v1/executions
 ```
-
-### 3 — Start the demo app with the bridge connected
-
-`demo-app-main` is a camel-main application with a single route (`route-8276`) that reads from
-`direct:incoming` and logs the message. The route starts with `autoStartup: false` so you can
-exercise the start/stop commands.
-
-Build the demo app:
-
-```bash
-mvn clean install -pl demo-apps/demo-app-main
-```
-
-Run it with the bridge pointing at the companion:
-
-```bash
-mvn camel:run -pl demo-apps/demo-app-main \
-  -Dkaoto.kompanion.address=127.0.0.1:8000 \
-  -Dkaoto.kompanion.execution-id=run-1
-```
-
-When the bridge connects you will see in the companion logs:
-
-```
-Worker connected: execution=run-1 remote=127.0.0.1:...
-```
-
-And in the demo app logs:
-
-```
-Connected to Kaoto companion (execution: run-1)
-```
-
----
-
-## Camel apps on the camel-cli-connector file transport
-
-A Camel app with `camel-cli-connector` on its classpath (Camel Main), `camel-cli-connector-starter`
-(Spring Boot) or `camel-quarkus-cli-connector` (Quarkus) writes its state to `~/.camel/{pid}-*.json`
-and reads actions from files there: that is the connector's default transport, the one the `camel`
-CLI uses, in every Camel release. The Kompanion finds these apps on its own and manages them as
-execution `pid-<pid>`, without launching them and without any change to the app.
-
-- Turn it off with `kaoto.kompanion.file-transport.enabled=false`; point it at another home with
-  `kaoto.kompanion.file-transport.camel-home` (the directory that holds `.camel`, `user.home` by
-  default, as Camel).
-- Same host and same user as the app only.
-- Polling: the connector reads actions and writes snapshots every second, so a command takes about
-  a second, and debug/history snapshots about two.
-- The connector only logs failures. The Kompanion infers the result: from the action output (e.g.
-  the `status` of `send`), from the route state in the next status for route commands, and an
-  unknown route is refused before writing anything. Actions without output (`reset-stats`,
-  `logger`, ...) are reported done once the connector ran them.
-- Before 4.21 an app has a single action slot, shared with the `camel` CLI: the Kompanion sends one
-  action at a time and answers `Busy` when a CLI command holds the slot; a CLI command run at the
-  same time can take the output of a Kompanion action (the action then fails).
-- `camel.cmd.worker.stop` deletes the lock file, which makes the connector stop Camel. On Camel
-  Main 4.18.x the JVM does not exit afterwards (fixed in 4.19 by CAMEL-23230); the Kompanion logs a
-  warning when the process outlives `kaoto.kompanion.file-transport.exit-timeout`.
-- Files left by a killed app are skipped, never deleted.
-
-## Commands API
-
-All commands are sent as a `POST` to:
-
-```
-POST http://localhost:8000/v1/executions/{executionId}/commands
-Content-Type: application/json
-```
-
-The companion responds synchronously (up to 10 s by default) and returns:
 
 ```json
-{ "correlationId": "<uuid>", "status": "acked", "success": true, "detail": null }
+[{ "executionId": "pid-12345", "protocol": "FILE", "camelVersion": "4.22.2", "name": "hello", "pid": 12345 }]
 ```
 
-`status` is `"acked"` when the bridge confirmed execution, `"timeout"` when no ack arrived in
-time, or `"pending"` when polled before the ack.
+Use that `executionId` in the commands and event streams below.
 
-### Available commands
+## Connect over WebSocket
 
-#### Start a route
+From Camel 4.23 the connector can dial the Kompanion instead of writing files. Pick an execution id
+and set these properties in the app:
 
-```bash
-curl -s -X POST http://localhost:8000/v1/executions/run-1/commands \
-  -H "Content-Type: application/json" \
-  -d '{"type":"camel.cmd.route.start","routeId":"route-8276"}'
+```properties
+camel.cli.transport=websocket
+camel.cli.websocket.url=ws://127.0.0.1:8000/v1/worker/connect?executionId=run-1
+# only when the Kompanion is started with kaoto.kompanion.worker-token
+camel.cli.websocket.token=<token>
 ```
 
-#### Stop a route
+With `camel run`, pass each as `--prop camel.cli.transport=websocket` and so on. The app then shows
+up as execution `run-1` with protocol `CONNECTOR`. A command sent before the app said hello waits
+up to `kaoto.kompanion.worker.protocol-timeout` and then answers `503`.
 
-```bash
-curl -s -X POST http://localhost:8000/v1/executions/run-1/commands \
-  -H "Content-Type: application/json" \
-  -d '{"type":"camel.cmd.route.stop","routeId":"route-8276"}'
-```
+## API
 
-#### Suspend a route
+The build writes the OpenAPI document to `dist/openapi`; `yarn build:sdk` generates the TypeScript
+client from it.
 
-```bash
-curl -s -X POST http://localhost:8000/v1/executions/run-1/commands \
-  -H "Content-Type: application/json" \
-  -d '{"type":"camel.cmd.route.suspend","routeId":"route-8276"}'
-```
+| Method and path                                                   | Purpose                                                    |
+| ----------------------------------------------------------------- | ---------------------------------------------------------- |
+| `GET /v1/info`                                                    | Name and version, to check the Kompanion is up             |
+| `GET /v1/executions`                                              | The Camel apps the Kompanion can drive                     |
+| `POST /v1/executions`                                             | Placeholder for launching an app; it only logs the request |
+| `POST /v1/executions/{executionId}/commands`                      | Send a command to an app                                   |
+| `GET /v1/executions/{executionId}/commands/{correlationId}`       | Poll the result of a command that answered `202`           |
+| `GET /v1/executions/{executionId}/events`                         | Server-sent events from the app                            |
+| `PUT /v1/executions/{executionId}/subscriptions/{subscriptionId}` | Change what a filtered event stream receives               |
+| `WS /v1/worker/connect?executionId=...`                           | Where the camel-cli-connector connects (not for clients)   |
 
-#### Resume a route
+### Commands
 
-```bash
-curl -s -X POST http://localhost:8000/v1/executions/run-1/commands \
-  -H "Content-Type: application/json" \
-  -d '{"type":"camel.cmd.route.resume","routeId":"route-8276"}'
-```
+Every command is a JSON body with a `type`:
 
-#### Stop the worker (shuts down the Camel application)
-
-```bash
-curl -s -X POST http://localhost:8000/v1/executions/run-1/commands \
-  -H "Content-Type: application/json" \
-  -d '{"type":"camel.cmd.worker.stop"}'
-```
-
-#### Inject an exchange — plain text / JSON body
-
-Sends a message directly to a Camel endpoint. The route must be running first.
-
-```bash
-curl -s -X POST http://localhost:8000/v1/executions/run-1/commands \
-  -H "Content-Type: application/json" \
-  -d '{
-    "type":     "camel.cmd.exchange.inject",
-    "endpoint": "direct:incoming",
-    "headers":  { "Content-Type": "application/json" },
-    "body":     "{\"hello\": \"world\"}"
-  }'
-```
-
-#### Inject an exchange — binary file (base64)
-
-Encode the file to base64 first, then pass it in `body` with `"bodyEncoding":"base64"`. Using a
-temp file avoids shell quoting issues with large payloads:
-
-```bash
-# 1. Build the JSON payload
-jq -n --arg body "$(base64 -w0 /path/to/file.pdf)" \
-  '{
-    "type":         "camel.cmd.exchange.inject",
-    "endpoint":     "direct:incoming",
-    "headers":      {"Content-Type": "application/pdf"},
-    "body":         $body,
-    "bodyEncoding": "base64"
-  }' > /tmp/inject.json
-
-# 2. Send it
-curl -s -X POST http://localhost:8000/v1/executions/run-1/commands \
-  -H "Content-Type: application/json" \
-  -d @/tmp/inject.json
-```
-
-> On macOS replace `base64 -w0` with `base64 -i`.
-
-#### Run a camel-cli-connector action
-
-Only for Camel apps managed through camel-cli-connector (file or WebSocket transport). The `action`
-object is sent to the connector as it is; an action the app's Camel version does not have is
-answered `422`.
+| `type`                       | Fields                                        | Does                               |
+| ---------------------------- | --------------------------------------------- | ---------------------------------- |
+| `camel.cmd.route.start`      | `routeId`                                     | Starts a route                     |
+| `camel.cmd.route.stop`       | `routeId`                                     | Stops a route                      |
+| `camel.cmd.route.suspend`    | `routeId`                                     | Suspends a route                   |
+| `camel.cmd.route.resume`     | `routeId`                                     | Resumes a route                    |
+| `camel.cmd.exchange.inject`  | `endpoint`, `headers`, `body`, `bodyEncoding` | Sends a message to an endpoint     |
+| `camel.cmd.worker.stop`      | none                                          | Stops the Camel application        |
+| `camel.cmd.connector.action` | `action`: a camel-cli-connector action        | Anything else the connector can do |
 
 ```bash
 curl -s -X POST http://localhost:8000/v1/executions/pid-12345/commands \
   -H "Content-Type: application/json" \
-  -d '{"type":"camel.cmd.connector.action","action":{"action":"trace","enabled":"true"}}'
+  -d '{"type":"camel.cmd.route.start","routeId":"hello"}'
 ```
 
-### Poll a result
+The Kompanion waits for the app's answer up to `kaoto.kompanion.command.ack-timeout` (10 s):
 
-When the ack did not arrive in time (`202`), poll the result by `correlationId`. Only those
-commands are kept: their result can be polled for `kaoto.kompanion.command.result-ttl` (10 minutes)
-after it arrived, and a command without an answer for `kaoto.kompanion.command.pending-timeout`
-fails. An expired or unknown `correlationId` answers `404`. A command answered `200` already carried
-its result and is not kept.
+| Answer | Body                                                                     | Meaning                                                 |
+| ------ | ------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `200`  | `{"correlationId":"...","status":"acked","success":true,"detail":"..."}` | The app ran it; `status` is `failed` when it could not  |
+| `202`  | `{"correlationId":"...","status":"pending"}`                             | No answer yet: poll the result with the `correlationId` |
+| `404`  | `{"error":"..."}`                                                        | No app with that execution id                           |
+| `422`  | `{"error":"..."}`                                                        | The app's Camel version cannot run this command         |
+| `503`  | `{"error":"..."}`                                                        | The app has not identified itself yet                   |
+
+A polled result stays for `kaoto.kompanion.command.result-ttl` (10 minutes) after it arrived.
+After that, and for an unknown `correlationId`, the poll answers `404`. A command answered `200` is
+not kept.
+
+#### Send a message
+
+`body` is text. Send binary content base64 encoded with `"bodyEncoding":"base64"`; this needs
+Camel 4.23 or newer, older versions answer `422`:
 
 ```bash
-curl -s http://localhost:8000/v1/executions/run-1/commands/<correlationId>
+jq -n --arg body "$(base64 -w0 order.pdf)" \
+  '{type:"camel.cmd.exchange.inject", endpoint:"direct:orders",
+    headers:{"Content-Type":"application/pdf"}, body:$body, bodyEncoding:"base64"}' > inject.json
+curl -s -X POST http://localhost:8000/v1/executions/run-1/commands \
+  -H "Content-Type: application/json" -d @inject.json
 ```
 
-### Stream events (SSE)
+On macOS use `base64 -i order.pdf`.
 
-Subscribe to the live event stream from a connected worker:
+#### Run a connector action
+
+`camel.cmd.connector.action` passes the `action` object to the camel-cli-connector unchanged, so
+whatever the `camel` CLI can do is available. An action the app's Camel version does not have is
+answered `422` without being sent:
 
 ```bash
-curl -N http://localhost:8000/v1/executions/run-1/events
+curl -s -X POST http://localhost:8000/v1/executions/pid-12345/commands \
+  -H "Content-Type: application/json" \
+  -d '{"type":"camel.cmd.connector.action","action":{"action":"route-dump","filter":"*","format":"yaml"}}'
 ```
 
-Events are newline-delimited JSON frames forwarded verbatim from the bridge, for example:
+### Events
 
-```
-data: {"type":"camel.worker.ready","executionId":"run-1","camelVersion":"4.22.0","bridgeVersion":"1.0.0-SNAPSHOT","connectorProtocol":null}
-data: {"type":"camel.route.started","executionId":"run-1","routeId":"route-8276","description":null}
-data: {"type":"camel.telemetry.snapshot","executionId":"run-1","routes":[...]}
+```bash
+curl -N http://localhost:8000/v1/executions/pid-12345/events
 ```
 
-The `camel.worker.ready` frame is replayed to clients that subscribe after the worker connected.
-`bridgeVersion` is set for the Kaoto bridge and `connectorProtocol` for a camel-cli-connector
-worker (see below); the other one is `null`.
+The stream answers `404` until the app is connected. It carries:
 
-For a camel-cli-connector worker, the companion translates `hello` to `camel.worker.ready` and the
-`status` snapshot to `camel.telemetry.snapshot`, and additionally publishes every connector frame
-raw as `camel.connector.<type>` (for example `camel.connector.snapshot`, `camel.connector.result`),
-so clients can use the richer connector data:
+| `type`                     | When                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `camel.worker.ready`       | The app connected; carries `camelVersion` and `connectorProtocol` (`camel-cli-connector/file` or `/v1`) |
+| `camel.telemetry.snapshot` | About once a second: per route its state, exchange counts and mean processing time                      |
+| `camel.connector.<type>`   | Every connector frame as it came: `snapshot` (with its `kind`: status, trace, debug, ...), `result`     |
+| `kompanion.gap`            | The client fell behind and missed events                                                                |
 
 ```
-data: {"type":"camel.worker.ready","executionId":"run-1","camelVersion":"4.23.0","bridgeVersion":null,"connectorProtocol":"camel-cli-connector/v1"}
+data: {"type":"camel.worker.ready","executionId":"run-1","camelVersion":"4.23.0","connectorProtocol":"camel-cli-connector/v1"}
 data: {"type":"camel.connector.snapshot","executionId":"run-1","v":1,"kind":"status","data":{...}}
 ```
 
-Every event has an `id`. A client that reconnects with the last one in `Last-Event-ID` (browsers
-do) goes on after it; a client that fell too far behind gets a `kompanion.gap` event saying which
-events it missed. Each client reads at its own pace: it gets every event (results, trace, ...) and
-the latest value of every state (status, debug, ...).
+A client that subscribes late still gets `camel.worker.ready` and the latest value of every state
+(status, debug, ...). Every event has an `id`: a client that reconnects with `Last-Event-ID`
+(browsers do) continues after it.
 
-#### Filtered subscription (camel-cli-connector)
+#### Filtered subscriptions
 
-A client can ask for some kinds of events and some routes only; it then gets the connector
-snapshots cut per route (`routeId` set; status also has a context entry without it), each state
-only when it changed, plus the events every client gets (ready, results, gaps):
+With `kinds` or `routes`, a client gets only those kinds of snapshots for only those routes, cut
+per route, and each state only when it changed:
 
 ```bash
 curl -N 'http://localhost:8000/v1/executions/pid-12345/events?kinds=status,trace&routes=orders'
 ```
 
-Its first event, `kompanion.subscribed`, carries the `subscriptionId` to change what it gets
-without reconnecting:
+Its first event, `kompanion.subscribed`, carries a `subscriptionId`. Change the filter without
+reconnecting:
 
 ```bash
 curl -s -X PUT http://localhost:8000/v1/executions/pid-12345/subscriptions/<subscriptionId> \
   -H "Content-Type: application/json" -d '{"kinds":["status"],"routes":["control"]}'
 ```
 
-With `ensure` (`trace`, `debug`) the Kompanion keeps that feature on in the app while the client is
-subscribed: it turns it on when the first client asks (unless it is on already, then it is left
-alone), and off when the last one is gone, after `kaoto.kompanion.demand.release-delay`. The app
-must start with `camel.trace.standby` / `camel.debug.standby`, otherwise the client gets a
+`ensure=trace` or `ensure=debug` keeps that feature on in the app while the client is subscribed,
+and turns it off when the last such client is gone. The app must start with
+`camel.trace.standby=true` or `camel.debug.standby=true`; otherwise the client gets a
 `kompanion.unavailable` event. A breakpoint added by a command sent with the header
-`X-Kompanion-Subscription: <subscriptionId>` belongs to that subscription and is removed once no
-subscription owning it is left. Tracing through camel-cli-connector goes up to about 50 events a
-second (Camel's trace console keeps the last 100, collected every other second).
+`X-Kompanion-Subscription: <subscriptionId>` is removed once its subscription is gone.
 
-Nothing is buffered per client. Each execution keeps one log: a ring of events (results, trace,
-receive) bounded by `kaoto.kompanion.events.buffer` entries and `events.buffer-bytes`, plus the
-latest value of every state (ready, status, debug, history, ...). A client that cannot keep up gets
-a `kompanion.gap` event for the events the ring dropped, and only the latest value of each state.
-Raw status snapshots arrive about once a second; `kaoto.kompanion.events.slice-ignore-fields` names
-the fields (`uptime`, ...) that do not count as a change of a sliced state.
+Tracing reaches about 50 events a second: Camel's trace console keeps the last 100 messages, and
+the connector collects them every other second.
 
----
+## How Kaoto starts the Kompanion
 
-## Full walkthrough with demo-app-main
+1. Kaoto runs `java -jar kaoto-kompanion-<version>-runner.jar`.
+2. The Kompanion binds a free port on `127.0.0.1` and prints one line to stdout:
+   `KAOTO_KOMPANION_PORT=<port>`.
+3. Kaoto reads the port and calls the API on `http://127.0.0.1:<port>`.
+4. When Kaoto exits, it ends the process.
 
-```bash
-# Terminal 1 — companion
-mvn quarkus:dev -pl kaoto-companion -Dquarkus.http.port=8000
+## Configuration
 
-# Terminal 2 — demo app
-mvn camel:run -pl demo-apps/demo-app-main \
-  -Dkaoto.kompanion.address=127.0.0.1:8000 \
-  -Dkaoto.kompanion.execution-id=run-1
+| Property                                                         | Default          | Description                                                                                   |
+| ---------------------------------------------------------------- | ---------------- | --------------------------------------------------------------------------------------------- |
+| `quarkus.http.port`                                              | `0` (free port)  | Port of the API; printed as `KAOTO_KOMPANION_PORT=<port>`                                     |
+| `kaoto.kompanion.command.ack-timeout`                            | `10s`            | How long a command waits for the app's answer before answering `202`                          |
+| `kaoto.kompanion.command.result-ttl`                             | `10m`            | How long the result of a `202` command can be polled after it arrived                         |
+| `kaoto.kompanion.command.pending-timeout`                        | `10m`            | A command the app does not answer for this long fails                                         |
+| `kaoto.kompanion.command.max-results`                            | `10000`          | Results kept for polling per execution; the oldest go first                                   |
+| `kaoto.kompanion.worker.protocol-timeout`                        | `5s`             | How long a command waits for a new WebSocket app to identify itself before answering `503`    |
+| `kaoto.kompanion.worker-token`                                   | none             | When set, WebSocket apps must send it as bearer token or are refused with `401`               |
+| `kaoto.kompanion.events.buffer` / `events.buffer-bytes`          | `4096` / `32 MB` | Events (results, trace, ...) kept per execution; a client further behind gets `kompanion.gap` |
+| `kaoto.kompanion.events.slice-ignore-fields`                     | none             | Fields that do not count as a change of a filtered state, for example `uptime`                |
+| `kaoto.kompanion.demand.release-delay`                           | `0s`             | How long trace or debug stays on after the last `ensure` client is gone                       |
+| `kaoto.kompanion.file-transport.enabled`                         | `true`           | Find the apps of the file transport                                                           |
+| `kaoto.kompanion.file-transport.camel-home`                      | `user.home`      | Directory that holds the `.camel` directory                                                   |
+| `kaoto.kompanion.file-transport.scan-interval` / `poll-interval` | `1s` / `100ms`   | How often the Kompanion looks for new apps, and reads the files of each app                   |
+| `kaoto.kompanion.file-transport.stale-after`                     | `30s`            | An app whose status file is not updated for this long is dropped                              |
+| `kaoto.kompanion.file-transport.action-timeout`                  | `60s`            | An action the connector has not picked up by then is taken back and fails                     |
+| `kaoto.kompanion.file-transport.exit-timeout`                    | `30s`            | After `camel.cmd.worker.stop`, warn when the process still runs this long                     |
+| `quarkus.websockets-next.server.max-message-size`                | `16 MB`          | Largest WebSocket frame; the status snapshot is about 3 MB for 300 routes                     |
 
-# Terminal 3 — send commands
-# Start the route (it starts with autoStartup: false)
-curl -s -X POST http://localhost:8000/v1/executions/run-1/commands \
-  -H "Content-Type: application/json" \
-  -d '{"type":"camel.cmd.route.start","routeId":"route-8276"}' | jq
+The WebSocket endpoint refuses a handshake with a non-loopback `Origin` header (`403`), so a web
+page in the developer's browser cannot reach it.
 
-# Inject a message — the demo route logs it
-curl -s -X POST http://localhost:8000/v1/executions/run-1/commands \
-  -H "Content-Type: application/json" \
-  -d '{
-    "type":     "camel.cmd.exchange.inject",
-    "endpoint": "direct:incoming",
-    "headers":  {},
-    "body":     "hello from curl"
-  }' | jq
+## Limits of the file transport
 
-# Stop the route
-curl -s -X POST http://localhost:8000/v1/executions/run-1/commands \
-  -H "Content-Type: application/json" \
-  -d '{"type":"camel.cmd.route.stop","routeId":"route-8276"}' | jq
-```
+- Before Camel 4.21 an app has a single action slot, shared with the `camel` CLI. The Kompanion
+  sends one action at a time, and answers `Busy` while a CLI command holds the slot.
+- The connector only logs failures, so the Kompanion works out the result: from the action output,
+  and for route commands from the route state in the next status. An unknown route is refused
+  before anything is written. Actions without output (`reset-stats`, `logger`, ...) count as done
+  once the connector picked them up.
+- `camel.cmd.worker.stop` deletes the app's lock file, which stops Camel. The JVM keeps running
+  afterwards for Spring Boot apps, and for Camel Main up to 4.18 started with plain `java`
+  (CAMEL-23230).
+- Files left behind by a killed app are skipped, never deleted.
 
----
+## Development
 
-## Installing the bridge in your own application
-
-The bridge is a single jar with no Spring, Quarkus, or camel-main dependency. It is a no-op unless
-both `kaoto.kompanion.address` and `kaoto.kompanion.execution-id` are set.
-
-| Host                        | Activate                                                                                                |
-| --------------------------- | ------------------------------------------------------------------------------------------------------- |
-| **camel-main**              | Add `camel.beans.kaotoBridge=#class:io.kaoto.camel.bridge.KaotoCamelBridge` in `application.properties` |
-| **Spring Boot**             | Nothing — `AutoConfiguration.imports` in the jar activates it automatically                             |
-| **Quarkus**                 | Add `camel.beans.kaotoBridge=#class:io.kaoto.camel.bridge.KaotoCamelBridge` in `application.properties` |
-| **Camel ≥ 4.18 (any host)** | Nothing — `ContextServicePlugin` in the jar activates it automatically                                  |
-
-Maven dependency:
-
-```xml
-<dependency>
-  <groupId>io.kaoto</groupId>
-  <artifactId>bridge-dist</artifactId>
-  <version>1.0.0-SNAPSHOT</version>
-</dependency>
-```
-
-Supported Camel range: **4.10.x and newer** (community and Red Hat build). CI verifies 4.10, 4.14,
-and 4.18.
-
-Bridge system properties:
-
-| Property                       | Description                                                                                         |
-| ------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `kaoto.kompanion.address`      | `host:port` of the companion; activates the bridge together with `execution-id`                     |
-| `kaoto.kompanion.execution-id` | Execution identifier assigned by the companion                                                      |
-| `kaoto.kompanion.token`        | Bearer token sent at the handshake; required when the companion sets `kaoto.kompanion.worker-token` |
-
----
-
-## Connecting a camel-cli-connector application
-
-Camel 4.23 and newer applications that use `camel-cli-connector` can connect over its WebSocket
-transport instead of the bridge, with no Kaoto jar in the application. Set in the Camel app (with
-the companion started on port 8000 as in the quick start; otherwise use the port it printed as
-`KAOTO_KOMPANION_PORT`):
-
-```properties
-camel.cli.transport=websocket
-camel.cli.websocket.url=ws://127.0.0.1:8000/v1/worker/connect?executionId=run-1
-# only when the companion is started with kaoto.kompanion.worker-token
-camel.cli.websocket.token=<token>
-```
-
-The companion detects the protocol from the first frame of each worker connection, so bridge and
-connector workers can be mixed. Commands are translated to connector actions (`correlationId` is
-sent as `requestId`) and the connector's `result` frame becomes the command ack. Commands posted
-before the worker sent its first frame wait up to `kaoto.kompanion.worker.protocol-timeout` and
-then answer `503`.
-
----
-
-## Companion configuration
-
-| Property                                          | Default    | Description                                                                                                   |
-| ------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------- |
-| `quarkus.http.port`                               | `0`        | Port the companion binds to; printed as `KAOTO_KOMPANION_PORT=<port>` on stdout                               |
-| `kaoto.kompanion.command.ack-timeout`             | `10s`      | How long `POST .../commands` waits for the ack before answering `202 pending`                                 |
-| `kaoto.kompanion.worker.protocol-timeout`         | `5s`       | How long a command waits for the worker's first frame (protocol detection) before answering `503`             |
-| `kaoto.kompanion.worker-token`                    | —          | When set, workers must send `Authorization: Bearer <token>` at the handshake or are rejected with `401`       |
-| `kaoto.kompanion.events.buffer`                   | `4096`     | Events kept per execution for the SSE clients (results, trace, receive); a client further behind gets a `kompanion.gap` |
-| `kaoto.kompanion.events.buffer-bytes`             | `32 MB`    | Size bound of the same ring                                                                                   |
-| `kaoto.kompanion.events.slice-ignore-fields`      | —          | Fields left out when telling whether a sliced state (status per route, ...) changed, e.g. `uptime`           |
-| `kaoto.kompanion.demand.release-delay`            | `0s`       | How long a feature turned on for SSE clients (`ensure=trace,debug`) stays on after the last one is gone        |
-| `kaoto.kompanion.command.result-ttl`              | `10m`      | How long the result of a command answered `202` can be polled once it arrived                                 |
-| `kaoto.kompanion.command.pending-timeout`         | `10m`      | A command the worker does not answer for this long fails                                                      |
-| `kaoto.kompanion.command.max-results`             | `10000`    | Commands kept for polling per execution; the oldest results go first                                          |
-| `quarkus.websockets-next.server.max-message-size` | `16777216` | Largest worker frame accepted (the connector sends the status snapshot whole, about 3 MB for 300 routes)      |
-
-The worker endpoint also rejects a handshake with a non-loopback `Origin` header with `403`: a web
-page in the developer's browser could otherwise reach the local companion. Workers that send their
-own loopback `Origin` (for example Vert.x clients on Camel Quarkus) are accepted.
-
----
-
-## Running the tests
+| Directory                                      | What it is                                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------ |
+| [`kaoto-kompanion/`](kaoto-kompanion/AGENT.md) | The Kompanion (Quarkus)                                                        |
+| [`kaoto-e2e/`](kaoto-e2e/AGENT.md)             | Tests that start the runner jar and use only its HTTP and WebSocket API        |
+| `kaoto-e2e-fixtures/`                          | Camel Main apps the e2e tests drive: `connector-main` (WebSocket), `file-main` |
 
 ```bash
-mvn test
+./mvnw clean install                                             # build and unit tests
+./mvnw quarkus:dev -pl kaoto-kompanion -Dquarkus.http.port=8000  # dev mode
+./mvnw verify -Pcamel-snapshot,file-transport                    # with the e2e tests against real Camel apps
+./mvnw spotless:apply                                            # format (Palantir Java Format)
+yarn build:sdk                                                   # TypeScript client from the OpenAPI document
 ```
-
----
-
-## Code style
-
-Java source files are formatted with Palantir Java Format (bridge) and Google Java Format
-(companion) through Spotless.
-
-Check formatting:
-
-```bash
-mvn spotless:check
-```
-
-Apply formatting:
-
-```bash
-mvn spotless:apply
-```
-
-Enable the pre-commit hook once per clone to catch violations before they reach CI:
-
-```bash
-./scripts/setup-git-hooks.sh
-```
-
----
-
-## How the companion is started by the IDE
-
-1. The host spawns `java -jar kaoto-companion-<version>-runner.jar`.
-2. Once ready, the companion prints one line to stdout:
-   ```
-   KAOTO_KOMPANION_PORT=<port>
-   ```
-3. The host reads the port and connects over HTTP on `127.0.0.1:<port>`.
-4. When the host exits, it terminates the process.
-
-The port defaults to a random OS-assigned port (`quarkus.http.port=0`). Override with
-`-Dquarkus.http.port=8000` or `QUARKUS_HTTP_PORT=8000` for local development.
