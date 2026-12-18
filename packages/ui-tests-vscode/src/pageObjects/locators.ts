@@ -155,8 +155,8 @@ export const kaotoLocators = {
 	/** Catalog modal (opened via toolbar catalog button) */
 	CatalogModal: {
 		catalogButton: `//button[@id='topology-control-bar-catalog-button']`,
-		window: `//div[@data-ouia-component-id='CatalogModal']`,
-		closeButton: `//button[@data-ouia-component-id='CatalogModal-ModalBoxCloseButton']`,
+		window: `//div[@data-testid='CatalogModal']`,
+		closeButton: `//div[@data-testid='CatalogModal']//button[contains(@class,'cds--modal-close')]`,
 		listButton: `//button[@id='toggle-layout-button-List']`,
 		galleryButton: `//button[@id='toggle-layout-button-Gallery']`,
 		list: `pf-v6-c-data-list`,
@@ -282,8 +282,8 @@ export const locators: LocatorDiff['locators'] = {
 	CatalogModal: {
 		constructor: By.xpath(`//button[@id='topology-control-bar-catalog-button']`),
 		catalogButton: By.xpath(`//button[@id='topology-control-bar-catalog-button']`),
-		window: By.xpath(`//div[@data-ouia-component-id='CatalogModal']`),
-		closeButton: By.xpath(`//button[@data-ouia-component-id='CatalogModal-ModalBoxCloseButton']`),
+		window: By.xpath(`//div[@data-testid='CatalogModal']`),
+		closeButton: By.xpath(`//div[@data-testid='CatalogModal']//button[contains(@class,'cds--modal-close')]`),
 		listButton: By.xpath(`//button[@id='toggle-layout-button-List']`),
 		galleryButton: By.xpath(`//button[@id='toggle-layout-button-Gallery']`),
 		list: By.className(`pf-v6-c-data-list`),

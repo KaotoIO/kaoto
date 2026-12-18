@@ -135,7 +135,7 @@ Cypress.Commands.add('checkCatalogEntryNotExists', (_nodeType: string, name: str
 });
 
 Cypress.Commands.add('closeCatalogModal', () => {
-  cy.get('[data-ouia-component-id="CatalogModal-ModalBoxCloseButton"]').click();
+  cy.get('[data-testid="CatalogModal"] button.cds--modal-close').click();
 });
 
 Cypress.Commands.add('performNodeAction', (nodeName: string, action: ActionType, nodeIndex = 0) => {

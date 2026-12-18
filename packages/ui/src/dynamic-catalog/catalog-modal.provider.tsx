@@ -1,7 +1,7 @@
 import './catalog-modal.provider.scss';
 
+import { ComposedModal, ModalBody, ModalHeader } from '@carbon/react';
 import { isDefined } from '@kaoto/forms';
-import { Modal, ModalBody, ModalHeader, ModalVariant } from '@patternfly/react-core';
 import {
   createContext,
   FunctionComponent,
@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Catalog, ITile, TileFilter } from '../components/Catalog';
 import { useReturnFocus } from '../hooks/use-return-focus.hook';
@@ -129,21 +130,27 @@ export const CatalogModalProvider: FunctionComponent<PropsWithChildren> = (props
     <CatalogModalContext.Provider value={value}>
       {props.children}
 
-      {isModalOpen && (
-        <Modal
-          className="catalog-modal"
-          variant={ModalVariant.large}
-          position="top"
-          isOpen
-          onClose={handleCloseModal}
-          ouiaId="CatalogModal"
-        >
-          <ModalHeader title="Catalog" />
-          <ModalBody>
-            <Catalog tiles={filteredTiles} onTileClick={handleSelectComponent} />
-          </ModalBody>
-        </Modal>
-      )}
+      {isModalOpen &&
+        /** Render in document.body, like the PatternFly modal did, so the overlay covers the whole app */
+        createPortal(
+          <ComposedModal
+            open
+            size="lg"
+            className="catalog-modal"
+            aria-label="Catalog"
+            data-testid="CatalogModal"
+            preventCloseOnClickOutside
+            /** Carbon focuses the close button on open, and its tooltip then takes the first Escape */
+            selectorPrimaryFocus=".catalog input"
+            onClose={handleCloseModal}
+          >
+            <ModalHeader title="Catalog" />
+            <ModalBody>
+              <Catalog tiles={filteredTiles} onTileClick={handleSelectComponent} />
+            </ModalBody>
+          </ComposedModal>,
+          document.body,
+        )}
     </CatalogModalContext.Provider>
   );
 };
