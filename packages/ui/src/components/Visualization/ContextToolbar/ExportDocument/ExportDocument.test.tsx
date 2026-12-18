@@ -12,6 +12,12 @@ import { ExportDocument } from './ExportDocument';
 
 describe('FlowExportDocument.tsx', () => {
   let camelResource: KaotoResource;
+
+  // The preview loads on demand: load it up front, so that its first load doesn't count against the waits of the tests
+  beforeAll(async () => {
+    await import('./ExportDocumentPreviewModal');
+  }, 30_000);
+
   beforeEach(async () => {
     camelResource = new CamelRouteResource();
     camelResource.addNewEntity(EntityType.Route);
@@ -39,7 +45,7 @@ describe('FlowExportDocument.tsx', () => {
     expect(exportButton).toBeInTheDocument();
     fireEvent.click(exportButton);
 
-    const previewModal = wrapper.getByTestId('documentationPreviewModal');
+    const previewModal = await wrapper.findByTestId('documentationPreviewModal');
     expect(previewModal).toBeInTheDocument();
     const dropdown = wrapper.getByTestId('entities-list-btn');
     fireEvent.click(dropdown);
@@ -52,5 +58,44 @@ describe('FlowExportDocument.tsx', () => {
 
     const tables = await wrapper.findAllByTestId('export-document-preview-body');
     expect(tables).toHaveLength(1);
+  });
+
+  it('loads the preview once it is opened and shows a spinner meanwhile', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The query makes Vite evaluate a fresh copy of the module, also when the worker loaded the preview before
+    // @ts-expect-error -- TypeScript does not resolve a path with a query
+    const fresh = (await import('./ExportDocument?on-demand')) as { ExportDocument: typeof ExportDocument };
+    const { Provider } = await TestProvidersWrapper({ camelResource });
+    const wrapper = render(
+      <VisualizationProvider controller={ControllerService.createController()}>
+        <Provider>
+          <fresh.ExportDocument />
+        </Provider>
+      </VisualizationProvider>,
+    );
+
+    fireEvent.click(wrapper.getByTestId('documentationPreviewButton'));
+
+    expect(wrapper.getByTestId('Loading markdown preview')).toBeInTheDocument();
+    expect(wrapper.queryByTestId('documentationPreviewModal')).not.toBeInTheDocument();
+    expect(await wrapper.findByTestId('documentationPreviewModal')).toBeInTheDocument();
+  });
+
+  it('removes the preview once it is closed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { Provider } = await TestProvidersWrapper({ camelResource });
+    const wrapper = render(
+      <VisualizationProvider controller={ControllerService.createController()}>
+        <Provider>
+          <ExportDocument />
+        </Provider>
+      </VisualizationProvider>,
+    );
+    fireEvent.click(wrapper.getByTestId('documentationPreviewButton'));
+    await wrapper.findByTestId('documentationPreviewModal');
+
+    fireEvent.click(wrapper.getByRole('button', { name: 'Close' }));
+
+    expect(wrapper.queryByTestId('documentationPreviewModal')).not.toBeInTheDocument();
   });
 });

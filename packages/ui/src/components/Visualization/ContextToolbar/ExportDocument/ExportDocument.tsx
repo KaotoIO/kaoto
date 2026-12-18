@@ -2,9 +2,15 @@ import './ExportDocument.scss';
 
 import { Download } from '@carbon/icons-react';
 import { Button } from '@patternfly/react-core';
-import { FunctionComponent, useState } from 'react';
+import { FunctionComponent, lazy, Suspense, useState } from 'react';
 
-import { ExportDocumentPreviewModal } from './ExportDocumentPreviewModal';
+import { Loading } from '../../../Loading';
+
+// The preview brings in the Markdown and zip libraries: load them once it is opened, not when the editor starts
+const ExportDocumentPreviewModal = lazy(async () => {
+  const { ExportDocumentPreviewModal: component } = await import('./ExportDocumentPreviewModal');
+  return { default: component };
+});
 
 export const ExportDocument: FunctionComponent = () => {
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -23,11 +29,17 @@ export const ExportDocument: FunctionComponent = () => {
         data-testid="documentationPreviewButton"
       />
       {isModalOpen && (
-        <ExportDocumentPreviewModal
-          onClose={() => {
-            setIsModalOpen(false);
-          }}
-        />
+        <Suspense
+          fallback={
+            <Loading withOverlay description="Loading markdown preview" data-testid="Loading markdown preview" />
+          }
+        >
+          <ExportDocumentPreviewModal
+            onClose={() => {
+              setIsModalOpen(false);
+            }}
+          />
+        </Suspense>
       )}
     </>
   );

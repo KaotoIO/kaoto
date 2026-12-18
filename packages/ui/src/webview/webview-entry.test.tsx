@@ -28,6 +28,9 @@ const settings: SettingsSnapshot = {
   },
 };
 
+// The router loads the Design page when the editor starts: its first load can take longer than the default 1 s wait
+const PAGE_LOAD = { timeout: 5000 };
+
 /** A host that answers the settings request and sends a route once the editor is ready */
 const connectHost = () => {
   const { host, editor } = createMemoryTransports();
@@ -84,7 +87,7 @@ describe('startKaotoWebview', () => {
 
     startKaotoWebview(() => editor);
 
-    expect(await screen.findByRole('tab', { name: /Design/ })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: /Design/ }, PAGE_LOAD)).toBeInTheDocument();
 
     globalThis.dispatchEvent(new Event('pagehide'));
     hostBridge.dispose();
@@ -94,7 +97,7 @@ describe('startKaotoWebview', () => {
     await serveBundledCatalog();
     const { editor, hostBridge } = connectHost();
     startKaotoWebview(() => editor);
-    await screen.findByRole('tab', { name: /Design/ });
+    await screen.findByRole('tab', { name: /Design/ }, PAGE_LOAD);
     // A hash router stops listening to the history of the window when it is released
     const removeEventListener = vi.spyOn(globalThis, 'removeEventListener');
 
