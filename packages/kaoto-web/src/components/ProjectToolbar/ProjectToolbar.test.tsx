@@ -1,29 +1,50 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { useMemo, useState } from 'react';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IntegrationHeaderContext, ViewMode } from '../../providers/integration-header.provider';
 import { RuntimeProvider } from '../../providers/runtime.provider';
+import { SettingsProvider } from '../../providers/settings.provider';
+import { InMemorySettingsAdapter } from '../../stubs/in-memory-settings-adapter';
+import { stubCatalogFetch } from '../../test/catalog-library';
 import { ProjectToolbar } from './ProjectToolbar';
 
-const renderComponent = () =>
+/** Waits for the settings and the catalogs, so that nothing runs on after the test */
+const waitForToolbar = async () => {
+  await screen.findByTestId('project-toolbar');
+  await waitFor(() => expect(screen.queryByText('Loading catalogs')).not.toBeInTheDocument());
+};
+
+const renderComponent = async () => {
   render(
     <MemoryRouter>
-      <RuntimeProvider catalogUrl="" runtimeCatalogName="" testingCatalogName="">
-        <ProjectToolbar />
-      </RuntimeProvider>
+      <SettingsProvider adapter={new InMemorySettingsAdapter()}>
+        <RuntimeProvider>
+          <ProjectToolbar />
+        </RuntimeProvider>
+      </SettingsProvider>
     </MemoryRouter>,
   );
+  await waitForToolbar();
+};
 
 describe('ProjectToolbar', () => {
+  beforeEach(() => {
+    stubCatalogFetch();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it.each([
     ['project-toolbar', 'renders with the correct data-testid'],
     ['app-menu-dropdown', 'renders the AppMenuDropdown'],
     ['runtime-selector-display', 'renders the SelectedRuntime'],
-  ])('getByTestId("%s") — %s', (testId) => {
-    renderComponent();
+  ])('getByTestId("%s") — %s', async (testId) => {
+    await renderComponent();
     expect(screen.getByTestId(testId)).toBeInTheDocument();
   });
 
@@ -50,25 +71,29 @@ describe('ProjectToolbar', () => {
     };
 
     /** `current` is the name of the open file */
-    const renderWithIntegration = (current = 'my-flow.camel.yaml') =>
+    const renderWithIntegration = async (current = 'my-flow.camel.yaml') => {
       render(
         <MemoryRouter>
-          <RuntimeProvider catalogUrl="" runtimeCatalogName="" testingCatalogName="">
-            <ViewModeProvider current={current}>
-              <ProjectToolbar />
-            </ViewModeProvider>
-          </RuntimeProvider>
+          <SettingsProvider adapter={new InMemorySettingsAdapter()}>
+            <RuntimeProvider>
+              <ViewModeProvider current={current}>
+                <ProjectToolbar />
+              </ViewModeProvider>
+            </RuntimeProvider>
+          </SettingsProvider>
         </MemoryRouter>,
       );
+      await waitForToolbar();
+    };
 
-    it('does not render the view mode switcher without an active integration', () => {
-      renderComponent();
+    it('does not render the view mode switcher without an active integration', async () => {
+      await renderComponent();
       expect(screen.queryByTestId('integration-shell-switcher')).not.toBeInTheDocument();
     });
 
     it('renders the view mode switcher and changes the view mode', async () => {
       const user = userEvent.setup();
-      renderWithIntegration();
+      await renderWithIntegration();
       expect(screen.getByTestId('integration-shell-switcher')).toBeInTheDocument();
       expect(screen.getByTestId('view-mode')).toHaveTextContent('design');
 
@@ -78,8 +103,8 @@ describe('ProjectToolbar', () => {
 
     it.each(['main-flow.camel.yaml', 'legacy-route.camel.xml', 'order-test.citrus.yaml'])(
       'enables the views for the route file %s',
-      (current) => {
-        renderWithIntegration(current);
+      async (current) => {
+        await renderWithIntegration(current);
 
         for (const testId of ['view-mode-design', 'view-mode-code']) {
           expect(screen.getByTestId(testId)).toBeEnabled();
@@ -90,8 +115,8 @@ describe('ProjectToolbar', () => {
 
     it.each(['schema.xsd', 'order-template.json', 'notes.txt', 'pom.xml'])(
       'disables the views for %s and marks Code, as it opens as text',
-      (current) => {
-        renderWithIntegration(current);
+      async (current) => {
+        await renderWithIntegration(current);
 
         for (const testId of ['view-mode-design', 'view-mode-code']) {
           expect(screen.getByTestId(testId)).toBeDisabled();

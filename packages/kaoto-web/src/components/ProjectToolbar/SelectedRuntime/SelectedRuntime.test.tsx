@@ -2,26 +2,27 @@ import { CatalogLibraryEntry } from '@kaoto/camel-catalog/types';
 import { render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { IRuntimeContext, RuntimeContext } from '../../../providers/runtime.provider';
 import { SelectedRuntime } from './SelectedRuntime';
 
-const selectedCatalog: CatalogLibraryEntry = {
-  name: 'Camel Main',
+const mainCatalog: CatalogLibraryEntry = {
+  name: 'Camel Main 4.20.0',
   version: '4.20.0',
-  runtime: 'main',
-  fileName: 'camel-catalog.json',
+  runtime: 'Main',
+  fileName: 'camel-main-4.20.0.json',
 };
 
-const mockContext: IRuntimeContext = {
+const createContext = (overrides: Partial<IRuntimeContext> = {}): IRuntimeContext => ({
   basePath: '',
   catalogLibrary: undefined,
-  selectedCatalog,
-  setSelectedCatalog: vi.fn(),
-};
+  catalogStatus: 'ready',
+  selectedCatalog: mainCatalog,
+  ...overrides,
+});
 
-const renderComponent = (runtimeContext: IRuntimeContext = mockContext) =>
+const renderComponent = (runtimeContext: IRuntimeContext = createContext()) =>
   render(
     <MemoryRouter>
       <RuntimeContext.Provider value={runtimeContext}>
@@ -31,15 +32,34 @@ const renderComponent = (runtimeContext: IRuntimeContext = mockContext) =>
   );
 
 describe('SelectedRuntime', () => {
-  it('renders a placeholder when selectedCatalog is undefined', () => {
-    renderComponent({ ...mockContext, selectedCatalog: undefined });
-    expect(screen.getByTestId('runtime-selector-display')).toBeInTheDocument();
-    expect(screen.getByText('No runtime selected')).toBeInTheDocument();
+  it('shows the selected catalog by its name, which already holds the version', () => {
+    renderComponent();
+
+    expect(screen.getByTestId('runtime-selector-display')).toHaveTextContent('Camel Main 4.20.0');
   });
 
-  it('displays catalog name and version', () => {
+  it('is not an input: the catalog is changed in Settings', () => {
     renderComponent();
-    expect(screen.getByText('Camel Main 4.20.0')).toBeInTheDocument();
+
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('shows a placeholder when no runtime is selected', () => {
+    renderComponent(createContext({ selectedCatalog: undefined }));
+
+    expect(screen.getByTestId('runtime-selector-display')).toHaveTextContent('No runtime selected');
+  });
+
+  it('says so while the catalogs load', () => {
+    renderComponent(createContext({ catalogStatus: 'loading', selectedCatalog: undefined }));
+
+    expect(screen.getByTestId('runtime-selector-display')).toHaveTextContent('Loading catalogs');
+  });
+
+  it('says so when the catalogs could not be loaded', () => {
+    renderComponent(createContext({ catalogStatus: 'error', selectedCatalog: undefined }));
+
+    expect(screen.getByTestId('runtime-selector-display')).toHaveTextContent('Catalogs unavailable');
   });
 
   describe('info button', () => {

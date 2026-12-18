@@ -13,7 +13,7 @@ export const ProjectLayout = () => {
   const { widthVariableElementRef, handleResizerMouseDown } = useExplorerWidth();
 
   return (
-    <RuntimeProvider catalogUrl="" runtimeCatalogName="" testingCatalogName="">
+    <RuntimeProvider>
       <FilesUiStoreProvider storage={indexedDbFilesStorage}>
         <div className="cs--project-layout" data-testid="project-layout" ref={widthVariableElementRef}>
           <ProjectToolbar />

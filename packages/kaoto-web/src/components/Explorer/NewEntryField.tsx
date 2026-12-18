@@ -1,7 +1,7 @@
 import { FunctionComponent, useRef } from 'react';
 
-import { CATALOG_URL } from '../../catalog-url';
 import { useOpenFieldText } from '../../hooks/useOpenFieldText';
+import { CATALOG_URL } from '../../services/catalog/catalog-url';
 import { buildChildPath } from '../../services/files/file-path';
 import { fetchStarterTemplate, resolveStarterTemplate } from '../../services/templates/starter-templates';
 import { useFilesUiStore, useFilesUiStoreApi } from '../../store/files/use-files-ui-store';

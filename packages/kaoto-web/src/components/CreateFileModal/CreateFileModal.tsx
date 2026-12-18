@@ -4,8 +4,8 @@ import { Button, Form, InlineNotification, Stack, TextInput } from '@carbon/reac
 import { FunctionComponent, SyntheticEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { CATALOG_URL } from '../../catalog-url';
 import { fileUrl } from '../../routes/file-url';
+import { CATALOG_URL } from '../../services/catalog/catalog-url';
 import { buildFilePath } from '../../services/files/file-path';
 import { fetchStarterTemplate, resolveStarterTemplate } from '../../services/templates/starter-templates';
 import { FileEntry } from '../../store/files/files-ui-state';
