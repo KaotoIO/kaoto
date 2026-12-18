@@ -14,6 +14,17 @@ const withKaotoForm = <T>(callback: (form: KaotoFormPageObject) => Promise<T>) =
   return cy.document().then({ timeout: Cypress.config('defaultCommandTimeout') * 2 }, runWithDocument);
 };
 
+/**
+ * Scrolls a form control to the middle of the form rather than to its top.
+ *
+ * The configuration form keeps a sticky toolbar at the top of its scrolling area, so a control
+ * scrolled to the top sits underneath it and Cypress refuses to act on it as covered. WebKit is
+ * where this shows; Chromium happens to leave the control just clear of the toolbar. This stays on
+ * the form's own commands rather than going into the Cypress config, because scrolling everything
+ * to the middle moves canvas and menu targets that the specs reach for by position.
+ */
+const scrollToFormCentre = { scrollBehavior: 'center' } as const;
+
 Cypress.Commands.add(
   'interactWithConfigInputObject',
   (inputName: string, value?: string, options?: Partial<Cypress.TypeOptions>) => {
@@ -25,8 +36,11 @@ Cypress.Commands.add(
   'interactWithExpressionInputObject',
   (inputName: string, value?: string, options?: Partial<Cypress.TypeOptions>) => {
     if (value !== undefined && value !== null) {
-      cy.get(`input[name="${inputName}"], textarea[name="${inputName}"]`).clear();
-      cy.get(`input[name="${inputName}"], textarea[name="${inputName}"]`).type(value, options);
+      cy.get(`input[name="${inputName}"], textarea[name="${inputName}"]`).clear(scrollToFormCentre);
+      cy.get(`input[name="${inputName}"], textarea[name="${inputName}"]`).type(value, {
+        ...scrollToFormCentre,
+        ...options,
+      });
     } else {
       /** We need to use {force:true} because the `Switch` component is wrapped by a label component, blocking the click event */
       cy.get(`button[name="${inputName}"]`).click({ force: true });
@@ -160,13 +174,13 @@ Cypress.Commands.add('deselectNodeBean', (inputName: string) => {
 });
 
 Cypress.Commands.add('addProperty', (propertyName: string) => {
-  cy.get(`[data-testid="#.${propertyName}"]`).click();
+  cy.get(`[data-testid="#.${propertyName}"]`).click(scrollToFormCentre);
 });
 
 Cypress.Commands.add('addSingleKVProperty', (propertyName: string, key: string, value: string) => {
-  cy.get(`[data-testid="#.${propertyName}__add"]`).click();
-  cy.get(`input[name="#.${propertyName}.0.key"]`).type(key);
-  cy.get(`input[name="#.${propertyName}.0.value"]`).type(value);
+  cy.get(`[data-testid="#.${propertyName}__add"]`).click(scrollToFormCentre);
+  cy.get(`input[name="#.${propertyName}.0.key"]`).type(key, scrollToFormCentre);
+  cy.get(`input[name="#.${propertyName}.0.value"]`).type(value, scrollToFormCentre);
 });
 
 Cypress.Commands.add('filterFields', (filter: string) => {

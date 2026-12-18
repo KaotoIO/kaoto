@@ -57,6 +57,7 @@
     "eslint-plugin-testing-library": "^7.16.2",
     "msw": "^3.0.0",
     "msw-storybook-addon": "^3.0.0",
+    "playwright-webkit": "1.61.0",
     "prettier": "^3.0.0",
     "react": "^19.2.1",
     "react-dom": "^19.2.1",

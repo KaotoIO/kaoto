@@ -1,5 +1,18 @@
 import 'cypress-file-upload';
 
+/**
+ * Monaco chooses its keybindings from the page's user agent, and Playwright's WebKit reports a Mac
+ * one even on Linux, so the editor expects the Mac chords there. These helpers ask the page which
+ * set it is on rather than assuming the one the runner's own platform would use.
+ */
+const isEditorOnMacKeybindings = (win: Window) => /Macintosh|Mac OS X/.test(win.navigator.userAgent);
+
+/** `Cmd` where Monaco is on Mac keybindings, `Ctrl` everywhere else. */
+const withEditorModifier = (callback: (modifier: '{meta}' | '{ctrl}') => void) =>
+  cy.window().then((win) => {
+    callback(isEditorOnMacKeybindings(win) ? '{meta}' : '{ctrl}');
+  });
+
 Cypress.Commands.add('waitForEditorToLoad', () => {
   cy.get('.pf-v6-c-code-editor__code').should('be.visible');
   cy.get('.pf-v6-c-code-editor .monaco-editor').should('be.visible');
@@ -80,9 +93,11 @@ Cypress.Commands.add('editorDeleteLine', (line: number, repeatCount = 1) => {
   cy.get('input[aria-describedby="quickInput_message"]').type(`${line + 1}` + '{enter}', { delay: 10 });
 
   // Delete the line as many times as specified
-  for (let i = 0; i < repeatCount; i++) {
-    cy.get(editorTextarea).type('{ctrl}{shift}{k}', { force: true, delay: 10 });
-  }
+  withEditorModifier((modifier) => {
+    for (let i = 0; i < repeatCount; i++) {
+      cy.get(editorTextarea).type(`${modifier}{shift}{k}`, { force: true, delay: 10 });
+    }
+  });
 });
 
 Cypress.Commands.add('getMonacoValue', () => {
@@ -138,7 +153,11 @@ Cypress.Commands.add('checkMultiLineContent', (textContent: string[]) => {
 Cypress.Commands.add('editorScrollToTop', () => {
   cy.waitForEditorToLoad();
   cy.get('.pf-v6-c-code-editor .monaco-editor').click();
-  cy.focused().type('{ctrl}{home}', { force: true, release: false });
+  // Monaco binds "go to the top of the file" to Cmd+Up on Mac keybindings, not to Ctrl+Home.
+  cy.window().then((win) => {
+    const goToTop = isEditorOnMacKeybindings(win) ? '{meta}{upArrow}' : '{ctrl}{home}';
+    cy.focused().type(goToTop, { force: true, release: false });
+  });
 });
 
 Cypress.Commands.add('editorScrollToMiddle', () => {

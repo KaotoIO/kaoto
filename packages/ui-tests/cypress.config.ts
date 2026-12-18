@@ -5,6 +5,7 @@ import vitePreprocessor from 'cypress-vite';
 export default defineConfig({
   projectId: 'ui-test',
   video: true,
+  experimentalWebKitSupport: true,
 
   e2e: {
     setupNodeEvents(on, config) {

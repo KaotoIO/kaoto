@@ -46,7 +46,12 @@ describe('Route Auto Startup switch', () => {
 
     cy.get(autoStartupSwitch).find('input[role="switch"]').as('input');
     cy.get('@input').should('have.attr', 'aria-label', 'Auto Startup').and('be.checked');
-    cy.get('@input').click();
+    // Click the switch itself rather than the input or the toggle inside it. The two share a grid
+    // cell, so that nothing inside the foreignObject is positioned, and the engines disagree about
+    // which of them is on top: WebKit hit tests the toggle and refuses to click the input as
+    // covered, Chromium hit tests the input and refuses the toggle. Both are children of the
+    // switch's label, so clicking the switch is accepted either way — and it is what a user does.
+    cy.get(autoStartupSwitch).click();
     cy.get('@input').should('not.be.checked');
 
     cy.openSourceCode();

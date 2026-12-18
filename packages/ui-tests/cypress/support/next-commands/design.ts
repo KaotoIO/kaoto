@@ -230,7 +230,8 @@ Cypress.Commands.add('checkLightMode', () => {
  * Drags from one element to another with mouse events dispatched at the elements themselves.
  *
  * `cypress-real-events` synthesises trusted pointer events through the Chrome debugger protocol,
- * which Firefox has no equivalent of:
+ * which only Chromium speaks — Firefox and WebKit both fail the call outright with
+ * `No automation handler registered for: 'remote:debugger:protocol'`:
  * https://github.com/dmtrKovalenko/cypress-real-events?tab=readme-ov-file#requirements
  * The canvas drag is d3-drag, which filters a gesture on `event.button` and never looks at
  * `isTrusted`, so ordinary `MouseEvent`s drive it just as well. They do have to carry `view`: when a
@@ -286,7 +287,7 @@ Cypress.Commands.add('DnDOnNode', (sourceNodeName: string, targetNodeName: strin
   const sourceSelector = `[data-testid="${sourceNodeName}"]`;
   const targetSelector = `[data-testid="${targetNodeName}"]`;
 
-  if (Cypress.browser.name === 'firefox') {
+  if (Cypress.browser.family !== 'chromium') {
     dragWithDispatchedMouseEvents(sourceSelector, targetSelector);
     return;
   }
@@ -304,7 +305,7 @@ Cypress.Commands.add('DnDOnEdge', (sourceNodeName: string, targetEdgeName: strin
   const sourceSelector = `[data-testid="${sourceNodeName}"]`;
   const targetSelector = `[data-id="${targetEdgeName}"]`;
 
-  if (Cypress.browser.name === 'firefox') {
+  if (Cypress.browser.family !== 'chromium') {
     dragWithDispatchedMouseEvents(sourceSelector, targetSelector);
     return;
   }

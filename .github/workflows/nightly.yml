@@ -18,6 +18,8 @@ jobs:
     uses: ./.github/workflows/e2e-tests.yml
     with:
       full-matrix: true
+      # Experimental, and kept apart from full-matrix so it can never gate the other lanes.
+      include-webkit: true
       include-weekly-tests: true
     secrets: inherit
 

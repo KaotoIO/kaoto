@@ -66,6 +66,11 @@
       "commitMessageExtra": ""
     },
     {
+      "description": "Cypress drives WebKit through the exact playwright-webkit version it pins in its own devDependencies, and no other: with a different one the browser never reaches Cypress's proxy and every spec fails with \"The browser never connected\", which points nowhere near the cause. Renovate cannot read that pin, so playwright-webkit is bumped by hand together with Cypress, from the playwright-webkit entry in the cypress package.json of the matching release",
+      "matchPackageNames": ["playwright-webkit"],
+      "enabled": false
+    },
+    {
       "description": "Stylelint configs and plugins depend on the stylelint major through peer dependencies, so they have to move together, majors and minors in one PR",
       "groupName": "stylelint",
       "matchPackageNames": [
