@@ -48,20 +48,6 @@ class KompanionModelSerializationTest {
     }
 
     @Test
-    void cmdAckRoundTrips() throws Exception {
-        var ack = new KompanionEvent.CmdAck("exec-1", "corr-1", true, "done");
-        String json = mapper.writeValueAsString(ack);
-        assertTrue(json.contains("\"type\":\"camel.cmd.ack\""));
-        var back = mapper.readValue(json, KompanionEvent.class);
-        assertInstanceOf(KompanionEvent.CmdAck.class, back);
-        var backTyped = (KompanionEvent.CmdAck) back;
-        assertEquals("exec-1", backTyped.executionId());
-        assertEquals("corr-1", backTyped.correlationId());
-        assertTrue(backTyped.success());
-        assertEquals("done", backTyped.detail());
-    }
-
-    @Test
     void telemetrySnapshotRoundTrips() throws Exception {
         var stats = new KompanionEvent.RouteStats("hello-route", "RUNNING", 5L, 0L, 120L, 3000L);
         var snapshot = new KompanionEvent.TelemetrySnapshot("exec-1", List.of(stats));

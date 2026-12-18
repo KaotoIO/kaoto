@@ -89,7 +89,6 @@ public final class ConnectorProtocolCodec {
         return new KompanionEvent.WorkerReady(
                 executionId,
                 hello.path("camelVersion").asText(null),
-                null,
                 "file".equals(hello.path("transport").asText())
                         ? "camel-cli-connector/file"
                         : "camel-cli-connector/v" + hello.path("v").asInt());

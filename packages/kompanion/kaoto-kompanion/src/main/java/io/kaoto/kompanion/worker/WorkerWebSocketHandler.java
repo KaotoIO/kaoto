@@ -74,45 +74,16 @@ public class WorkerWebSocketHandler {
             if (protocol == null) {
                 protocol = WorkerProtocol.detect(node);
                 if (protocol == null) {
-                    // not enough to tell the protocol: pass the frame through like a bridge frame and keep detecting
-                    LOG.debugf("Unrecognized worker frame before protocol detection for execution=%s", executionId);
-                    onBridgeFrame(executionId, frame);
+                    // the connector starts with hello: anything before it is not a frame the Kompanion understands
+                    LOG.debugf("Ignoring a worker frame before the hello for execution=%s", executionId);
                     return;
                 }
                 registry.protocolDetected(executionId, connectionId, protocol);
                 LOG.infof("Worker protocol for execution=%s: %s", executionId, protocol);
             }
-            if (protocol == WorkerProtocol.CONNECTOR) {
-                connectorFrames.onFrame(executionId, node);
-            } else {
-                onBridgeFrame(executionId, frame);
-            }
+            connectorFrames.onFrame(executionId, node);
         } catch (Exception e) {
             LOG.warnf("Failed to deserialize worker frame: %s", e.getMessage());
-        }
-    }
-
-    private void onBridgeFrame(String executionId, String frame) throws Exception {
-        var msg = mapper.readValue(frame, WorkerMessage.class);
-        LOG.debugf("Received worker frame type=%s executionId=%s", msg.type(), msg.executionId());
-        if ("camel.cmd.ack".equals(msg.type())) {
-            if (!executionId.equals(msg.executionId())) {
-                LOG.warnf(
-                        "Worker frame executionId mismatch: connection=%s frame=%s — ignored",
-                        executionId, msg.executionId());
-            } else {
-                registry.receiveAck(executionId, msg.correlationId(), msg.success(), msg.detail());
-            }
-        }
-        // Publish every frame to the SSE event bus (transparent pass-through)
-        if ("camel.worker.ready".equals(msg.type())) {
-            eventBus.publishReady(executionId, frame);
-        } else if ("camel.telemetry.snapshot".equals(msg.type())) {
-            eventBus.publishState(executionId, "telemetry", frame);
-        } else if ("camel.cmd.ack".equals(msg.type())) {
-            eventBus.publish(executionId, ExecutionEventBus.Tag.of("result"), frame);
-        } else {
-            eventBus.publish(executionId, frame);
         }
     }
 

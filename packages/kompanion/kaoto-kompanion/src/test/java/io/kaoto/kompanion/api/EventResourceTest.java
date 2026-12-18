@@ -43,7 +43,7 @@ class EventResourceTest {
         // Give the stream a moment to connect
         Thread.sleep(200);
 
-        String frame = "{\"type\":\"camel.route.started\",\"executionId\":\"" + executionId + "\",\"routeId\":\"r1\"}";
+        String frame = "{\"type\":\"camel.connector.hello\",\"executionId\":\"" + executionId + "\"}";
         eventBus.publish(executionId, frame);
 
         // Close the stream by completing the bus — this causes the SSE stream to complete
