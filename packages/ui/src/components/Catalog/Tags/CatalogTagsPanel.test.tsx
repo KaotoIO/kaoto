@@ -42,4 +42,24 @@ describe('CatalogTagsPanel', () => {
 
     expect(preventDefaultSpy).toHaveBeenCalled();
   });
+
+  it('should expose each tag as a focusable button for keyboard users', () => {
+    render(<CatalogTagsPanel tags={['http']} onTagClick={vi.fn()} />);
+
+    const button = screen.getByRole('button', { name: 'http' });
+    button.focus();
+
+    expect(button).toHaveFocus();
+  });
+
+  it('should collapse the tags past the third one, as before', () => {
+    render(<CatalogTagsPanel tags={['a', 'b', 'c', 'd', 'e']} onTagClick={vi.fn()} />);
+
+    expect(screen.getByTestId('tag-c')).toBeInTheDocument();
+    expect(screen.queryByTestId('tag-d')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('catalog-tag-group-overflow'));
+
+    expect(screen.getByTestId('tag-e')).toBeInTheDocument();
+  });
 });

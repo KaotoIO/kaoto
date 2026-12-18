@@ -216,7 +216,7 @@ Cypress.Commands.add('checkCatalogVersion', (version: string) => {
   cy.get('.pf-v6-c-card__title-text')
     .eq(0)
     .within(() => {
-      cy.get('.pf-v6-c-label__text').should('contain', version);
+      cy.get('[data-testid="catalog-tag-version"]').should('contain', version);
     });
 });
 
