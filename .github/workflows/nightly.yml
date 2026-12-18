@@ -27,3 +27,7 @@ jobs:
     with:
       run-full-ui-tests: true
       full-matrix: true
+
+  kompanion-catalog-matrix:
+    name: Kompanion against the Camel catalog
+    uses: ./.github/workflows/kompanion-catalog-matrix.yml
