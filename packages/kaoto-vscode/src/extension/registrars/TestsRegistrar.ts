@@ -69,7 +69,9 @@ export class TestsRegistrar implements IRegistrar {
 		const clearResultsCommand = vscode.commands.registerCommand(COMMAND_TESTS_CLEAR_RESULTS, () => this.testsProvider.clearAllResults());
 		this.context.subscriptions.push(testsTreeView, dispose, refreshCommand, clearResultsCommand, refreshOnVisibilityChange);
 
-		const getReportCommand = vscode.commands.registerCommand(COMMAND_TESTS_GET_REPORT, (name: string) => this.testsProvider.getTestReport(name));
+		const getReportCommand = vscode.commands.registerCommand(COMMAND_TESTS_GET_REPORT, (filePath: string) =>
+			this.testsProvider.getTestReportByFilePath(filePath),
+		);
 		this.context.subscriptions.push(getReportCommand);
 
 		registerViewItemContextMenu(this.context, this.telemetryService, this.testsProvider);

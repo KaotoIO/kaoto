@@ -21,6 +21,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { createEventBus, createPostMessageBridge, type ContentSnapshot, type SetContentRequest } from '@kaoto/kaoto/host-bridge';
+import { COMMAND_TESTS_GET_REPORT } from '../../constants';
 import { KaotoEditorProvider, type KaotoEditorProviderTimeouts } from '../../extension/KaotoEditorProvider';
 import { TestReportEvents } from '../../services/TestReportEvents';
 import { getExtensionUri } from '../utils/TestSetup';
@@ -911,8 +912,27 @@ suite('Native Kaoto text document provider', () => {
 
 	test('resolves editor:testReport:get via the already-registered command', async () => {
 		await open();
-		const response = await fixture.bus.request('editor:testReport:get', { name: 'nonexistent' });
+		const response = await fixture.bus.request('editor:testReport:get', null);
 		equal(response.report, null);
+	});
+
+	test('answers editor:testReport:get with the report of the file each editor shows', async () => {
+		const first = await openTestFileOnDisk('a-test.yaml');
+		const second = await openTestFileOnDisk('b-test.yaml');
+		const reportOf = (filePath: string) => ({ name: 'same-name', result: { name: 'same-name', result: filePath }, actions: [] });
+		const executeCommand = vscode.commands.executeCommand;
+		Object.defineProperty(vscode.commands, 'executeCommand', {
+			configurable: true,
+			writable: true,
+			value: async (command: string, ...args: unknown[]) =>
+				command === COMMAND_TESTS_GET_REPORT ? reportOf(args[0] as string) : executeCommand(command, ...args),
+		});
+		subscriptions.push({
+			dispose: () => Object.defineProperty(vscode.commands, 'executeCommand', { configurable: true, writable: true, value: executeCommand }),
+		});
+
+		deepStrictEqual((await first.editor.bus.request('editor:testReport:get', null)).report, reportOf(first.filePath));
+		deepStrictEqual((await second.editor.bus.request('editor:testReport:get', null)).report, reportOf(second.filePath));
 	});
 });
 

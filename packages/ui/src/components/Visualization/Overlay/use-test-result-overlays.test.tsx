@@ -116,7 +116,7 @@ function buildModel(entity: CitrusTestVisualEntity) {
 }
 
 function setup(options?: {
-  getTestReport?: (name: string) => Promise<TestReportEntry | undefined>;
+  getTestReport?: () => Promise<TestReportEntry | undefined>;
   bus?: ReturnType<typeof createMockBus>;
   entity?: CitrusTestVisualEntity;
 }) {
@@ -126,8 +126,8 @@ function setup(options?: {
   const bus = options?.bus ?? createMockBus();
   const getTestReport = options?.getTestReport ?? vi.fn().mockResolvedValue(undefined);
 
-  vi.mocked(bus.request).mockImplementation((async (_request: string, payload: { name: string }) => {
-    const report = await getTestReport(payload.name);
+  vi.mocked(bus.request).mockImplementation((async () => {
+    const report = await getTestReport();
     return { report: report ?? null };
   }) as unknown as IEventBus['request']);
 
@@ -167,7 +167,7 @@ describe('useTestResultOverlays', () => {
     renderHook(() => useTestResultOverlays(model, entities), { wrapper });
 
     await waitFor(() => {
-      expect(bus.request).toHaveBeenCalledWith('editor:testReport:get', { name: 'my-test' });
+      expect(bus.request).toHaveBeenCalledWith('editor:testReport:get', null);
     });
   });
 
@@ -178,7 +178,7 @@ describe('useTestResultOverlays', () => {
     const { result } = renderHook(() => useTestResultOverlays(model, entities), { wrapper });
 
     await waitFor(() => {
-      expect(getTestReport).toHaveBeenCalledWith('my-test');
+      expect(getTestReport).toHaveBeenCalledTimes(1);
     });
 
     expect(result.current).toBeDefined();

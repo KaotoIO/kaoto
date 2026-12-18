@@ -593,8 +593,8 @@ export class KaotoEditorProvider implements vscode.CustomTextEditorProvider, vsc
 			suggestions: await services.getSuggestions(topic, word, context as SuggestionRequestContext),
 		}));
 		on('editor:maven:getRuntimeInfo', async () => ({ runtimeInfo: (await services.getRuntimeInfoFromMavenContext()) ?? null }));
-		on('editor:testReport:get', async ({ name }) => {
-			const report = await vscode.commands.executeCommand(COMMAND_TESTS_GET_REPORT, name);
+		on('editor:testReport:get', async () => {
+			const report = await vscode.commands.executeCommand(COMMAND_TESTS_GET_REPORT, state.document.uri.fsPath);
 			return { report: report ?? null } as { report: JsonValue | null };
 		});
 	}

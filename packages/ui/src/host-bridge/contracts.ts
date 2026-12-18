@@ -125,7 +125,7 @@ export type KaotoRequests = {
   'editor:file:pick': { include: string; exclude?: string; options?: FilePickerOptions };
   'editor:suggestions:get': { topic: string; word: string; context: JsonObject };
   'editor:maven:getRuntimeInfo': null;
-  'editor:testReport:get': { name: string };
+  'editor:testReport:get': null;
 };
 
 export type KaotoResponses = {
@@ -352,7 +352,7 @@ export const requestCatalog: {
     2000,
   ),
   'editor:maven:getRuntimeInfo': request('editor', nil, object({ runtimeInfo: nullable(runtimeInfo) }), 60000),
-  'editor:testReport:get': request('editor', object({ name: string }), object({ report: nullable(jsonObject) })),
+  'editor:testReport:get': request('editor', nil, object({ report: nullable(jsonObject) })),
 };
 
 interface EventDefinition<Payload> {

@@ -40,10 +40,6 @@ suite('TestsProvider — report methods', function () {
 		provider.dispose();
 	});
 
-	test('getTestReport returns undefined when no reports are stored', function () {
-		assert.isUndefined(provider.getTestReport('non-existent'));
-	});
-
 	test('getTestReportByFilePath returns undefined when no reports are stored', function () {
 		assert.isUndefined(provider.getTestReportByFilePath('/tmp/test.citrus.yaml'));
 	});
@@ -293,7 +289,7 @@ suite('TestsProvider — readTestResult', function () {
 		assert.isUndefined(provider.getTestReportByFilePath(filePath));
 	});
 
-	test('stores report entry accessible via getTestReport and getTestReportByFilePath', async function () {
+	test('stores report entry accessible via getTestReportByFilePath', async function () {
 		const report = {
 			name: 'my-test',
 			result: { name: 'my-test', result: 'SUCCESS', success: true },
@@ -311,34 +307,35 @@ suite('TestsProvider — readTestResult', function () {
 
 		await provider.readTestResult('/tmp/tests/my-test.citrus.yaml');
 
-		const byName = provider.getTestReport('my-test');
-		assert.isDefined(byName);
-		assert.strictEqual(byName?.name, 'my-test');
-		assert.strictEqual(byName?.result.result, 'SUCCESS');
-
 		const byPath = provider.getTestReportByFilePath('/tmp/tests/my-test.citrus.yaml');
 		assert.isDefined(byPath);
 		assert.strictEqual(byPath?.name, 'my-test');
+		assert.strictEqual(byPath?.result.result, 'SUCCESS');
 	});
 
-	test('getTestReport returns undefined for non-matching name', async function () {
-		const report = {
-			name: 'alpha-test',
-			result: { name: 'alpha-test', result: 'SUCCESS', success: true },
-			actions: [],
-		};
+	test('keeps the reports of two test files with the same test name apart', async function () {
+		const reportsByFolder: Record<string, string> = { '/tmp/folder-a': 'SUCCESS', '/tmp/folder-b': 'FAILURE' };
 		stub(
 			vscode.workspace,
 			'fs',
 			{
 				...vscode.workspace.fs,
-				readFile: async () => new TextEncoder().encode(JSON.stringify(report)),
+				readFile: async (uri: vscode.Uri) => {
+					const folder = Object.keys(reportsByFolder).find((candidate) => uri.fsPath.startsWith(vscode.Uri.file(candidate).fsPath)) ?? '';
+					const result = reportsByFolder[folder];
+					return new TextEncoder().encode(
+						JSON.stringify({ name: 'my-test', result: { name: 'my-test', result, success: result === 'SUCCESS' }, actions: [] }),
+					);
+				},
 			},
 			restoreFns,
 		);
 
-		await provider.readTestResult('/tmp/tests/alpha-test.citrus.yaml');
-		assert.isUndefined(provider.getTestReport('beta-test'));
+		await provider.readTestResult('/tmp/folder-a/my-test.citrus.yaml');
+		await provider.readTestResult('/tmp/folder-b/my-test.citrus.yaml');
+
+		assert.strictEqual(provider.getTestReportByFilePath('/tmp/folder-a/my-test.citrus.yaml')?.result.result, 'SUCCESS');
+		assert.strictEqual(provider.getTestReportByFilePath('/tmp/folder-b/my-test.citrus.yaml')?.result.result, 'FAILURE');
 	});
 });
 
