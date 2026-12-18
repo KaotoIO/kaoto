@@ -489,7 +489,9 @@ describe('IntegrationShell', () => {
       await waitFor(() => {
         expect(screen.getByTestId('route-visualization')).toHaveAttribute('data-code', '- route: {}\n');
       });
-      expect(await indexedDbFilesStorage.readFile('resources/schema.camel.yaml')).toBe('- route: {}\n');
+      // A file without line breaks is saved with those of the platform: compare the content, not the line breaks
+      const stored = await indexedDbFilesStorage.readFile('resources/schema.camel.yaml');
+      expect(stored?.replace(/\r\n/g, '\n')).toBe('- route: {}\n');
     });
 
     it('shows an error when the code cannot be stored and hides it on close', async () => {
