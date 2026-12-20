@@ -1,6 +1,6 @@
 import { IField, PrimitiveDocument } from '../../models/datamapper/document';
 import { IFunctionDefinition } from '../../models/datamapper/mapping';
-import { PathExpression, PathSegment, XPathOutputKind } from '../../models/datamapper/xpath';
+import { PathExpression, PathSegment, Predicate, XPathOutputKind } from '../../models/datamapper/xpath';
 import { XPathFunctionCatalogService } from './catalog/xpath-function-catalog.service';
 import { PathExpressionService } from './path-expression.service';
 import { StepExprNode } from './syntaxtree/xpath-syntaxtree-model';
@@ -201,6 +201,25 @@ export class XPathService {
    */
   static toXPathString(pathExpression: PathExpression): string {
     return PathExpressionService.toXPathString(pathExpression);
+  }
+
+  /**
+   * Renders a single path segment as an XPath string using the prefix registered for `namespaceURI`.
+   * Delegates to {@link PathExpressionService.toSegmentString}.
+   * @param namespaceMap Namespace prefix to URI mapping
+   * @param name Local name of the segment
+   * @param namespaceURI Namespace URI of the segment
+   * @param isAttribute Whether the segment is an attribute
+   * @param predicates Predicates attached to the segment
+   */
+  static toSegmentString(
+    namespaceMap: Record<string, string>,
+    name: string,
+    namespaceURI: string,
+    isAttribute: boolean,
+    predicates: Predicate[] = [],
+  ): string {
+    return PathExpressionService.toSegmentString(namespaceMap, name, namespaceURI, isAttribute, predicates);
   }
 
   /**

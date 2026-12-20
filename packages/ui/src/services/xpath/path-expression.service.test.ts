@@ -396,6 +396,42 @@ describe('PathExpressionService', () => {
     });
   });
 
+  describe('toSegmentString()', () => {
+    it.each([
+      {
+        description: 'plain element',
+        namespaceMap: {},
+        name: 'Order',
+        namespaceURI: '',
+        isAttribute: false,
+        predicates: [],
+        expected: 'Order',
+      },
+      {
+        description: 'prefixed element',
+        namespaceMap: { ns0: 'urn:example' },
+        name: 'Item',
+        namespaceURI: 'urn:example',
+        isAttribute: false,
+        predicates: [],
+        expected: 'ns0:Item',
+      },
+      {
+        description: 'prefixed attribute',
+        namespaceMap: { ns0: 'urn:example' },
+        name: 'id',
+        namespaceURI: 'urn:example',
+        isAttribute: true,
+        predicates: [],
+        expected: '@ns0:id',
+      },
+    ])('should format $description', ({ namespaceMap, name, namespaceURI, isAttribute, predicates, expected }) => {
+      expect(PathExpressionService.toSegmentString(namespaceMap, name, namespaceURI, isAttribute, predicates)).toBe(
+        expected,
+      );
+    });
+  });
+
   describe('addSource()', () => {
     it.each([
       { description: 'to empty expression', expression: '', field: 'Field', expected: '/Field' },

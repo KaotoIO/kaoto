@@ -1,7 +1,6 @@
-import { PathExpression, PathSegment } from '../models/datamapper';
 import { IDocument, IField } from '../models/datamapper/document';
 import { DocumentUtilService } from './document/document-util.service';
-import { ensureNamespaceRegistered, getPrefixForNamespaceURI } from './namespace-util';
+import { ensureNamespaceRegistered } from './namespace-util';
 import { XPathService } from './xpath/xpath.service';
 
 export type SchemaPathSegment =
@@ -154,11 +153,13 @@ export class SchemaPathService {
 
   private static buildElementSegment(field: IField, namespaceMap: Record<string, string>): string {
     ensureNamespaceRegistered(field.namespaceURI, namespaceMap, field.namespacePrefix ?? undefined);
-    const nsPrefix = getPrefixForNamespaceURI(field.namespaceURI, namespaceMap);
-    const segment = new PathSegment(field.name, field.isAttribute, nsPrefix, field.predicates);
-    const pathExpr = new PathExpression(undefined, true);
-    pathExpr.pathSegments = [segment];
-    return XPathService.toXPathString(pathExpr);
+    return XPathService.toSegmentString(
+      namespaceMap,
+      field.name,
+      field.namespaceURI,
+      field.isAttribute,
+      field.predicates,
+    );
   }
 
   /**
@@ -179,13 +180,15 @@ export class SchemaPathService {
     for (let i = 0; i <= lastIndex; i++) {
       const f = fieldStack[i];
       if (i === lastIndex) {
-        const origName = field.originalField.name;
-        const origNsURI = field.originalField.namespaceURI;
-        const nsPrefix = getPrefixForNamespaceURI(origNsURI, namespaceMap);
-        const segment = new PathSegment(origName, f.isAttribute, nsPrefix, f.predicates);
-        const pathExpr = new PathExpression(undefined, true);
-        pathExpr.pathSegments = [segment];
-        segments.push(XPathService.toXPathString(pathExpr));
+        segments.push(
+          XPathService.toSegmentString(
+            namespaceMap,
+            field.originalField.name,
+            field.originalField.namespaceURI,
+            f.isAttribute,
+            f.predicates,
+          ),
+        );
       } else if (f.wrapperKind) {
         segments.push(
           `{${f.wrapperKind}:${SchemaPathService.getSiblingIndex(f, (sibling) => sibling.wrapperKind === f.wrapperKind)}}`,

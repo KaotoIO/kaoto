@@ -36,10 +36,8 @@ export class PathExpressionService {
         return true;
       }
 
-      return path1Segment.predicates.find((path1Predicate, predicateIndex) => {
+      return path1Segment.predicates.some((path1Predicate, predicateIndex) => {
         const path2Predicate = path2Segment.predicates[predicateIndex];
-        if (!path2Predicate) return false;
-
         return !PathExpressionService.matchPredicate(path1Predicate, path2Predicate);
       });
     });
@@ -116,24 +114,19 @@ export class PathExpressionService {
     answer.documentReferenceName = doc.getReferenceId(namespaceMap) || undefined;
 
     const parentAbsPath = contextPath && PathExpressionService.toAbsolutePath(contextPath);
-    const fieldStack = DocumentUtilService.getFieldStack(source, true)
+    const fieldSegments = DocumentUtilService.getFieldStack(source, true)
       .reverse()
-      .filter((f) => !f.wrapperKind);
+      .filter((f) => !f.wrapperKind)
+      .map((field) => PathExpressionService.extractSegmentFromField(namespaceMap, field));
 
     if (!parentAbsPath) {
-      return fieldStack.reduce((acc, field) => {
-        const segment = PathExpressionService.extractSegmentFromField(namespaceMap, field);
-        acc.pathSegments.push(segment);
-        return acc;
-      }, answer);
+      answer.pathSegments = fieldSegments;
+      return answer;
     }
 
     const sourceAbsPath = new PathExpression();
     sourceAbsPath.documentReferenceName = answer.documentReferenceName;
-    for (const field of fieldStack) {
-      const segment = PathExpressionService.extractSegmentFromField(namespaceMap, field);
-      sourceAbsPath.pathSegments.push(segment);
-    }
+    sourceAbsPath.pathSegments = fieldSegments;
 
     if (parentAbsPath.documentReferenceName !== sourceAbsPath.documentReferenceName) {
       answer.isRelative = false;
@@ -196,6 +189,30 @@ export class PathExpressionService {
       const separator = addSeparator ? '/' : '';
       return `${acc}${separator}${segmentString}`;
     }, prefix);
+  }
+
+  /**
+   * Renders a single path segment as an XPath string using the prefix registered for `namespaceURI`.
+   * @param namespaceMap Namespace prefix to URI mapping
+   * @param name Local name of the segment
+   * @param namespaceURI Namespace URI of the segment
+   * @param isAttribute Whether the segment is an attribute
+   * @param predicates Predicates attached to the segment
+   */
+  static toSegmentString(
+    namespaceMap: Record<string, string>,
+    name: string,
+    namespaceURI: string,
+    isAttribute: boolean,
+    predicates: Predicate[] = [],
+  ): string {
+    const segment = new PathSegment(
+      name,
+      isAttribute,
+      getPrefixForNamespaceURI(namespaceURI, namespaceMap),
+      predicates,
+    );
+    return PathExpressionService.segmentToXPathString(segment);
   }
 
   private static segmentToXPathString(segment: PathSegment): string {
