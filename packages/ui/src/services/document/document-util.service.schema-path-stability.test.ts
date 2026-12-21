@@ -375,6 +375,15 @@ describe('DocumentUtilService — schema path stability for persisted overrides'
       ]);
     });
 
+    it('reports a substitution whose abstract element the schema no longer has', () => {
+      const { result, wrappers } = reopen(ANIMAL_REF, [{ ...CAT_SUBSTITUTION, schemaPath: '/ns0:Root/{abstract:3}' }]);
+
+      expect(wrappers[0].selectedMemberQName).toBeUndefined();
+      expect(failuresOf(result)).toEqual([
+        { kind: 'substitution', schemaPath: '/ns0:Root/{abstract:3}', reason: 'unresolved' },
+      ]);
+    });
+
     it('reports a substitution whose path uses a namespace prefix the document does not register', () => {
       const { result, wrappers } = reopen(ANIMAL_REF, [{ ...CAT_SUBSTITUTION, schemaPath: '/zzz:Root/{abstract:0}' }]);
 

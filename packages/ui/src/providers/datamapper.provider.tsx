@@ -13,6 +13,8 @@
     See the License for the specific language governing permissions and
     limitations under the License.
 */
+import './datamapper.provider.scss';
+
 import { Alert, AlertActionCloseButton, AlertGroup, AlertVariant } from '@patternfly/react-core';
 import { cloneDeep } from 'lodash';
 import {
@@ -464,19 +466,24 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
     [sourceParameterMap, refreshSourceParameters, mappingTree, refreshMappingTree, onRenameParameter],
   );
 
-  const removeStaleMappings = useCallback(
-    (documentType: DocumentType, documentId: string, newDocument: IDocument, documentReferenceId: string) => {
-      let isFromPrimitive: boolean;
+  /** The document currently shown for a type: one of the bodies, or the parameter of that id. */
+  const getDocument = useCallback(
+    (documentType: DocumentType, documentId: string): IDocument | undefined => {
       switch (documentType) {
         case DocumentType.SOURCE_BODY:
-          isFromPrimitive = sourceBodyDocument instanceof PrimitiveDocument;
-          break;
+          return sourceBodyDocument;
         case DocumentType.TARGET_BODY:
-          isFromPrimitive = targetBodyDocument instanceof PrimitiveDocument;
-          break;
+          return targetBodyDocument;
         case DocumentType.PARAM:
-          isFromPrimitive = sourceParameterMap!.get(documentId) instanceof PrimitiveDocument;
+          return sourceParameterMap.get(documentId);
       }
+    },
+    [sourceBodyDocument, sourceParameterMap, targetBodyDocument],
+  );
+
+  const removeStaleMappings = useCallback(
+    (documentType: DocumentType, documentId: string, newDocument: IDocument, documentReferenceId: string) => {
+      const isFromPrimitive = getDocument(documentType, documentId) instanceof PrimitiveDocument;
       const isToPrimitive = newDocument instanceof PrimitiveDocument;
       const cleaned =
         isFromPrimitive || isToPrimitive
@@ -484,7 +491,7 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
           : MappingService.removeStaleMappingsForDocument(mappingTree, newDocument);
       applyMappingTree(cleaned);
     },
-    [applyMappingTree, mappingTree, sourceBodyDocument, sourceParameterMap, targetBodyDocument],
+    [applyMappingTree, getDocument, mappingTree],
   );
 
   const updateDocument = useCallback(
@@ -556,26 +563,24 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
 
   const discardUnrestoredOverrides = useCallback(
     (report: IOverrideRestorationReport) => {
-      let document: IDocument | undefined;
-      switch (report.documentType) {
-        case DocumentType.SOURCE_BODY:
-          document = sourceBodyDocument;
-          break;
-        case DocumentType.TARGET_BODY:
-          document = targetBodyDocument;
-          break;
-        case DocumentType.PARAM:
-          document = sourceParameterMap.get(report.documentId);
-      }
+      const { documentType, documentId } = report;
+      const document = getDocument(documentType, documentId);
       if (!document) {
         closeOverrideRestoration(report);
         return;
       }
       DocumentUtilService.discardUnrestoredOverrides(document, report.failures);
-      // Persists the pruned definition, which also takes the discarded entries off the report.
-      updateDocument(document, document.definition, document.getReferenceId(latestMappingTree.current.namespaceMap));
+      // Saved without going through `updateDocument`: the discarded entries were never applied, so
+      // the document's structure is unchanged, and its stale-mapping pass would drop the mappings
+      // under an override that failed to restore. Those still serve once the user reapplies the
+      // override on the current field.
+      const { definition } = document;
+      setOverrideRestorations((reports) =>
+        DocumentUtilService.retainPersistedFailures(reports, documentType, documentId, definition),
+      );
+      applyStepSettingsPatch(onUpdateDocument?.(definition));
     },
-    [closeOverrideRestoration, sourceBodyDocument, sourceParameterMap, targetBodyDocument, updateDocument],
+    [applyStepSettingsPatch, closeOverrideRestoration, getDocument, onUpdateDocument],
   );
 
   // Show all variables regardless of scope depth — they are defined via target-side context menu
@@ -645,7 +650,7 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
         <Loading small />
       ) : (
         <>
-          <AlertGroup isToast>
+          <AlertGroup isToast className="datamapper-alert-group">
             {overrideRestorations.map((report) => (
               <UnrestoredOverridesAlert
                 key={`${report.documentType}|${report.documentId}`}

@@ -406,7 +406,7 @@ describe('DataMapperProvider', () => {
       return renderHook(() => useDataMapper(), { wrapper });
     };
 
-    const SOURCE_ALERT_TITLE = /1 saved setting could not be restored in Source body/;
+    const SOURCE_ALERT_TITLE = /1 field setting could not be restored in Source body/;
 
     it('shows one alert per document, naming the document', async () => {
       // Source and target built from one schema fail on the same path: the document is the only
@@ -420,19 +420,21 @@ describe('DataMapperProvider', () => {
       renderWithModel(model);
 
       expect(await screen.findByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
-      expect(screen.getByText(/1 saved setting could not be restored in Parameter "orderId"/)).toBeInTheDocument();
-      expect(screen.getByText(/2 saved settings could not be restored in Target body/)).toBeInTheDocument();
+      expect(screen.getByText(/1 field setting could not be restored in Parameter "orderId"/)).toBeInTheDocument();
+      expect(screen.getByText(/2 field settings could not be restored in Target body/)).toBeInTheDocument();
     });
 
     it('lists each setting with what it is and why it was not restored', async () => {
       renderWithModel(brokenOverrideModel());
 
       await act(async () => {
-        (await screen.findByRole('button', { name: /alert details/i })).click();
+        (await screen.findByRole('button', { name: /^Details:/ })).click();
       });
 
       expect(
-        screen.getByText(`Override Field on "${GONE_PATH}": the schema no longer contains this field`),
+        screen.getByText(
+          `Override Field on "${GONE_PATH}" (type xs:int): nothing in the schema matches this path any more`,
+        ),
       ).toBeInTheDocument();
       expect(screen.queryByText(new RegExp(KEPT_PATH))).not.toBeInTheDocument();
     });
@@ -491,7 +493,7 @@ describe('DataMapperProvider', () => {
       renderWithModel(brokenOverrideModel(), onUpdateDocument);
 
       await act(async () => {
-        (await screen.findByRole('button', { name: 'Discard this setting' })).click();
+        (await screen.findByRole('button', { name: /^Discard this field setting/ })).click();
       });
 
       expect(onUpdateDocument).toHaveBeenCalledTimes(1);
@@ -528,8 +530,70 @@ describe('DataMapperProvider', () => {
       expect(screen.queryByText(SOURCE_ALERT_TITLE)).not.toBeInTheDocument();
     });
 
+    it('keeps the mappings under a discarded override, for the field it is reapplied on', async () => {
+      // `email` was overridden to a complex type and its `street` mapped; then the override's path
+      // stopped resolving. The mapping is still in the XSLT, and reapplying the override on the
+      // current `email` brings `street` back: discarding first must not have dropped its mapping.
+      const addressSchema = `<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="urn:t" targetNamespace="urn:t" elementFormDefault="qualified">
+  <xs:complexType name="AddressType"><xs:sequence><xs:element name="street" type="xs:string"/></xs:sequence></xs:complexType>
+  <xs:element name="Root">
+    <xs:complexType><xs:sequence><xs:element name="email" type="xs:string"/></xs:sequence></xs:complexType>
+  </xs:element>
+</xs:schema>`;
+      const sourceBody = new DocumentDefinition(
+        DocumentType.SOURCE_BODY,
+        DocumentDefinitionType.XML_SCHEMA,
+        BODY_DOCUMENT_ID,
+        { 'address.xsd': addressSchema },
+      );
+      sourceBody.fieldTypeOverrides = [
+        {
+          schemaPath: '/ns0:Root/{choice:0}/ns0:email',
+          type: 'ns0:AddressType',
+          originalType: 'xs:string',
+          variant: FieldOverrideVariant.FORCE,
+        },
+      ];
+      const model = new DocumentInitializationModel();
+      model.sourceBody = sourceBody;
+      model.namespaceMap = { ns0: 'urn:t' };
+      const xslt = `<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:ns0="urn:t">
+      <xsl:template match="/"><xsl:value-of select="/ns0:Root/ns0:email/ns0:street"/></xsl:template>
+    </xsl:stylesheet>`;
+      const onUpdateDocument = vi.fn();
+      const { result } = renderHook(() => useDataMapper(), {
+        wrapper: ({ children }) => (
+          <DataMapperProvider
+            documentInitializationModel={model}
+            initialXsltFile={xslt}
+            onUpdateDocument={onUpdateDocument}
+          >
+            {children}
+          </DataMapperProvider>
+        ),
+      });
+      const serializedMappings = () =>
+        MappingSerializerService.serialize(
+          result.current.mappingTree,
+          result.current.sourceParameterMap,
+          result.current.dataMapperSettings,
+        );
+      expect(serializedMappings()).toContain('/ns0:Root/ns0:email/ns0:street');
+
+      await act(async () => {
+        (await screen.findByRole('button', { name: /^Discard/ })).click();
+      });
+
+      expect(onUpdateDocument).toHaveBeenCalledTimes(1);
+      expect((onUpdateDocument.mock.calls[0][0] as DocumentDefinition).fieldTypeOverrides).toEqual([]);
+      expect(serializedMappings()).toContain('/ns0:Root/ns0:email/ns0:street');
+      expect(screen.queryByText(/could not be restored/)).not.toBeInTheDocument();
+    });
+
     describe('on a parameter', () => {
-      const PARAM_ALERT_TITLE = /1 saved setting could not be restored in Parameter "orderId"/;
+      const PARAM_ALERT_TITLE = /1 field setting could not be restored in Parameter "orderId"/;
 
       const parameterModel = () => {
         const model = new DocumentInitializationModel();
@@ -545,7 +609,7 @@ describe('DataMapperProvider', () => {
         renderWithModel(parameterModel(), onUpdateDocument);
 
         await act(async () => {
-          (await screen.findByRole('button', { name: 'Discard this setting' })).click();
+          (await screen.findByRole('button', { name: /^Discard this field setting/ })).click();
         });
 
         const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];
@@ -577,13 +641,15 @@ describe('DataMapperProvider', () => {
           result.current.renameSourceParameter('orderId', 'customerId');
         });
 
-        expect(screen.getByText(/1 saved setting could not be restored in Parameter "customerId"/)).toBeInTheDocument();
+        expect(screen.getByText(/1 field setting could not be restored in Parameter "customerId"/)).toBeInTheDocument();
         expect(screen.queryByText(PARAM_ALERT_TITLE)).not.toBeInTheDocument();
         expect(screen.getByText(SOURCE_ALERT_TITLE)).toBeInTheDocument();
 
         const paramAlert = screen.getByTestId(`unrestored-overrides-alert-${DocumentType.PARAM}-customerId`);
         await act(async () => {
-          within(paramAlert).getByRole('button', { name: 'Discard this setting' }).click();
+          within(paramAlert)
+            .getByRole('button', { name: /^Discard this field setting/ })
+            .click();
         });
 
         expect(onUpdateDocument).toHaveBeenCalledTimes(1);
@@ -606,7 +672,7 @@ describe('DataMapperProvider', () => {
           result.current.refreshSourceParameters();
         });
         await act(async () => {
-          screen.getByRole('button', { name: 'Discard this setting' }).click();
+          screen.getByRole('button', { name: /^Discard this field setting/ }).click();
         });
 
         expect(onUpdateDocument).not.toHaveBeenCalled();
@@ -622,7 +688,7 @@ describe('DataMapperProvider', () => {
       renderWithModel(model, onUpdateDocument);
 
       await act(async () => {
-        (await screen.findByRole('button', { name: 'Discard this setting' })).click();
+        (await screen.findByRole('button', { name: /^Discard this field setting/ })).click();
       });
 
       const persisted: DocumentDefinition = onUpdateDocument.mock.calls[0][0];

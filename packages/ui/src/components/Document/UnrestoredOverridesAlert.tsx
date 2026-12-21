@@ -5,14 +5,34 @@ import { DocumentType } from '../../models/datamapper/document';
 import {
   IOverrideRestorationReport,
   OverrideKind,
+  OverrideRestorationFailure,
   OverrideRestorationFailureReason,
 } from '../../models/datamapper/metadata';
 
-/** Named after the field menu action that creates each kind, so the user knows where to reapply it. */
+/**
+ * Named after the field menu action that creates each kind, so the user knows where to reapply it.
+ * A substitution is made with "Select Substitute" on an abstract field and with "Override Field"
+ * on any other, and the entry does not record which, so its label names both.
+ */
 const KIND_LABELS: Record<OverrideKind, string> = {
   typeOverride: 'Override Field',
   choiceSelection: 'Select Member',
-  substitution: 'Select Substitute',
+  substitution: 'Override Field / Select Substitute',
+};
+
+/**
+ * The value each entry was saved with. Discarding removes it from `.kaoto`, so this alert is the
+ * last place the user can read what to reapply.
+ */
+const getSavedValue = (failure: OverrideRestorationFailure): string => {
+  switch (failure.kind) {
+    case 'typeOverride':
+      return `type ${failure.override.type}`;
+    case 'substitution':
+      return `substitute ${failure.override.name}`;
+    case 'choiceSelection':
+      return `member index ${failure.override.selectedMemberIndex}`;
+  }
 };
 
 /**
@@ -21,7 +41,7 @@ const KIND_LABELS: Record<OverrideKind, string> = {
  * the exact failure this alert exists to end.
  */
 const REASONS: Record<OverrideRestorationFailureReason, string> = {
-  unresolved: 'the schema no longer contains this field',
+  unresolved: 'nothing in the schema matches this path any more',
   missingMember: 'the choice no longer has the selected member',
   unreadableType: 'the saved type cannot be resolved against this schema',
   unknownSubstitute: 'the saved substitute is no longer among the available elements',
@@ -61,9 +81,12 @@ export const UnrestoredOverridesAlert: FunctionComponent<UnrestoredOverridesAler
   onClose,
 }) => {
   const isSingle = report.failures.length === 1;
+  // "Field settings", not "settings": the latter reads as the DataMapper Settings dialog, which a
+  // Discard here does not touch.
+  const documentLabel = getDocumentLabel(report.documentType, report.documentId);
   const title =
-    `${report.failures.length} saved ${isSingle ? 'setting' : 'settings'} could not be restored in ` +
-    getDocumentLabel(report.documentType, report.documentId);
+    `${report.failures.length} field ${isSingle ? 'setting' : 'settings'} could not be restored in ` + documentLabel;
+  const discardLabel = isSingle ? 'Discard this field setting' : 'Discard these field settings';
 
   return (
     <Alert
@@ -71,11 +94,14 @@ export const UnrestoredOverridesAlert: FunctionComponent<UnrestoredOverridesAler
       title={title}
       timeout={false}
       isExpandable
+      // Named after the document, so that with several alerts a screen reader can tell which one
+      // each toggle and Discard acts on.
+      toggleAriaLabel={`Details: ${title}`}
       data-testid={`unrestored-overrides-alert-${report.documentType}-${report.documentId}`}
       actionClose={<AlertActionCloseButton onClose={onClose} />}
       actionLinks={
-        <AlertActionLink onClick={onDiscard}>
-          {isSingle ? 'Discard this setting' : 'Discard these settings'}
+        <AlertActionLink onClick={onDiscard} aria-label={`${discardLabel} in ${documentLabel}`}>
+          {discardLabel}
         </AlertActionLink>
       }
     >
@@ -87,7 +113,8 @@ export const UnrestoredOverridesAlert: FunctionComponent<UnrestoredOverridesAler
       <List>
         {report.failures.map((failure, index) => (
           <ListItem key={`${failure.kind}|${failure.override.schemaPath}|${index}`}>
-            {KIND_LABELS[failure.kind]} on &quot;{failure.override.schemaPath}&quot;: {REASONS[failure.reason]}
+            {KIND_LABELS[failure.kind]} on &quot;{failure.override.schemaPath}&quot; ({getSavedValue(failure)}):{' '}
+            {REASONS[failure.reason]}
           </ListItem>
         ))}
       </List>

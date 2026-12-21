@@ -146,8 +146,8 @@ export type TaggedOverride =
  * - `missingMember` — the choice is still there, but no longer has the member the selection names.
  * - `unreadableType` — the field was found but the recorded type cannot be parsed, typically a
  *   namespace prefix the document no longer registers.
- * - `unknownSubstitute` — the field was found but the recorded substitute element is not among
- *   the candidates it offers.
+ * - `unknownSubstitute` — the field was found but the recorded substitute element cannot be resolved,
+ *   or, for an abstract element, is not among the substitutes it offers.
  */
 export type OverrideRestorationFailureReason = 'unresolved' | 'missingMember' | 'unreadableType' | 'unknownSubstitute';
 

@@ -36,27 +36,48 @@ describe('UnrestoredOverridesAlert', () => {
   it('names the count and the document in the title, and offers to discard them all', () => {
     render(<UnrestoredOverridesAlert report={report} onDiscard={vi.fn()} onClose={vi.fn()} />);
 
-    expect(screen.getByText(/4 saved settings could not be restored in Parameter "orderId"/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Discard these settings' })).toBeInTheDocument();
+    // "Field settings", so the alert does not read as being about the DataMapper Settings dialog.
+    expect(screen.getByText(/4 field settings could not be restored in Parameter "orderId"/)).toBeInTheDocument();
+    expect(screen.getByText('Discard these field settings')).toBeInTheDocument();
   });
 
-  it('lists every setting by the menu action that creates it, with its reason', async () => {
+  it('names the document in the toggle and in Discard, so several alerts can be told apart', () => {
+    render(<UnrestoredOverridesAlert report={report} onDiscard={vi.fn()} onClose={vi.fn()} />);
+
+    expect(
+      screen.getByRole('button', { name: 'Details: 4 field settings could not be restored in Parameter "orderId"' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Discard these field settings in Parameter "orderId"' }),
+    ).toBeInTheDocument();
+  });
+
+  it('lists every setting by the menu action that creates it, with its saved value and reason', async () => {
     render(<UnrestoredOverridesAlert report={report} onDiscard={vi.fn()} onClose={vi.fn()} />);
 
     await act(async () => {
-      screen.getByRole('button', { name: /alert details/i }).click();
+      screen.getByRole('button', { name: /^Details:/ }).click();
     });
 
+    // The saved value is shown because Discard removes it from `.kaoto`: this is where the user
+    // reads what to reapply.
     expect(
-      screen.getByText('Override Field on "/a": the saved type cannot be resolved against this schema'),
+      screen.getByText('Override Field on "/a" (type x:T): the saved type cannot be resolved against this schema'),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Select Member on "/b/{choice:0}": the choice no longer has the selected member'),
+      screen.getByText(
+        'Select Member on "/b/{choice:0}" (member index 3): the choice no longer has the selected member',
+      ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Select Substitute on "/c": the saved substitute is no longer among the available elements'),
+      screen.getByText(
+        'Override Field / Select Substitute on "/c" (substitute ns0:Cat): ' +
+          'the saved substitute is no longer among the available elements',
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByText('Override Field on "/d": the schema no longer contains this field')).toBeInTheDocument();
+    expect(
+      screen.getByText('Override Field on "/d" (type xs:int): nothing in the schema matches this path any more'),
+    ).toBeInTheDocument();
   });
 
   it('reports the discard and the close separately', () => {
@@ -65,7 +86,7 @@ describe('UnrestoredOverridesAlert', () => {
     render(<UnrestoredOverridesAlert report={report} onDiscard={onDiscard} onClose={onClose} />);
 
     act(() => {
-      screen.getByRole('button', { name: 'Discard these settings' }).click();
+      screen.getByRole('button', { name: /^Discard these field settings/ }).click();
     });
     expect(onDiscard).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
