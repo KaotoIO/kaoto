@@ -1,0 +1,8 @@
+// The toast group is fixed to the viewport with no height limit, and PatternFly renders an alert's
+// action links after its expanded body. A long list of unrestored settings, or several expanded at
+// once, would push Discard past the bottom of the screen. Capped and scrollable, every toggle,
+// action and close button stays reachable, and tabbing to one scrolls it into view.
+.datamapper-alert-group {
+  max-height: calc(100vh - 2 * var(--pf-v6-c-alert-group--m-toast--InsetBlockStart));
+  overflow-y: auto;
+}

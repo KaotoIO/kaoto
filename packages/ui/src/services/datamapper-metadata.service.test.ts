@@ -18,6 +18,7 @@ import {
   GENERATED_WRAPPER_NOTICE,
 } from './document/xml-schema/xml-schema-wrapper-generator.service';
 import { EMPTY_XSL } from './mapping/mapping-serializer.service';
+import { canTrustStoredPaths, computeSchemaFingerprint } from './schema-fingerprint';
 
 const rootDeclaration = (child: string) => `<?xml version="1.0" encoding="UTF-8"?>
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:t">
@@ -51,6 +52,61 @@ describe('DataMapperMetadataService', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  /**
+   * The fingerprint only means anything if it survives the trip through `.kaoto`. Nothing else
+   * covers this seam: the restoration tests set `schemaFingerprint` on the definition directly, so
+   * if it were dropped on save or on load every document would silently fall back to strict
+   * verification forever and every one of those tests would still pass.
+   */
+  describe('schema fingerprint round-trip', () => {
+    const FILES = { 'order.xsd': rootDeclaration('id') };
+
+    it('records a fingerprint of the saved schema files', async () => {
+      const definition = new DocumentDefinition(
+        DocumentType.SOURCE_BODY,
+        DocumentDefinitionType.XML_SCHEMA,
+        BODY_DOCUMENT_ID,
+        FILES,
+      );
+      const metadata = DataMapperMetadataService.createMetadata('test.xsl');
+
+      await DataMapperMetadataService.updateSourceBodyMetadata(mockApi, 'id', metadata, definition);
+
+      expect(metadata.sourceBody.schemaFingerprint).toBe(computeSchemaFingerprint(FILES));
+    });
+
+    it('carries the recorded fingerprint back onto the loaded definition', async () => {
+      const fingerprint = computeSchemaFingerprint(FILES);
+      const metadata = DataMapperMetadataService.createMetadata('test.xsl');
+      metadata.sourceBody = {
+        type: DocumentDefinitionType.XML_SCHEMA,
+        filePath: ['order.xsd'],
+        schemaFingerprint: fingerprint,
+      };
+      mockApi.getResourceContent.mockImplementation(async (path: string) => FILES[path as keyof typeof FILES]);
+
+      const model = await DataMapperMetadataService.loadDocuments(mockApi, metadata);
+
+      expect(model.sourceBody!.schemaFingerprint).toBe(fingerprint);
+      // The whole point: a document saved and reopened untouched is trusted, not re-verified.
+      expect(canTrustStoredPaths(model.sourceBody!, model.sourceBody!.definitionFiles)).toBe(true);
+    });
+
+    it('does not trust the reloaded definition once the schema files have changed', async () => {
+      const metadata = DataMapperMetadataService.createMetadata('test.xsl');
+      metadata.sourceBody = {
+        type: DocumentDefinitionType.XML_SCHEMA,
+        filePath: ['order.xsd'],
+        schemaFingerprint: computeSchemaFingerprint(FILES),
+      };
+      mockApi.getResourceContent.mockImplementation(async () => rootDeclaration('renamed'));
+
+      const model = await DataMapperMetadataService.loadDocuments(mockApi, metadata);
+
+      expect(canTrustStoredPaths(model.sourceBody!, model.sourceBody!.definitionFiles)).toBe(false);
+    });
   });
 
   describe('createMetadata', () => {

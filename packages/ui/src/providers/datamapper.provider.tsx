@@ -13,6 +13,8 @@
     See the License for the specific language governing permissions and
     limitations under the License.
 */
+import './datamapper.provider.scss';
+
 import { Alert, AlertActionCloseButton, AlertGroup, AlertVariant } from '@patternfly/react-core';
 import { cloneDeep } from 'lodash';
 import {
@@ -27,6 +29,7 @@ import {
   useState,
 } from 'react';
 
+import { RelocatedOverridesAlert, UnrestoredOverridesAlert } from '../components/Document/OverrideRestorationAlerts';
 import { Loading } from '../components/Loading';
 import {
   DEFAULT_DATAMAPPER_SETTINGS,
@@ -45,11 +48,13 @@ import {
   PrimitiveDocument,
 } from '../models/datamapper/document';
 import { MappingTree, VariableItem } from '../models/datamapper/mapping';
+import { IOverrideRestorationReport } from '../models/datamapper/metadata';
 import { STANDARD_NAMESPACE_MAP } from '../models/datamapper/standard-namespaces';
 import { CanvasView } from '../models/datamapper/view';
 import { TargetRenderIndex } from '../models/datamapper/visualization';
 import { DataMapperSettingsService } from '../services/datamapper-settings.service';
 import { DocumentService } from '../services/document/document.service';
+import { DocumentUtilService } from '../services/document/document-util.service';
 import { MappingService } from '../services/mapping/mapping.service';
 import { MappingSerializerService } from '../services/mapping/mapping-serializer.service';
 import { TargetRenderService } from '../services/visualization/target-render.service';
@@ -161,6 +166,7 @@ const createInitialState = (documentInitializationModel?: DocumentInitialization
     ...initializationModel?.namespaceMap,
   };
   const documents = DocumentService.createInitialDocuments(initializationModel, namespaceMap);
+  const overrideRestorations = documents?.overrideRestorations ?? [];
   const sourceParameterMap = documents?.sourceParameterMap ?? new Map<string, IDocument>();
   const sourceBodyDocument =
     documents?.sourceBodyDocument ??
@@ -188,6 +194,7 @@ const createInitialState = (documentInitializationModel?: DocumentInitialization
       mappingTree: tree,
       dataMapperSettings: DEFAULT_DATAMAPPER_SETTINGS,
       alerts: [] as SendAlertProps[],
+      overrideRestorations,
     };
   }
 
@@ -210,6 +217,7 @@ const createInitialState = (documentInitializationModel?: DocumentInitialization
     mappingTree,
     dataMapperSettings,
     alerts: messages,
+    overrideRestorations,
   };
 };
 
@@ -229,6 +237,8 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
   const [debug, setDebug] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [alerts, setAlerts] = useState<SendAlertProps[]>(initialState.alerts);
+  /** Persisted overrides the documents could not restore on open, one report per document. */
+  const [overrideRestorations, setOverrideRestorations] = useState(initialState.overrideRestorations);
   const [activeView, setActiveView] = useState<CanvasView>(CanvasView.SOURCE_TARGET);
   const [dataMapperSettings, setDataMapperSettings] = useState<IDataMapperSettings>({
     ...initialState.dataMapperSettings,
@@ -337,6 +347,10 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
     (name: string) => {
       sourceParameterMap.delete(name);
       refreshSourceParameters();
+      // The parameter's saved settings go with it, so its report has nothing left to say.
+      setOverrideRestorations((reports) =>
+        DocumentUtilService.reconcileWithSavedDefinition(reports, DocumentType.PARAM, name, {}),
+      );
       onDeleteParameter?.(name);
     },
     [onDeleteParameter, refreshSourceParameters, sourceParameterMap],
@@ -435,6 +449,13 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
       sourceParameterMap.delete(oldName);
       sourceParameterMap.set(newName, document);
       refreshSourceParameters();
+      setOverrideRestorations((reports) =>
+        reports.map((report) =>
+          report.documentType === DocumentType.PARAM && report.documentId === oldName
+            ? { ...report, documentId: newName }
+            : report,
+        ),
+      );
 
       // Update mapping tree to reflect the parameter name change
       MappingService.renameParameterInMappings(mappingTree, oldName, newName);
@@ -445,19 +466,24 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
     [sourceParameterMap, refreshSourceParameters, mappingTree, refreshMappingTree, onRenameParameter],
   );
 
-  const removeStaleMappings = useCallback(
-    (documentType: DocumentType, documentId: string, newDocument: IDocument, documentReferenceId: string) => {
-      let isFromPrimitive: boolean;
+  /** The document currently shown for a type: one of the bodies, or the parameter of that id. */
+  const getDocument = useCallback(
+    (documentType: DocumentType, documentId: string): IDocument | undefined => {
       switch (documentType) {
         case DocumentType.SOURCE_BODY:
-          isFromPrimitive = sourceBodyDocument instanceof PrimitiveDocument;
-          break;
+          return sourceBodyDocument;
         case DocumentType.TARGET_BODY:
-          isFromPrimitive = targetBodyDocument instanceof PrimitiveDocument;
-          break;
+          return targetBodyDocument;
         case DocumentType.PARAM:
-          isFromPrimitive = sourceParameterMap!.get(documentId) instanceof PrimitiveDocument;
+          return sourceParameterMap.get(documentId);
       }
+    },
+    [sourceBodyDocument, sourceParameterMap, targetBodyDocument],
+  );
+
+  const removeStaleMappings = useCallback(
+    (documentType: DocumentType, documentId: string, newDocument: IDocument, documentReferenceId: string) => {
+      const isFromPrimitive = getDocument(documentType, documentId) instanceof PrimitiveDocument;
       const isToPrimitive = newDocument instanceof PrimitiveDocument;
       const cleaned =
         isFromPrimitive || isToPrimitive
@@ -465,7 +491,7 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
           : MappingService.removeStaleMappingsForDocument(mappingTree, newDocument);
       applyMappingTree(cleaned);
     },
-    [applyMappingTree, mappingTree, sourceBodyDocument, sourceParameterMap, targetBodyDocument],
+    [applyMappingTree, getDocument, mappingTree],
   );
 
   const updateDocument = useCallback(
@@ -504,6 +530,17 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
           refreshMappingTree({ structural: true });
           break;
       }
+      // An unrestored entry is listed only while it is still saved: discarded, replaced by a setting
+      // reapplied on the same field, or wiped by attaching a schema, it has nothing left to report.
+      // A relocated one is saved at its new location now, so there is nothing left to confirm.
+      setOverrideRestorations((reports) =>
+        DocumentUtilService.reconcileWithSavedDefinition(
+          reports,
+          document.documentType,
+          document.documentId,
+          definition,
+        ),
+      );
       applyStepSettingsPatch(onUpdateDocument?.(definition));
     },
     [
@@ -524,6 +561,64 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
   const closeAlert = useCallback((option: SendAlertProps) => {
     setAlerts((prev) => prev.filter((a) => a !== option));
   }, []);
+
+  /**
+   * Hides one part of a report for this session: the unrestored entries stay saved, so they are
+   * raised again on the next open, and relocated ones are saved at their new location with the
+   * next change to the document.
+   */
+  const closeOverrideRestoration = useCallback((report: IOverrideRestorationReport, part: 'failures' | 'relocated') => {
+    setOverrideRestorations((reports) =>
+      reports.flatMap((r) => {
+        if (r !== report) return [r];
+        const rest = { ...r, [part]: [] };
+        return rest.failures.length > 0 || rest.relocated.length > 0 ? [rest] : [];
+      }),
+    );
+  }, []);
+
+  /**
+   * Saves a document's definition as it stands, and brings its report in line with it. For Discard
+   * and Keep, which change no structure: the discarded entries were never applied, and a relocated
+   * one is already where it now lives. Going through `updateDocument` would run its stale-mapping
+   * pass, which drops the mappings under an override that failed to restore. Those still serve
+   * once the user reapplies the override on the current field.
+   */
+  const saveDefinition = useCallback(
+    (document: IDocument) => {
+      const { documentType, documentId, definition } = document;
+      setOverrideRestorations((reports) =>
+        DocumentUtilService.reconcileWithSavedDefinition(reports, documentType, documentId, definition),
+      );
+      applyStepSettingsPatch(onUpdateDocument?.(definition));
+    },
+    [applyStepSettingsPatch, onUpdateDocument],
+  );
+
+  const discardUnrestoredOverrides = useCallback(
+    (report: IOverrideRestorationReport) => {
+      const document = getDocument(report.documentType, report.documentId);
+      if (!document) {
+        closeOverrideRestoration(report, 'failures');
+        return;
+      }
+      DocumentUtilService.discardUnrestoredOverrides(document, report.failures);
+      saveDefinition(document);
+    },
+    [closeOverrideRestoration, getDocument, saveDefinition],
+  );
+
+  const keepRelocatedOverrides = useCallback(
+    (report: IOverrideRestorationReport) => {
+      const document = getDocument(report.documentType, report.documentId);
+      if (!document) {
+        closeOverrideRestoration(report, 'relocated');
+        return;
+      }
+      saveDefinition(document);
+    },
+    [closeOverrideRestoration, getDocument, saveDefinition],
+  );
 
   // Show all variables regardless of scope depth — they are defined via target-side context menu
   // (scope-restricted DnD validation is tracked in a separate issue)
@@ -592,7 +687,36 @@ export const DataMapperProvider: FunctionComponent<DataMapperProviderProps> = ({
         <Loading small />
       ) : (
         <>
-          <AlertGroup isToast>
+          <AlertGroup isToast className="datamapper-alert-group">
+            {overrideRestorations.flatMap((report) => {
+              const key = `${report.documentType}|${report.documentId}`;
+              return [
+                report.failures.length > 0 && (
+                  <UnrestoredOverridesAlert
+                    key={`unrestored|${key}`}
+                    report={report}
+                    onDiscard={() => {
+                      discardUnrestoredOverrides(report);
+                    }}
+                    onClose={() => {
+                      closeOverrideRestoration(report, 'failures');
+                    }}
+                  />
+                ),
+                report.relocated.length > 0 && (
+                  <RelocatedOverridesAlert
+                    key={`relocated|${key}`}
+                    report={report}
+                    onKeep={() => {
+                      keepRelocatedOverrides(report);
+                    }}
+                    onClose={() => {
+                      closeOverrideRestoration(report, 'relocated');
+                    }}
+                  />
+                ),
+              ];
+            })}
             {alerts.map((option, index) => (
               <Alert
                 key={option.key ?? `alert-key-${index}`}
