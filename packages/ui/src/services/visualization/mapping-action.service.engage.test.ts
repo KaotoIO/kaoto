@@ -262,7 +262,7 @@ describe('MappingActionService — mapping engagement', () => {
         expect(selector.expression).toBe('/ns0:ShipOrder/ns0:OrderPerson');
       });
 
-      it("should engage regular mapping even if it's dropped to a for-each wrapped collection field", () => {
+      it("should engage container mapping if it's dropped to a for-each wrapped collection field", () => {
         const sourceDocChildren = VisualizationService.generateStructuredDocumentChildren(sourceDocNode);
         const sourceShipOrderChildren = VisualizationService.generateNonDocumentNodeDataChildren(sourceDocChildren[0]);
         const sourceItem = sourceShipOrderChildren[3] as FieldNodeData;
@@ -278,9 +278,9 @@ describe('MappingActionService — mapping engagement', () => {
         MappingActionService.engageMapping(tree, sourceItem, forEachChildren[0] as TargetFieldNodeData);
 
         expect((forEach.mapping as ForEachItem).expression).toBe('');
-        expect(((forEachChildren[0] as FieldItemNodeData).mapping.children[0] as ValueSelector).expression).toBe(
-          '/ns0:ShipOrder/Item',
-        );
+        expect(forEach.mapping.children).toHaveLength(1);
+        expect(forEach.mapping.children[0]).toBeInstanceOf(CopyOfSelector);
+        expect((forEach.mapping.children[0] as CopyOfSelector).expression).toBe('/ns0:ShipOrder/Item');
       });
 
       it('should not remove for-each targeted field item when selector is removed', () => {
