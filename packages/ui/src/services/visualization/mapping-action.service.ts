@@ -725,11 +725,14 @@ export class MappingActionService {
       const guardResult = MappingActionService.guardExistingForEach(item);
       if (guardResult !== undefined) return guardResult;
 
-      // Inside a for-each, only its content is left to map
-      if (!(item.parent instanceof ForEachItem)) {
+      if (item.parent instanceof ForEachItem) {
+        // Replaces the content like createCollectionForEach does, so a repeated drop cannot duplicate it
+        item.children = [];
+        MappingService.applyContainerMapping(sourceFieldFromNode, targetFieldFromNode, item);
+      } else {
         MappingActionService.createCollectionForEach(item, sourceFieldFromNode, targetFieldFromNode);
-        return { handled: true, structural: true };
       }
+      return { handled: true, structural: true };
     }
 
     // generateAutoChildMappings (the non-copy-of branch of applyContainerMapping) always adds new

@@ -2743,6 +2743,43 @@ describe('MappingActionService', () => {
       expect(forEach.children).toContain(product);
     });
 
+    it('should not duplicate child mappings when the container is dropped again onto the wrapped member', () => {
+      const targetXsd = getChoiceRepeatingContainerMemberXsd().replace(
+        'name="Item" maxOccurs="unbounded"',
+        'name="Product" maxOccurs="unbounded"',
+      );
+      const { localTree, wrapItem, wrappedItemRow } = selectItem(
+        'ChoiceRepeatingContainerMember.xsd',
+        targetXsd,
+        'Product',
+      );
+      wrapItem();
+      MappingActionService.engageMapping(localTree, sameNamespaceCollectionContainerRow(), wrappedItemRow());
+      MappingActionService.engageMapping(localTree, sameNamespaceCollectionContainerRow(), wrappedItemRow());
+
+      expect(collectItems(localTree, FieldItem).filter((item) => item.field.name === 'Name')).toHaveLength(1);
+    });
+
+    it('should replace existing child mappings with the copy-of and report a structural change', () => {
+      const { localTree, wrapItem, wrappedItemRow } = selectItem(
+        'ChoiceRepeatingContainerMember.xsd',
+        getChoiceRepeatingContainerMemberXsd(),
+      );
+      wrapItem();
+      const sourceName = rowNamed(sameNamespaceCollectionContainerRow(), 'Name') as FieldNodeData;
+      MappingActionService.engageMapping(localTree, sourceName, rowNamed(wrappedItemRow(), 'Name') as TargetNodeData);
+
+      const structural = MappingActionService.engageMapping(
+        localTree,
+        sameNamespaceCollectionContainerRow(),
+        wrappedItemRow(),
+      );
+
+      expect(structural).toBe(true);
+      const [forEach] = collectItems(localTree, ForEachItem);
+      expect(forEach.children).toEqual([expect.any(CopyOfSelector)]);
+    });
+
     it('should keep value-of mapping for a simple field inside an existing for-each', () => {
       const { localTree, wrapItem, wrappedItemRow } = selectItem(
         'ChoiceRepeatingContainerMember.xsd',
