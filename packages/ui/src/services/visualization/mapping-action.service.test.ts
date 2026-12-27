@@ -2643,17 +2643,29 @@ describe('MappingActionService', () => {
     ): T[] =>
       root.children.flatMap((child) => [...(child instanceof type ? [child] : []), ...collectItems(child, type)]);
 
-    const selectItem = (xsdName: string, xsd: string) => {
+    const selectItem = (xsdName: string, xsd: string, itemName = 'Item') => {
       const { doc, tree: localTree } = selectFirstChoiceMember(xsdName, xsd);
-      const itemRow = () => rowNamed(documentRows(doc, localTree)[0], 'Item') as TargetNodeData;
+      const itemRow = () => rowNamed(documentRows(doc, localTree)[0], itemName) as TargetNodeData;
       const wrapItem = () => {
         MappingActionService.applyForEach(itemRow() as TargetFieldNodeData);
       };
-      const wrappedItemRow = () => rowNamed(forEachRow(documentRows(doc, localTree)[0]), 'Item') as TargetNodeData;
+      const wrappedItemRow = () => rowNamed(forEachRow(documentRows(doc, localTree)[0]), itemName) as TargetNodeData;
       return { localTree, itemRow, wrapItem, wrappedItemRow };
     };
 
     const collectionContainerRow = (): NodeData => rowNamed(documentRows(TestUtil.createSourceOrderDoc())[0], 'Item');
+    const sameNamespaceCollectionContainerRow = (): NodeData => {
+      const doc = parseXsdDocument(
+        DocumentType.SOURCE_BODY,
+        'ChoiceRepeatingContainerMember.xsd',
+        getChoiceRepeatingContainerMemberXsd(),
+      );
+      return descendantRow(
+        documentRows(doc)[0],
+        (row) => row instanceof FieldNodeData && row.field.name === 'Item',
+        'for Item',
+      );
+    };
 
     const collectionChoiceRow = (): NodeData => {
       const doc = parseXsdDocument(
@@ -2695,19 +2707,57 @@ describe('MappingActionService', () => {
       expect(collectItems(localTree, ForEachItem)).toHaveLength(1);
     });
 
-    it('should map the wrapped member with a value-of when a collection container is dropped onto it', () => {
+    it('should copy a same-name collection container dropped onto the wrapped member', () => {
       const { localTree, wrapItem, wrappedItemRow } = selectItem(
         'ChoiceRepeatingContainerMember.xsd',
         getChoiceRepeatingContainerMemberXsd(),
       );
       wrapItem();
-      MappingActionService.engageMapping(localTree, collectionContainerRow() as FieldNodeData, wrappedItemRow());
+      MappingActionService.engageMapping(localTree, sameNamespaceCollectionContainerRow(), wrappedItemRow());
 
+      const [forEach] = collectItems(localTree, ForEachItem);
       expect(collectItems(localTree, ForEachItem)).toHaveLength(1);
-      const itemItem = collectItems(localTree, FieldItem).find((item) => item.field.name === 'Item');
-      expect(itemItem?.children.some((child) => child instanceof ValueOfSelector)).toBe(true);
-      expect(collectItems(localTree, CopyOfSelector)).toEqual([]);
-      expect(itemItem?.children.some((child) => child instanceof FieldItem)).toBe(false);
+      expect(forEach.children).toContainEqual(expect.any(CopyOfSelector));
+      expect(collectItems(localTree, ValueOfSelector)).toEqual([]);
+    });
+
+    it('should create child mappings for differently named collection containers inside the wrapped member', () => {
+      const targetXsd = getChoiceRepeatingContainerMemberXsd().replace(
+        'name="Item" maxOccurs="unbounded"',
+        'name="Product" maxOccurs="unbounded"',
+      );
+      const { localTree, wrapItem, wrappedItemRow } = selectItem(
+        'ChoiceRepeatingContainerMember.xsd',
+        targetXsd,
+        'Product',
+      );
+      wrapItem();
+      MappingActionService.engageMapping(localTree, sameNamespaceCollectionContainerRow(), wrappedItemRow());
+
+      const [forEach] = collectItems(localTree, ForEachItem);
+      const product = collectItems(localTree, FieldItem).find((item) => item.field.name === 'Product');
+      const name = product?.children.find((child) => child instanceof FieldItem && child.field.name === 'Name');
+      expect(collectItems(localTree, ForEachItem)).toHaveLength(1);
+      expect(name).toBeInstanceOf(FieldItem);
+      expect(name?.children.some((child) => child instanceof ValueOfSelector)).toBe(true);
+      expect(forEach.children).toContain(product);
+    });
+
+    it('should keep value-of mapping for a simple field inside an existing for-each', () => {
+      const { localTree, wrapItem, wrappedItemRow } = selectItem(
+        'ChoiceRepeatingContainerMember.xsd',
+        getChoiceRepeatingContainerMemberXsd(),
+      );
+      wrapItem();
+      const sourceName = rowNamed(sameNamespaceCollectionContainerRow(), 'Name') as FieldNodeData;
+      const targetName = rowNamed(wrappedItemRow(), 'Name') as TargetNodeData;
+
+      MappingActionService.engageMapping(localTree, sourceName, targetName);
+
+      const name = collectItems(localTree, FieldItem).find((item) => item.field.name === 'Name');
+      expect(collectItems(localTree, ForEachItem)).toHaveLength(1);
+      expect(name?.children.some((child) => child instanceof ValueOfSelector)).toBe(true);
+      expect(name?.children.some((child) => child instanceof CopyOfSelector)).toBe(false);
     });
 
     it('should create one for-each with a choose when a collection choice is dropped onto the selected member', () => {
@@ -2872,7 +2922,7 @@ describe('MappingActionService', () => {
         expect(collectItems(tree, ForEachItem)).toHaveLength(1);
       });
 
-      it('should map field to field when dropped onto a target member already wrapped in a for-each', () => {
+      it('should copy the container when dropped onto a target member already wrapped in a for-each', () => {
         const doc = parseXsdDocument(DocumentType.TARGET_BODY, 'FieldSubstitution.xsd', getFieldSubstitutionXsd());
         const localTree = createTargetTree(doc, { ns0: NS_SUBSTITUTION });
         const zooItem = new FieldItem(localTree, doc.fields[0]);
@@ -2886,7 +2936,8 @@ describe('MappingActionService', () => {
         MappingActionService.engageMapping(localTree, sourceDogRow() as FieldNodeData, targetDogRow);
 
         expect(collectItems(localTree, ForEachItem)).toEqual([forEach]);
-        expect(dogItem.children.some((child) => child instanceof ValueOfSelector)).toBe(true);
+        expect(collectItems(localTree, CopyOfSelector)).toHaveLength(1);
+        expect(collectItems(localTree, ValueOfSelector)).toEqual([]);
       });
     });
   });

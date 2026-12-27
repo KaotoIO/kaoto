@@ -725,8 +725,11 @@ export class MappingActionService {
       const guardResult = MappingActionService.guardExistingForEach(item);
       if (guardResult !== undefined) return guardResult;
 
-      MappingActionService.createCollectionForEach(item, sourceFieldFromNode, targetFieldFromNode);
-      return { handled: true, structural: true };
+      // Inside a for-each, only its content is left to map
+      if (!(item.parent instanceof ForEachItem)) {
+        MappingActionService.createCollectionForEach(item, sourceFieldFromNode, targetFieldFromNode);
+        return { handled: true, structural: true };
+      }
     }
 
     // generateAutoChildMappings (the non-copy-of branch of applyContainerMapping) always adds new
@@ -781,14 +784,14 @@ export class MappingActionService {
   /**
    * Checks whether a container auto-mapping ForEachItem already exists for this target field.
    * Returns `{ handled: true, structural }` (fully handled here — either a no-op reuse or a
-   * stray sibling `ForEachItem` wrapping the same target field was removed), `{ handled: false,
-   * structural: false }` (defer to regular mapping), or `undefined` (proceed with auto-mapping via
-   * {@link createCollectionForEach}). A sibling `ForEachItem` wrapping a different field, e.g. another
-   * repeating element under the same parent, does not count.
+   * stray sibling `ForEachItem` wrapping the same target field was removed), or `undefined` (proceed
+   * with auto-mapping, without a new `ForEachItem` when the field is already inside one). A sibling
+   * `ForEachItem` wrapping a different field, e.g. another repeating element under the same parent,
+   * does not count.
    */
   private static guardExistingForEach(item: MappingItem): { handled: boolean; structural: boolean } | undefined {
     if (item.children.some((c) => c instanceof ForEachItem)) return { handled: true, structural: false };
-    if (item.parent instanceof ForEachItem) return { handled: false, structural: false };
+    if (item.parent instanceof ForEachItem) return undefined;
     if (
       item instanceof FieldItem &&
       item.parent.children.some(
