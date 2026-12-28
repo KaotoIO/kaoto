@@ -12,6 +12,11 @@ on:
         description: Run Cypress E2E tests (Chrome, Firefox, Edge) before publishing?
         required: false
         default: true
+    secrets:
+      CYPRESS_PROJECT_ID:
+        required: false
+      CYPRESS_RECORD_KEY:
+        required: false
 
 jobs:
   e2e-tests:
@@ -20,7 +25,9 @@ jobs:
     with:
       full-matrix: true
       include-weekly-tests: true
-    secrets: inherit
+    secrets:
+      CYPRESS_PROJECT_ID: ${{ secrets.CYPRESS_PROJECT_ID }}
+      CYPRESS_RECORD_KEY: ${{ secrets.CYPRESS_RECORD_KEY }}
 
   npm-release:
     permissions:

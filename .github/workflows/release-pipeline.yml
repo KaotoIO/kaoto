@@ -62,7 +62,6 @@ jobs:
       release_tag: ${{ needs.setup.outputs.release_tag }}
       snapshot: ${{ inputs.snapshot }}
       run_ui_tests: ${{ inputs.run_ui_tests }}
-    secrets: inherit
 
   call-release-forms:
     needs: setup
@@ -70,7 +69,6 @@ jobs:
     uses: ./.github/workflows/release-forms.yml
     with:
       release_tag: ${{ needs.setup.outputs.release_tag }}
-    secrets: inherit
 
   call-release-ui:
     # @kaoto/kaoto depends on @kaoto/forms via `workspace:*`, which yarn rewrites to the exact
@@ -83,7 +81,9 @@ jobs:
     with:
       release_tag: ${{ needs.setup.outputs.release_tag }}
       run_e2e_tests: ${{ inputs.run_e2e_tests }}
-    secrets: inherit
+    secrets:
+      CYPRESS_PROJECT_ID: ${{ secrets.CYPRESS_PROJECT_ID }}
+      CYPRESS_RECORD_KEY: ${{ secrets.CYPRESS_RECORD_KEY }}
 
   call-release-container:
     # Gate on call-release-ui so the image (built from the same @kaoto/kaoto web app) is only
@@ -95,7 +95,9 @@ jobs:
     uses: ./.github/workflows/release-container.yml
     with:
       release_tag: ${{ needs.setup.outputs.release_tag }}
-    secrets: inherit
+    secrets:
+      QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
+      QUAY_PASSWORD: ${{ secrets.QUAY_PASSWORD }}
 
   tag-and-release:
     permissions:
