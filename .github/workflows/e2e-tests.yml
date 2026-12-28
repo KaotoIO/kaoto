@@ -13,6 +13,11 @@ on:
         required: false
         type: boolean
         default: false
+    secrets:
+      CYPRESS_PROJECT_ID:
+        required: false
+      CYPRESS_RECORD_KEY:
+        required: false
 
 jobs:
   install:

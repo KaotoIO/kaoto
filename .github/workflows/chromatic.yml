@@ -5,6 +5,9 @@ name: 📖 Storybook (via Chromatic)
 
 on:
   workflow_call:
+    secrets:
+      KAOTO_CHROMATIC_TOKEN:
+        required: false
 
 # List of jobs
 jobs:

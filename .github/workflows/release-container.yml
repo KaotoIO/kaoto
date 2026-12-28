@@ -7,6 +7,11 @@ on:
         type: string
         description: The release tag / version (e.g. 2.13.0)
         required: true
+    secrets:
+      QUAY_USERNAME:
+        required: false
+      QUAY_PASSWORD:
+        required: false
 
 jobs:
   container-image-release:
